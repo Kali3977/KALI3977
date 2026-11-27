@@ -1,1106 +1,801 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import {
-  Bell,
-  BookOpen,
-  Bot,
-  Briefcase,
-  Check,
-  Flag,
-  FlaskConical,
-  Gamepad2,
-  HelpCircle,
-  Home,
-  Library,
-  Loader2,
-  LogOut,
-  Menu,
-  MonitorSmartphone,
-  Moon,
-  Scale,
-  Search,
-  Settings,
-  Shield,
-  Sparkles,
-  Sun,
-  Swords,
-  Terminal,
-  Trophy,
-  User,
-  Users,
-  X,
-} from 'lucide-react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronRight } from 'lucide-react';
 import { AuthProvider, useAuth } from './context/AuthContext';
-import { LayoutProvider, useLayout } from './context/LayoutContext';
+import { ToastProvider, useToast } from './context/ToastContext';
 import { SectionProvider, useSections } from './context/SectionContext';
-import type { LayoutPreference, LearningExperience, NavSection, PrimaryHub } from './types/kali';
-import { HomeDashboard } from './components/HomeDashboard';
-import { LearningAcademy } from './components/LearningAcademy';
-import { BooksLibrary } from './components/BooksLibrary';
-import { CyberLabs } from './components/CyberLabs';
-import { LearnKaliFoundation } from './components/LearnKaliFoundation';
-import { CtfArena } from './components/CtfArena';
-import { MultiplayerArena } from './components/MultiplayerArena';
-import { GamesArenaHub } from './components/games/GamesArenaHub';
-import { TournamentsView } from './components/TournamentsView';
-import { AiCyberMentor } from './components/AiCyberMentor';
-import { CareerHubView, CommunityView } from './components/CommunityCareerHub';
-import {
-  NotificationsView,
-  ProfileView,
-  SettingsView,
-} from './components/ProfileSettingsNotifications';
-import { OwnerControlCentre } from './components/OwnerControlCentre';
-import { BrandMark } from './components/BrandMark';
-import { LegalIpHub } from './components/LegalIpHub';
-import { SectionUnavailableView, getUnavailableSectionTitle } from './components/SectionUnavailableView';
+import { FeatureControlProvider } from './context/FeatureControlContext';
+import { LayoutProvider, useLayout } from './context/LayoutContext';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { TopNavBar } from './components/TopNavBar';
+import { HomeDashboard, type CompetitionNavigationIntent } from './components/HomeDashboard';
+import { LoginView } from './components/LoginView';
+import { MaintenanceScreen } from './components/MaintenanceScreen';
 import { OnboardingModal } from './components/OnboardingModal';
 import { GlobalSearchHelpModal } from './components/GlobalSearchHelpModal';
-import { KALI3977_COPYRIGHT_NOTICE } from './lib/domain/anti-abuse';
-import { parseNavSectionFromHash } from './lib/auth-helpers';
-import { getEffectiveSectionStatus } from './lib/domain/sections';
-import { getHubForSection } from './lib/domain/learning-experience';
-import { LAYOUT_OPTIONS } from './lib/domain/responsive-layout';
+import { ConfirmDialog } from './components/ConfirmDialog';
+import { LoadingState } from './components/LoadingState';
+import {
+  SectionUnavailableView,
+  getUnavailableSectionTitle,
+} from './components/SectionUnavailableView';
+import { IntegratedTerminalDrawer } from './components/terminal/IntegratedTerminalDrawer';
+import { CyberCursor } from './components/cursor/CyberCursor';
+import { PageTransition } from './components/ui/MotionPrimitives';
+import type { CommunityNavigationIntent } from './components/CommunityCareerHub';
+import type { LearningPathTierId } from './lib/domain/learning-paths';
+import type { PublicMaintenanceStatus } from './lib/domain/maintenance';
+import {
+  parseShellRouteFromLocation,
+  resolveGuardedRoute,
+  type ShellRoute,
+} from './lib/domain/route-guard';
+import { isStaffAdminRole } from './lib/domain/sections';
+import { getBreadcrumbForTopNav, type TopNavRouteItem } from './lib/domain/top-nav';
+import type { NavSection } from './types/kali';
 
-interface SubSectionItem {
-  id: NavSection;
-  label: string;
-  shortDesc: string;
-  icon: React.ComponentType<{ className?: string }>;
+const LearningAcademy = lazy(() =>
+  import('./components/LearningAcademy').then((m) => ({ default: m.LearningAcademy })),
+);
+const LearnKaliHub = lazy(() =>
+  import('./components/LearnKaliHub').then((m) => ({ default: m.LearnKaliHub })),
+);
+const BooksLibrary = lazy(() =>
+  import('./components/BooksLibrary').then((m) => ({ default: m.BooksLibrary })),
+);
+const CyberLabs = lazy(() =>
+  import('./components/CyberLabs').then((m) => ({ default: m.CyberLabs })),
+);
+const CtfArena = lazy(() =>
+  import('./components/CtfArena').then((m) => ({ default: m.CtfArena })),
+);
+const GamesArenaHub = lazy(() =>
+  import('./components/games/GamesArenaHub').then((m) => ({ default: m.GamesArenaHub })),
+);
+const MultiplayerArena = lazy(() =>
+  import('./components/MultiplayerArena').then((m) => ({ default: m.MultiplayerArena })),
+);
+const TournamentsView = lazy(() =>
+  import('./components/TournamentsView').then((m) => ({ default: m.TournamentsView })),
+);
+const AiCyberMentor = lazy(() =>
+  import('./components/AiCyberMentor').then((m) => ({ default: m.AiCyberMentor })),
+);
+const CommunityView = lazy(() =>
+  import('./components/CommunityCareerHub').then((m) => ({ default: m.CommunityView })),
+);
+const CareerHubView = lazy(() =>
+  import('./components/CommunityCareerHub').then((m) => ({ default: m.CareerHubView })),
+);
+const ProfileView = lazy(() =>
+  import('./components/ProfileSettingsNotifications').then((m) => ({ default: m.ProfileView })),
+);
+const NotificationsView = lazy(() =>
+  import('./components/ProfileSettingsNotifications').then((m) => ({ default: m.NotificationsView })),
+);
+const SettingsView = lazy(() =>
+  import('./components/ProfileSettingsNotifications').then((m) => ({ default: m.SettingsView })),
+);
+const LegalIpHub = lazy(() =>
+  import('./components/LegalIpHub').then((m) => ({ default: m.LegalIpHub })),
+);
+const OwnerControlCentre = lazy(() =>
+  import('./components/OwnerControlCentre').then((m) => ({ default: m.OwnerControlCentre })),
+);
+
+type LegalPolicyTab = 'terms' | 'privacy' | 'copyright' | 'aup' | 'report';
+
+function scrollToAnchor(anchorId: string) {
+  if (typeof window === 'undefined' || !anchorId) return;
+  let attempts = 0;
+  const tryScroll = () => {
+    const el = document.getElementById(anchorId);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      return;
+    }
+    attempts += 1;
+    if (attempts < 12) {
+      window.setTimeout(tryScroll, 120);
+    }
+  };
+  window.setTimeout(tryScroll, 90);
 }
 
-interface PrimaryHubConfig {
-  id: Exclude<PrimaryHub, 'admin'>;
-  label: string;
-  icon: React.ComponentType<{ className?: string }>;
-  sections: SubSectionItem[];
-}
-
-const PRIMARY_HUBS: PrimaryHubConfig[] = [
-  {
-    id: 'home',
-    label: 'Home',
-    icon: Home,
-    sections: [{ id: 'home', label: 'Dashboard', shortDesc: 'Overview & next steps', icon: Home }],
-  },
-  {
-    id: 'learn',
-    label: 'Learn',
-    icon: BookOpen,
-    sections: [
-      { id: 'academy', label: 'Academy & Paths', shortDesc: 'Structured Stages 1–8', icon: BookOpen },
-      { id: 'learn-kali', label: 'Learn KALI', shortDesc: 'Linux & Kali command labs', icon: Terminal },
-      { id: 'books', label: 'Books Library', shortDesc: 'Manuals & references', icon: Library },
-      { id: 'mentor', label: 'AI Cyber Mentor', shortDesc: 'Guided study coach', icon: Bot },
-    ],
-  },
-  {
-    id: 'practice',
-    label: 'Practice',
-    icon: FlaskConical,
-    sections: [
-      { id: 'labs', label: 'Cyber Labs', shortDesc: 'Hands-on environments', icon: FlaskConical },
-      { id: 'ctf', label: 'CTF Arena', shortDesc: 'Capture The Flag challenges', icon: Flag },
-    ],
-  },
-  {
-    id: 'play',
-    label: 'Play',
-    icon: Gamepad2,
-    sections: [
-      { id: 'games', label: 'Games Arena', shortDesc: 'Cyber training games', icon: Gamepad2 },
-      { id: 'arena', label: 'Multiplayer & Teams', shortDesc: 'Room codes & live battles', icon: Swords },
-      { id: 'tournaments', label: 'Tournaments', shortDesc: 'Competitions & brackets', icon: Trophy },
-    ],
-  },
-  {
-    id: 'community',
-    label: 'Community',
-    icon: Users,
-    sections: [{ id: 'community', label: 'Community Hub', shortDesc: 'Teams, chat & study groups', icon: Users }],
-  },
-  {
-    id: 'career',
-    label: 'Career',
-    icon: Briefcase,
-    sections: [{ id: 'career', label: 'Career Hub', shortDesc: 'Career paths & portfolios', icon: Briefcase }],
-  },
-  {
-    id: 'profile',
-    label: 'My Profile',
-    icon: User,
-    sections: [
-      { id: 'profile', label: 'Progress & History', shortDesc: 'XP, badges & bookmarks', icon: User },
-      { id: 'notifications', label: 'Notifications', shortDesc: 'Alerts & updates', icon: Bell },
-      { id: 'settings', label: 'Settings', shortDesc: 'Themes, MFA & sessions', icon: Settings },
-      { id: 'legal', label: 'IP & Legal Policies', shortDesc: 'Rules & reporting', icon: Scale },
-    ],
-  },
-];
-
-const ALL_SUB_SECTIONS: SubSectionItem[] = PRIMARY_HUBS.flatMap((h) => h.sections);
-
-const Shell: React.FC = () => {
+const KaliShell: React.FC = () => {
   const {
     user,
-    unreadNotifications,
-    loading,
+    loading: authLoading,
     authPending,
-    authError,
-    canRetryWithPopup,
-    canRetryWithRedirect,
+    authSlow,
+    unreadNotifications,
     theme,
     learningExperience,
+    layoutPreference,
+    landingPage,
+    platformDefaults,
     onboardingCompleted,
     onboardingGoal,
-    pendingThemeUpgrade,
-    toggleTheme,
+    lastWsEvent,
+    setActivitySection,
+    setAppearanceTheme,
     setLearningExperience,
+    setLayoutPreference,
     completeOnboarding,
-    respondToThemeUpgrade,
-    clearAuthError,
     loginWithGoogle,
+    cancelPendingSignIn,
     logout,
-    refreshProfile,
-    apiFetch,
   } = useAuth();
+
   const {
-    previewAsStudent,
-    setPreviewAsStudent,
     getSection,
     isSectionVisibleInNav,
     evaluateAccess,
+    previewAsStudent,
+    setPreviewAsStudent,
   } = useSections();
-  const {
-    preference: layoutPreference,
-    effectiveLayout,
-    showSidebar,
-    showMobileDrawerToggle,
-    showCompactDesktopNavBar,
-    setPreference: setLayoutPreference,
-  } = useLayout();
 
-  const [active, setActive] = useState<NavSection>(() => {
-    if (typeof window === 'undefined') return 'home';
-    return parseNavSectionFromHash(window.location.hash) ?? 'home';
-  });
-  const [legalInitialTab, setLegalInitialTab] = useState<'copyright' | 'terms' | 'privacy' | 'aup' | 'report'>('copyright');
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [onboardingOpen, setOnboardingOpen] = useState(false);
-  const [onboardingPromptedOnce, setOnboardingPromptedOnce] = useState(false);
-  const [searchModal, setSearchModal] = useState<{ open: boolean; mode: 'search' | 'help' }>({
-    open: false,
-    mode: 'search',
-  });
-  const [notifOpen, setNotifOpen] = useState(false);
-  const [notifItems, setNotifItems] = useState<
-    Array<{ id: number; type: string; title: string; body: string; isRead: boolean; createdAt: string }>
-  >([]);
-  const [notifLoading, setNotifLoading] = useState(false);
-  const [notifError, setNotifError] = useState<string | null>(null);
-  const notifContainerRef = React.useRef<HTMLDivElement | null>(null);
+  const { effectiveLayout } = useLayout();
+  const { notify } = useToast();
 
-  const isStaff = Boolean(user && ['owner', 'event_admin', 'moderator'].includes(user.role));
-  const activeHub = getHubForSection(active);
-  const activeAccess = evaluateAccess(active);
+  const isStaff = isStaffAdminRole(user?.role);
 
-  // Open optional onboarding automatically once for first-time learners after profile hydration
-  useEffect(() => {
-    const autostart =
-      typeof window !== 'undefined' &&
-      new URLSearchParams(window.location.search).get('autostart') === '1';
-    if (!loading && !onboardingCompleted && !onboardingPromptedOnce && !autostart) {
-      setOnboardingOpen(true);
-      setOnboardingPromptedOnce(true);
+  const [requestedRoute, setRequestedRoute] = useState<ShellRoute>(() => {
+    if (typeof window !== 'undefined') {
+      const parsed = parseShellRouteFromLocation(window.location);
+      if (parsed) return parsed;
     }
-  }, [loading, onboardingCompleted, onboardingPromptedOnce]);
+    return 'home';
+  });
 
+  const [activeNavItemKey, setActiveNavItemKey] = useState<string | null>(null);
+  const [loggedOutNotice, setLoggedOutNotice] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [terminalOpen, setTerminalOpen] = useState(false);
+  const [searchModalMode, setSearchModalMode] = useState<'search' | 'help' | null>(null);
+  const [logoutDialogOpen, setLogoutDialogOpen] = useState(false);
+  const [onboardingManualOpen, setOnboardingManualOpen] = useState(false);
+  const [onboardingAutoDismissed, setOnboardingAutoDismissed] = useState(false);
+
+  // Contextual deep-link / sub-view intents
+  const [pendingChallengeId, setPendingChallengeId] = useState<number | null>(null);
+  const [competitionIntent, setCompetitionIntent] = useState<
+    (CompetitionNavigationIntent & { nonce: number }) | null
+  >(null);
+  const [communityIntent, setCommunityIntent] = useState<CommunityNavigationIntent | null>(null);
+  const [learningPathTier, setLearningPathTier] = useState<LearningPathTierId | null>(null);
+  const [legalTab, setLegalTab] = useState<LegalPolicyTab>('copyright');
+  const [dragonStudioSignal, setDragonStudioSignal] = useState(0);
+
+  // Maintenance status
+  const [maintenanceState, setMaintenanceState] = useState<{
+    active: boolean;
+    canBypass: boolean;
+    maintenance: PublicMaintenanceStatus;
+  } | null>(null);
+  const [maintenanceBypassPreview, setMaintenanceBypassPreview] = useState(false);
+
+  // Cyber cursor toggle synced with HomeDashboard/localStorage
+  const [cursorEnabled, setCursorEnabled] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      const stored = window.localStorage.getItem('kali3977_cyber_cursor_enabled');
+      return stored === 'true';
+    } catch {
+      return false;
+    }
+  });
+
+  const landingAppliedRef = useRef(false);
+
+  // Apply configured landing page once when user visits root URL without hash/path
   useEffect(() => {
-    const syncFromHash = () => {
-      const parsed = parseNavSectionFromHash(window.location.hash);
+    if (landingAppliedRef.current || authLoading) return;
+    landingAppliedRef.current = true;
+    if (typeof window !== 'undefined') {
+      const parsed = parseShellRouteFromLocation(window.location);
+      if (!parsed && landingPage && landingPage !== 'home') {
+        setRequestedRoute(landingPage);
+      }
+    }
+  }, [authLoading, landingPage]);
+
+  // Listen to browser hashchange & popstate
+  useEffect(() => {
+    const syncFromLocation = () => {
+      const parsed = parseShellRouteFromLocation(window.location);
       if (parsed) {
-        setActive(parsed);
+        setRequestedRoute(parsed);
+      } else {
+        setRequestedRoute('home');
       }
     };
-    window.addEventListener('hashchange', syncFromHash);
-    window.addEventListener('popstate', syncFromHash);
+    window.addEventListener('hashchange', syncFromLocation);
+    window.addEventListener('popstate', syncFromLocation);
     return () => {
-      window.removeEventListener('hashchange', syncFromHash);
-      window.removeEventListener('popstate', syncFromHash);
+      window.removeEventListener('hashchange', syncFromLocation);
+      window.removeEventListener('popstate', syncFromLocation);
     };
   }, []);
 
-  const loadPopoverNotifications = async () => {
-    if (!user) {
-      setNotifItems([]);
-      setNotifError(null);
-      return;
-    }
-    setNotifLoading(true);
-    setNotifError(null);
+  // Poll/refresh maintenance mode status
+  const refreshMaintenance = useCallback(async () => {
     try {
-      const res = await apiFetch<{
-        notifications: Array<{
-          id: number;
-          type: string;
-          title: string;
-          body: string;
-          isRead: boolean;
-          createdAt: string;
-        }>;
-      }>('/api/notifications');
-      setNotifItems(res.notifications || []);
-    } catch (err) {
-      setNotifError(err instanceof Error ? err.message : 'Unable to load notifications.');
-    } finally {
-      setNotifLoading(false);
+      const res = await fetch('/api/maintenance/status', { credentials: 'include' });
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        active?: boolean;
+        canBypass?: boolean;
+        maintenance?: PublicMaintenanceStatus;
+      };
+      if (data.maintenance) {
+        setMaintenanceState({
+          active: Boolean(data.active ?? data.maintenance.active),
+          canBypass: Boolean(data.canBypass),
+          maintenance: data.maintenance,
+        });
+      }
+    } catch {
+      // Ignore transient offline fetch errors
     }
-  };
+  }, []);
 
   useEffect(() => {
-    if (notifOpen) {
-      void loadPopoverNotifications();
-    }
-  }, [notifOpen, user?.id]);
+    void refreshMaintenance();
+    const onCustomUpdate = () => void refreshMaintenance();
+    window.addEventListener('kali3977:maintenance-updated', onCustomUpdate);
+    return () => window.removeEventListener('kali3977:maintenance-updated', onCustomUpdate);
+  }, [refreshMaintenance, user?.id]);
 
   useEffect(() => {
-    if (!notifOpen) return;
-    const handleOutside = (e: MouseEvent) => {
-      if (notifContainerRef.current && !notifContainerRef.current.contains(e.target as Node)) {
-        setNotifOpen(false);
+    if (lastWsEvent && lastWsEvent.type === 'maintenance:updated') {
+      void refreshMaintenance();
+    }
+  }, [lastWsEvent, refreshMaintenance]);
+
+  // Listen to cursor toggle storage/custom changes
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === 'kali3977_cyber_cursor_enabled') {
+        setCursorEnabled(e.newValue === 'true');
       }
     };
-    const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setNotifOpen(false);
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+
+  // Global keyboard shortcuts: Ctrl/Cmd+K (Search) & Ctrl+` (Integrated Terminal)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setSearchModalMode((prev) => (prev === 'search' ? null : 'search'));
+        return;
+      }
+      if (e.ctrlKey && e.key === '`') {
+        e.preventDefault();
+        setTerminalOpen((prev) => !prev);
+      }
     };
-    document.addEventListener('mousedown', handleOutside);
-    document.addEventListener('keydown', handleEsc);
-    return () => {
-      document.removeEventListener('mousedown', handleOutside);
-      document.removeEventListener('keydown', handleEsc);
-    };
-  }, [notifOpen]);
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
-  const handleMarkNotifRead = async (id: number) => {
-    try {
-      await apiFetch(`/api/notifications/${id}/read`, { method: 'POST' });
-      setNotifItems((prev) => prev.map((n) => (n.id === id ? { ...n, isRead: true } : n)));
-      await refreshProfile();
-    } catch (err) {
-      setNotifError(err instanceof Error ? err.message : 'Failed to update notification.');
+  const guard = useMemo(
+    () =>
+      resolveGuardedRoute({
+        requestedRoute,
+        isAuthenticated: Boolean(user),
+        authLoading,
+      }),
+    [requestedRoute, user, authLoading],
+  );
+
+  const activeSection: NavSection =
+    guard.effectiveRoute === 'login' ? 'home' : guard.effectiveRoute;
+
+  // Report live active section to presence tracker
+  useEffect(() => {
+    setActivitySection(terminalOpen ? 'terminal' : activeSection);
+  }, [activeSection, terminalOpen, setActivitySection]);
+
+  // Redirect away from login view automatically once authenticated
+  useEffect(() => {
+    if (user && requestedRoute === 'login') {
+      setRequestedRoute('home');
+      setLoggedOutNotice(false);
+      if (typeof window !== 'undefined' && window.location.hash === '#login') {
+        window.history.replaceState(null, '', '#home');
+      }
     }
-  };
+  }, [user, requestedRoute]);
 
-  const handleMarkAllNotifsRead = async () => {
-    try {
-      await apiFetch('/api/notifications/read-all', { method: 'POST' });
-      setNotifItems((prev) => prev.map((n) => ({ ...n, isRead: true })));
-      await refreshProfile();
-    } catch (err) {
-      setNotifError(err instanceof Error ? err.message : 'Failed to mark notifications read.');
-    }
-  };
-
-  const navigate = (section: NavSection) => {
-    setActive(section);
-    setMobileMenuOpen(false);
-    setNotifOpen(false);
-    if (typeof window !== 'undefined' && window.location.hash !== `#${section}`) {
-      window.history.replaceState(null, '', `#${section}`);
-    }
-  };
-
-  const visibleHubs = useMemo(() => {
-    return PRIMARY_HUBS.map((hub) => ({
-      ...hub,
-      visibleSections: hub.sections.filter((sec) => isSectionVisibleInNav(sec.id)),
-    })).filter((hub) => hub.visibleSections.length > 0);
-  }, [isSectionVisibleInNav]);
-
-  const currentHubConfig = visibleHubs.find((h) => h.id === activeHub);
-  const openHub = (hubId: Exclude<PrimaryHub, 'admin'>) => {
-    const found = visibleHubs.find((h) => h.id === hubId);
-    if (!found || found.visibleSections.length === 0) return;
-    if (activeHub === hubId) {
+  const navigateTo = useCallback(
+    (section: NavSection, e?: React.MouseEvent<HTMLAnchorElement>) => {
+      if (e) {
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
+          return;
+        }
+        e.preventDefault();
+      }
+      setLoggedOutNotice(false);
+      setRequestedRoute(section);
+      setActiveNavItemKey(null);
       setMobileMenuOpen(false);
+      if (typeof window !== 'undefined') {
+        const nextHash = `#${section}`;
+        if (window.location.hash !== nextHash) {
+          window.history.pushState(null, '', nextHash);
+        }
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    },
+    [],
+  );
+
+  const handleSelectRouteItem = useCallback(
+    (item: TopNavRouteItem, e?: React.MouseEvent<HTMLAnchorElement>) => {
+      if (e) {
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
+          return;
+        }
+        e.preventDefault();
+      }
+      setLoggedOutNotice(false);
+      setRequestedRoute(item.section);
+      setActiveNavItemKey(item.key);
+      setMobileMenuOpen(false);
+
+      if (item.section === 'tournaments') {
+        setCompetitionIntent({
+          mode: item.competitionMode ?? 'hub',
+          phase: item.competitionPhase ?? 'all',
+          nonce: Date.now(),
+        });
+      } else if (item.section === 'community' && item.communityView) {
+        setCommunityIntent({
+          view: item.communityView,
+          nonce: Date.now(),
+        });
+      }
+
+      if (typeof window !== 'undefined') {
+        const nextHash = `#${item.section}`;
+        if (window.location.hash !== nextHash) {
+          window.history.pushState(null, '', nextHash);
+        }
+        if (item.focusAnchor) {
+          scrollToAnchor(item.focusAnchor);
+        } else {
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+      }
+    },
+    [],
+  );
+
+  const handleSelectActionItem = useCallback((actionId: 'terminal' | 'dragon') => {
+    setMobileMenuOpen(false);
+    if (actionId === 'terminal') {
+      setTerminalOpen((prev) => !prev);
       return;
     }
-    navigate(found.visibleSections[0].id);
-  };
+    if (actionId === 'dragon') {
+      setRequestedRoute('home');
+      setActiveNavItemKey('space-dragon');
+      setDragonStudioSignal((n) => n + 1);
+      if (typeof window !== 'undefined' && window.location.hash !== '#home') {
+        window.history.pushState(null, '', '#home');
+      }
+    }
+  }, []);
 
-  const openLegalTab = (tab: 'copyright' | 'terms' | 'privacy' | 'aup' | 'report') => {
-    setLegalInitialTab(tab);
-    navigate('legal');
-  };
+  const handleOpenChallenge = useCallback(
+    (challengeId: number) => {
+      setPendingChallengeId(challengeId);
+      navigateTo('ctf');
+    },
+    [navigateTo],
+  );
 
-  const activeSectionMeta = ALL_SUB_SECTIONS.find((s) => s.id === active);
-  const activeShortTitle = active === 'admin' ? 'Admin Panel' : activeSectionMeta?.label || 'Home';
-  const activeTitle =
-    active === 'admin'
-      ? 'Admin Panel'
-      : activeSectionMeta
-        ? `${PRIMARY_HUBS.find((h) => h.id === activeHub)?.label || 'Home'} · ${activeSectionMeta.label}`
-        : 'Home';
+  const handleOpenCompetition = useCallback(
+    (intent?: CompetitionNavigationIntent) => {
+      setCompetitionIntent({
+        mode: intent?.mode ?? 'hub',
+        phase: intent?.phase ?? 'all',
+        competitionId: intent?.competitionId,
+        nonce: Date.now(),
+      });
+      navigateTo('tournaments');
+    },
+    [navigateTo],
+  );
+
+  const handleOpenLearningPath = useCallback(
+    (tier: LearningPathTierId) => {
+      setLearningPathTier(tier);
+      navigateTo('academy');
+    },
+    [navigateTo],
+  );
+
+  const openLegalSection = useCallback(
+    (tab: LegalPolicyTab) => {
+      setLegalTab(tab);
+      navigateTo('legal');
+    },
+    [navigateTo],
+  );
+
+  const handleConfirmLogout = useCallback(async () => {
+    setLogoutDialogOpen(false);
+    await logout();
+    setLoggedOutNotice(true);
+    setRequestedRoute('home');
+    setActiveNavItemKey(null);
+    notify({
+      title: 'Signed out',
+      description: 'You have been securely signed out of KALI3977.',
+      variant: 'info',
+    });
+  }, [logout, notify]);
+
+  const breadcrumb = useMemo(
+    () =>
+      getBreadcrumbForTopNav({
+        activeSection,
+        activeNavItemKey,
+      }),
+    [activeSection, activeNavItemKey],
+  );
+
+  const activeSectionTitle = breadcrumb.groupLabel
+    ? `${breadcrumb.groupLabel} · ${breadcrumb.itemLabel}`
+    : breadcrumb.itemLabel;
+
+  const showDesktopNav = effectiveLayout === 'desktop';
+
+  // Full-screen maintenance block for non-bypass users
+  const shouldShowMaintenance = Boolean(
+    maintenanceState?.active && !maintenanceState.canBypass && !maintenanceBypassPreview,
+  );
+
+  if (shouldShowMaintenance && maintenanceState) {
+    return (
+      <MaintenanceScreen
+        maintenance={maintenanceState.maintenance}
+        onRefreshStatus={refreshMaintenance}
+        onAdminLogin={() => void loginWithGoogle()}
+        previewMode={previewAsStudent}
+        onExitPreview={() => {
+          setPreviewAsStudent(false);
+          setMaintenanceBypassPreview(true);
+        }}
+      />
+    );
+  }
+
+  const showAutoOnboarding = Boolean(
+    user &&
+      !onboardingCompleted &&
+      !onboardingAutoDismissed &&
+      platformDefaults.autoShowOnboarding,
+  );
+
+  const renderActiveSection = () => {
+    if (guard.shouldWaitForAuth) {
+      return <LoadingState title="Verifying your KALI3977 session..." />;
+    }
+
+    if (guard.effectiveRoute === 'login') {
+      return (
+        <LoginView
+          redirectedFrom={guard.redirectedFrom}
+          loggedOutNotice={loggedOutNotice}
+          onContinuePublic={() => navigateTo('home')}
+        />
+      );
+    }
+
+    const access = evaluateAccess(activeSection);
+    if (!access.allowed) {
+      const sectionMeta = getSection(activeSection);
+      return (
+        <SectionUnavailableView
+          sectionName={sectionMeta?.sectionName || getUnavailableSectionTitle(activeSection)}
+          status={access.effectiveStatus}
+          message={access.reason || 'This section is currently unavailable.'}
+          onNavigateHome={() => navigateTo('home')}
+          previewAsStudent={previewAsStudent}
+          onExitPreview={() => setPreviewAsStudent(false)}
+        />
+      );
+    }
+
+    switch (activeSection) {
+      case 'home':
+        return (
+          <HomeDashboard
+            onNavigate={navigateTo}
+            onOpenChallenge={handleOpenChallenge}
+            onOpenCompetition={handleOpenCompetition}
+            onOpenOnboarding={() => setOnboardingManualOpen(true)}
+            onOpenHelp={() => setSearchModalMode('help')}
+            onOpenLearningPath={handleOpenLearningPath}
+            onOpenTerminal={() => setTerminalOpen(true)}
+            openDragonStudioSignal={dragonStudioSignal}
+          />
+        );
+      case 'academy':
+        return (
+          <LearningAcademy
+            onNavigate={navigateTo}
+            onOpenTerminal={() => setTerminalOpen(true)}
+            initialTier={learningPathTier}
+          />
+        );
+      case 'learn-kali':
+        return <LearnKaliHub />;
+      case 'books':
+        return <BooksLibrary />;
+      case 'labs':
+        return <CyberLabs />;
+      case 'ctf':
+        return (
+          <CtfArena
+            initialChallengeId={pendingChallengeId}
+            onClearInitialChallenge={() => setPendingChallengeId(null)}
+            onOpenTerminal={() => setTerminalOpen(true)}
+          />
+        );
+      case 'games':
+        return <GamesArenaHub />;
+      case 'arena':
+        return <MultiplayerArena />;
+      case 'tournaments':
+        return <TournamentsView navigationTarget={competitionIntent} />;
+      case 'mentor':
+        return <AiCyberMentor />;
+      case 'community':
+        return <CommunityView navigationIntent={communityIntent} />;
+      case 'career':
+        return <CareerHubView />;
+      case 'profile':
+        return <ProfileView onNavigate={navigateTo} />;
+      case 'notifications':
+        return <NotificationsView />;
+      case 'settings':
+        return <SettingsView onOpenOnboarding={() => setOnboardingManualOpen(true)} />;
+      case 'legal':
+        return <LegalIpHub key={legalTab} initialTab={legalTab} />;
+      case 'admin':
+        return <OwnerControlCentre />;
+      default:
+        return (
+          <HomeDashboard
+            onNavigate={navigateTo}
+            onOpenChallenge={handleOpenChallenge}
+            onOpenCompetition={handleOpenCompetition}
+            onOpenTerminal={() => setTerminalOpen(true)}
+            openDragonStudioSignal={dragonStudioSignal}
+          />
+        );
+    }
+  };
 
   return (
-    <div className="min-h-screen flex bg-slate-50 text-slate-900 dark:bg-[#0A0D12] dark:text-slate-100">
-      {/* Desktop Sidebar — Controlled dynamically by LayoutProvider (Automatic or Manual Desktop on >=1024px) */}
-      {showSidebar && (
-        <aside className="flex w-64 flex-col fixed inset-y-0 z-40 border-r border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#0D1117]">
-        <div className="flex h-16 items-center justify-between px-5 border-b border-slate-200 dark:border-slate-800/80">
-          <button
-            type="button"
-            onClick={() => navigate('home')}
-            className="shrink-0"
-            aria-label="KALI3977 Home"
-          >
-            <BrandMark size={24} />
-          </button>
-        </div>
+    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900 dark:bg-kali-bg dark:text-kali-text">
+      <TopNavBar
+        showDesktopNav={showDesktopNav}
+        activeSection={activeSection}
+        effectiveRoute={guard.effectiveRoute}
+        activeNavItemKey={activeNavItemKey}
+        isSectionVisibleInNav={isSectionVisibleInNav}
+        isStaff={isStaff}
+        previewAsStudent={previewAsStudent}
+        user={user}
+        unreadNotifications={unreadNotifications}
+        terminalOpen={terminalOpen}
+        theme={theme}
+        authPending={authPending}
+        authSlow={authSlow}
+        layoutPreference={layoutPreference}
+        effectiveLayout={effectiveLayout}
+        learningExperience={learningExperience}
+        mobileMenuOpen={mobileMenuOpen}
+        onSetMobileMenuOpen={setMobileMenuOpen}
+        onSelectRouteItem={handleSelectRouteItem}
+        onSelectActionItem={handleSelectActionItem}
+        onNavigateDirect={navigateTo}
+        onToggleTerminal={() => setTerminalOpen((prev) => !prev)}
+        onOpenSearch={() => setSearchModalMode('search')}
+        onSetTheme={(next) => void setAppearanceTheme(next)}
+        onLogin={() => void loginWithGoogle()}
+        onCancelPendingSignIn={cancelPendingSignIn}
+        onRequestLogout={() => setLogoutDialogOpen(true)}
+        onSetLayoutPreference={(pref) => void setLayoutPreference(pref)}
+        onSetLearningExperience={(exp) => void setLearningExperience(exp)}
+      />
 
-        <nav aria-label="Primary Navigation" className="flex-1 overflow-y-auto px-3 py-4 space-y-1.5">
-          {visibleHubs.map((hub) => {
-            const Icon = hub.icon;
-            const isHubActive = activeHub === hub.id;
-            const hasRestrictedChild =
-              isStaff &&
-              !previewAsStudent &&
-              hub.visibleSections.some((s) => getEffectiveSectionStatus(getSection(s.id)) !== 'enabled');
-            return (
-              <div key={hub.id} className="space-y-1">
-                <button
-                  type="button"
-                  onClick={() => openHub(hub.id)}
-                  className={`flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-semibold transition-colors whitespace-nowrap ${
-                    isHubActive
-                      ? 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400'
-                      : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60 hover:text-slate-950 dark:hover:text-white'
-                  }`}
-                >
-                  <span className="flex items-center gap-3 truncate">
-                    <Icon className="h-4 w-4 shrink-0" />
-                    <span className="truncate">{hub.label}</span>
-                  </span>
-                  {hub.id === 'profile' && unreadNotifications > 0 ? (
-                    <span className="font-mono text-xs text-emerald-500 tabular-nums">{unreadNotifications}</span>
-                  ) : hasRestrictedChild ? (
-                    <span className="font-mono text-[10px] uppercase text-amber-500">mod</span>
-                  ) : null}
-                </button>
-
-                {isHubActive && hub.visibleSections.length > 1 && (
-                  <div className="pl-7 pr-1 space-y-0.5">
-                    {hub.visibleSections.map((sub) => {
-                      const subActive = active === sub.id;
-                      const effStatus = getEffectiveSectionStatus(getSection(sub.id));
-                      return (
-                        <button
-                          key={sub.id}
-                          type="button"
-                          onClick={() => navigate(sub.id)}
-                          className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
-                            subActive
-                              ? 'bg-slate-100 dark:bg-slate-800 text-emerald-600 dark:text-emerald-400'
-                              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                          }`}
-                        >
-                          <span className="truncate">{sub.label}</span>
-                          {isStaff && !previewAsStudent && effStatus !== 'enabled' && (
-                            <span className="font-mono text-[10px] uppercase text-amber-500">
-                              {effStatus === 'coming_soon' ? 'soon' : effStatus === 'maintenance' ? 'maint' : 'off'}
-                            </span>
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-
-          {isStaff && (
-            <div className="pt-3 mt-3 border-t border-slate-200 dark:border-slate-800">
-              <button
-                type="button"
-                onClick={() => navigate('admin')}
-                className={`flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold transition-colors whitespace-nowrap ${
-                  active === 'admin'
-                    ? 'bg-violet-500/15 text-violet-600 dark:text-violet-400'
-                    : 'text-violet-600 dark:text-violet-400 hover:bg-violet-500/10'
-                }`}
-              >
-                <Shield className="h-4 w-4 shrink-0" />
-                <span>Admin Panel</span>
-              </button>
-            </div>
-          )}
-        </nav>
-
-        <div className="border-t border-slate-200 dark:border-slate-800/80 p-4 space-y-3 text-xs text-slate-500 dark:text-slate-400">
-          <button
-            type="button"
-            onClick={() => setOnboardingOpen(true)}
-            className="w-full rounded-lg border border-slate-200 dark:border-slate-800 px-3 py-1.5 text-left text-xs font-medium text-slate-700 dark:text-slate-300 hover:border-emerald-500/40"
-          >
-            Quick Start Guide
-          </button>
-
-          {user ? (
-            <div className="flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <p className="truncate font-semibold text-slate-900 dark:text-slate-100">{user.displayName}</p>
-                <p className="truncate font-mono text-[11px]">{user.role}</p>
-              </div>
-              <button
-                type="button"
-                onClick={logout}
-                aria-label="Sign out"
-                className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-rose-500"
-              >
-                <LogOut className="h-4 w-4" />
-              </button>
-            </div>
-          ) : (
-            <p>Guest Access · Sign in to save XP &amp; join rooms</p>
-          )}
-        </div>
-        </aside>
-      )}
-
-      {/* Slide-out Navigation Drawer (Mobile, Tablet, or Safe-Constrained Mode) */}
-      {mobileMenuOpen && (
-        <div className="fixed inset-0 z-50 flex">
-          <div
-            className="fixed inset-0 bg-black/60"
-            onClick={() => setMobileMenuOpen(false)}
-            aria-hidden="true"
-          />
-          <div className="relative z-10 flex w-72 max-w-[85vw] flex-col bg-white dark:bg-[#0D1117] border-r border-slate-200 dark:border-slate-800">
-            <div className="flex h-16 items-center justify-between px-5 border-b border-slate-200 dark:border-slate-800">
-              <BrandMark size={22} />
-              <button
-                type="button"
-                onClick={() => setMobileMenuOpen(false)}
-                aria-label="Close navigation menu"
-                className="p-2"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-            <div className="px-3 pt-3 pb-2.5 border-b border-slate-200 dark:border-slate-800 space-y-2.5">
-              <div>
-                <label
-                  htmlFor="drawer-layout-preference-select"
-                  className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1"
-                >
-                  Display &amp; Layout ({effectiveLayout})
-                </label>
-                <select
-                  id="drawer-layout-preference-select"
-                  value={layoutPreference}
-                  onChange={(e) => void setLayoutPreference(e.target.value as LayoutPreference)}
-                  className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] px-2.5 py-2 text-xs font-medium text-slate-800 dark:text-slate-200 focus:border-emerald-500 focus:outline-none"
-                >
-                  {LAYOUT_OPTIONS.map((opt) => (
-                    <option key={opt.id} value={opt.id}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="sm:hidden">
-                <label
-                  htmlFor="mobile-learning-experience-select"
-                  className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1"
-                >
-                  Learning Experience
-                </label>
-                <select
-                  id="mobile-learning-experience-select"
-                  value={learningExperience}
-                  onChange={(e) => void setLearningExperience(e.target.value as LearningExperience)}
-                  className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] px-2.5 py-2 text-xs font-medium text-slate-800 dark:text-slate-200 focus:border-emerald-500 focus:outline-none"
-                >
-                  <option value="beginner">Beginner · Default</option>
-                  <option value="intermediate">Intermediate</option>
-                  <option value="expert">Expert</option>
-                </select>
-              </div>
-            </div>
-            <nav className="flex-1 overflow-y-auto p-3 space-y-2">
-              {visibleHubs.map((hub) => {
-                const Icon = hub.icon;
-                return (
-                  <div key={hub.id} className="space-y-1">
-                    <button
-                      type="button"
-                      onClick={() => openHub(hub.id)}
-                      className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-semibold ${
-                        activeHub === hub.id
-                          ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                          : 'text-slate-700 dark:text-slate-300'
-                      }`}
-                    >
-                      <Icon className="h-4 w-4 shrink-0" />
-                      <span>{hub.label}</span>
-                    </button>
-                    {hub.visibleSections.length > 1 && (
-                      <div className="pl-7 space-y-0.5">
-                        {hub.visibleSections.map((sub) => (
-                          <button
-                            key={sub.id}
-                            type="button"
-                            onClick={() => navigate(sub.id)}
-                            className={`block w-full text-left rounded px-2.5 py-1.5 text-xs ${
-                              active === sub.id
-                                ? 'text-emerald-600 dark:text-emerald-400 font-semibold'
-                                : 'text-slate-500 dark:text-slate-400'
-                            }`}
-                          >
-                            {sub.label}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-
-              {isStaff && (
-                <button
-                  type="button"
-                  onClick={() => navigate('admin')}
-                  className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-semibold text-violet-600 dark:text-violet-400"
-                >
-                  <Shield className="h-4 w-4" />
-                  <span>Admin Panel</span>
-                </button>
-              )}
-            </nav>
-          </div>
-        </div>
-      )}
-
-      {/* Main Content Shell */}
-      <div className={`flex-1 flex flex-col min-w-0 ${showSidebar ? 'pl-64' : ''}`}>
-        {/* Clean 3-Zone Header */}
-        <header className="kali-topbar shrink-0 sticky top-0 z-30 flex h-14 sm:h-16 items-center justify-between gap-1.5 sm:gap-3 border-b border-slate-200 dark:border-slate-800/80 bg-white/95 dark:bg-[#0A0D12]/95 px-2.5 sm:px-8 backdrop-blur-md max-w-full">
-          <div className="flex items-center gap-1.5 sm:gap-3 min-w-0">
-            {showMobileDrawerToggle && (
-              <button
-                type="button"
-                onClick={() => setMobileMenuOpen(true)}
-                aria-label="Open navigation menu"
-                className="rounded-lg p-2 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0 min-h-[38px] min-w-[38px] flex items-center justify-center"
-              >
-                <Menu className="h-5 w-5" />
-              </button>
-            )}
-            <span className="font-display text-xs sm:text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
-              <span className="sm:hidden">{activeShortTitle}</span>
-              <span className="hidden sm:inline">{activeTitle}</span>
-            </span>
-          </div>
-
-          <div className="flex items-center gap-1 sm:gap-2.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => setSearchModal({ open: true, mode: 'search' })}
-              aria-label="Open global search"
-              className="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/70 p-2 md:px-3 md:py-1.5 text-xs text-slate-600 dark:text-slate-300 hover:border-emerald-500/40 whitespace-nowrap shrink-0 min-h-[36px] min-w-[36px]"
-            >
-              <Search className="h-3.5 w-3.5 text-emerald-500" />
-              <span className="hidden xl:inline">Search courses, commands, labs...</span>
-              <span className="hidden md:inline xl:hidden">Search</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setSearchModal({ open: true, mode: 'help' })}
-              aria-label="Open Help Docs and Glossary"
-              className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-800 p-2 md:px-2.5 md:py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap shrink-0 min-h-[36px] min-w-[36px]"
-            >
-              <HelpCircle className="h-3.5 w-3.5 text-cyan-500" />
-              <span className="hidden md:inline">Help</span>
-            </button>
-
-            {/* Top Header Notification Bell & Popover */}
-            <div ref={notifContainerRef} className="relative shrink-0">
-              <button
-                type="button"
-                onClick={() => setNotifOpen((o) => !o)}
-                aria-label="Open notifications"
-                aria-expanded={notifOpen}
-                aria-haspopup="dialog"
-                className="relative inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-800 p-2 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0 min-h-[36px] min-w-[36px]"
-              >
-                <Bell className="h-4 w-4 text-emerald-500" />
-                {user && unreadNotifications > 0 && (
-                  <span
-                    aria-label={`${unreadNotifications} unread notifications`}
-                    className="absolute -top-1 -right-1 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-rose-500 px-1 font-mono text-[10px] font-bold text-white leading-none"
-                  >
-                    {unreadNotifications > 9 ? '9+' : unreadNotifications}
-                  </span>
-                )}
-              </button>
-
-              {notifOpen && (
-                <div
-                  role="dialog"
-                  aria-label="Notifications panel"
-                  className="fixed sm:absolute right-2 sm:right-0 top-14 sm:top-11 w-[calc(100vw-1rem)] sm:w-96 max-h-[75dvh] flex flex-col rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] shadow-2xl z-50 overflow-hidden"
-                >
-                  <div className="flex items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 px-4 py-3">
-                    <div className="flex items-center gap-2">
-                      <Bell className="h-4 w-4 text-emerald-500" />
-                      <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100">
-                        Notifications
-                      </h2>
-                      {user && unreadNotifications > 0 && (
-                        <span className="font-mono text-[11px] text-rose-500">
-                          {unreadNotifications} unread
-                        </span>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-2">
-                      {user && notifItems.some((n) => !n.isRead) && (
-                        <button
-                          type="button"
-                          onClick={() => void handleMarkAllNotifsRead()}
-                          className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400 hover:underline"
-                        >
-                          Mark all read
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => setNotifOpen(false)}
-                        aria-label="Close notifications panel"
-                        className="rounded p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
-                      >
-                        <X className="h-4 w-4" />
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="flex-1 overflow-y-auto divide-y divide-slate-200 dark:divide-slate-800">
-                    {!user ? (
-                      <div className="p-5 text-center space-y-3 text-xs">
-                        <p className="text-slate-500 dark:text-slate-400">
-                          Sign in with Google to receive competition alerts, earned XP badges, and team notifications.
-                        </p>
-                        <button
-                          type="button"
-                          disabled={authPending}
-                          onClick={() => {
-                            setNotifOpen(false);
-                            void loginWithGoogle();
-                          }}
-                          className="rounded-lg bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-60"
-                        >
-                          {authPending ? 'Signing in...' : 'Sign In with Google'}
-                        </button>
-                      </div>
-                    ) : notifLoading ? (
-                      <div className="p-6 flex items-center justify-center gap-2 text-xs text-slate-500">
-                        <Loader2 className="h-4 w-4 animate-spin text-emerald-500" />
-                        <span>Loading notifications...</span>
-                      </div>
-                    ) : notifError ? (
-                      <div className="p-4 text-center space-y-2 text-xs">
-                        <p className="text-rose-500">{notifError}</p>
-                        <button
-                          type="button"
-                          onClick={() => void loadPopoverNotifications()}
-                          className="rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1 font-medium"
-                        >
-                          Retry
-                        </button>
-                      </div>
-                    ) : notifItems.length === 0 ? (
-                      <div className="p-6 text-center text-xs text-slate-500 dark:text-slate-400">
-                        You are all caught up — no notifications right now.
-                      </div>
-                    ) : (
-                      notifItems.slice(0, 12).map((n) => (
-                        <div
-                          key={n.id}
-                          className={`p-3.5 text-xs space-y-1.5 ${
-                            n.isRead
-                              ? 'opacity-75'
-                              : 'bg-emerald-500/5 border-l-2 border-l-emerald-500'
-                          }`}
-                        >
-                          <div className="flex items-start justify-between gap-2">
-                            <p className="font-semibold text-slate-900 dark:text-slate-100 leading-snug">
-                              {n.title}
-                            </p>
-                            {!n.isRead && (
-                              <button
-                                type="button"
-                                onClick={() => void handleMarkNotifRead(n.id)}
-                                className="inline-flex items-center gap-1 rounded border border-slate-200 dark:border-slate-700 px-2 py-0.5 text-[10px] font-medium hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
-                              >
-                                <Check className="h-3 w-3 text-emerald-500" />
-                                Read
-                              </button>
-                            )}
-                          </div>
-                          <p className="text-slate-600 dark:text-slate-400 leading-relaxed">{n.body}</p>
-                        </div>
-                      ))
-                    )}
-                  </div>
-
-                  <div className="border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-4 py-2.5 flex items-center justify-between text-xs">
-                    <button
-                      type="button"
-                      onClick={() => navigate('notifications')}
-                      className="font-semibold text-emerald-600 dark:text-emerald-400 hover:underline"
-                    >
-                      Open Notifications Page
-                    </button>
-                    {user && (
-                      <button
-                        type="button"
-                        onClick={() => navigate('settings')}
-                        className="text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
-                      >
-                        Alert Settings
-                      </button>
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <div className="hidden sm:flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] px-2 py-1">
-              <MonitorSmartphone className="h-3.5 w-3.5 text-cyan-500 shrink-0" aria-hidden="true" />
-              <label className="sr-only" htmlFor="header-layout-select">
-                Display and Layout Mode
-              </label>
-              <select
-                id="header-layout-select"
-                value={layoutPreference}
-                onChange={(e) => void setLayoutPreference(e.target.value as LayoutPreference)}
-                aria-label="Display and Layout Mode"
-                title="Display & Layout Mode (Auto, Mobile, Tablet, or Desktop)"
-                className="bg-transparent text-xs font-medium text-slate-800 dark:text-slate-200 focus:outline-none cursor-pointer"
-              >
-                {LAYOUT_OPTIONS.map((opt) => (
-                  <option key={opt.id} value={opt.id} className="bg-white dark:bg-[#11161F]">
-                    Layout: {opt.shortLabel}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <label className="sr-only" htmlFor="learning-experience-select">
-              Learning Experience Theme
-            </label>
-            <select
-              id="learning-experience-select"
-              value={learningExperience}
-              onChange={(e) => void setLearningExperience(e.target.value as LearningExperience)}
-              aria-label="Learning Experience Theme"
-              className="hidden md:block rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] px-2.5 py-1.5 text-xs font-medium text-slate-800 dark:text-slate-200 focus:border-emerald-500 focus:outline-none"
-            >
-              <option value="beginner">Beginner · Default</option>
-              <option value="intermediate">Intermediate</option>
-              <option value="expert">Expert</option>
-            </select>
-
-            <button
-              type="button"
-              onClick={toggleTheme}
-              aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-              title={theme === 'dark' ? 'Appearance: Dark (switch to Light)' : 'Appearance: Light (switch to Dark)'}
-              className="rounded-lg border border-slate-200 dark:border-slate-800 p-2 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0 min-h-[36px] min-w-[36px] flex items-center justify-center"
-            >
-              {theme === 'dark' ? <Sun className="h-4 w-4 text-amber-400" /> : <Moon className="h-4 w-4 text-slate-700" />}
-            </button>
-
-            {user ? (
-              <button
-                type="button"
-                onClick={() => navigate('profile')}
-                className="rounded-lg border border-slate-200 dark:border-slate-700 px-2 sm:px-3 py-1.5 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap shrink-0 min-h-[36px] flex items-center"
-              >
-                <span className="hidden sm:inline">{user.displayName} · </span>
-                <span className="font-mono text-emerald-600 dark:text-emerald-400 tabular-nums">{user.xp} XP</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                disabled={authPending}
-                onClick={() => void loginWithGoogle()}
-                className="rounded-lg bg-emerald-500 px-2.5 sm:px-3.5 py-1.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-60 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0 min-h-[36px] flex items-center"
-              >
-                {authPending ? 'Signing in...' : 'Sign In'}
-              </button>
-            )}
-          </div>
-        </header>
-
-        {/* Compact Desktop Top Hub Bar when Desktop Layout is selected on narrow viewports */}
-        {showCompactDesktopNavBar && (
-          <nav
-            aria-label="Desktop Quick Navigation"
-            className="shrink-0 border-b border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#0D1117] px-3 py-2 flex items-center gap-1.5 overflow-x-auto max-w-full"
-          >
-            {visibleHubs.map((hub) => {
-              const Icon = hub.icon;
-              const isHubActive = activeHub === hub.id;
-              return (
-                <button
-                  key={hub.id}
-                  type="button"
-                  onClick={() => openHub(hub.id)}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
-                    isHubActive
-                      ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30'
-                      : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-                  }`}
-                >
-                  <Icon className="h-3.5 w-3.5 shrink-0" />
-                  <span>{hub.label}</span>
-                </button>
-              );
-            })}
-            {isStaff && (
-              <button
-                type="button"
-                onClick={() => navigate('admin')}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0 ${
-                  active === 'admin'
-                    ? 'bg-violet-500/15 text-violet-600 dark:text-violet-400 border border-violet-500/30'
-                    : 'text-violet-600 dark:text-violet-400 hover:bg-violet-500/10'
-                }`}
-              >
-                <Shield className="h-3.5 w-3.5 shrink-0" />
-                <span>Admin Panel</span>
-              </button>
-            )}
-          </nav>
-        )}
-
-        {/* Hub Sub-Section Tabs (for multi-section hubs: Learn, Practice, Play, My Profile) */}
-        {currentHubConfig && currentHubConfig.visibleSections.length > 1 && active !== 'admin' && (
-          <div className="shrink-0 border-b border-slate-200 dark:border-slate-800/80 bg-white/70 dark:bg-[#0D1117]/70 px-4 sm:px-8">
-            <div className="max-w-7xl mx-auto flex items-center gap-2 overflow-x-auto py-2.5">
-              {currentHubConfig.visibleSections.map((sub) => {
-                const Icon = sub.icon;
-                const isSubActive = active === sub.id;
-                return (
-                  <button
-                    key={sub.id}
-                    type="button"
-                    onClick={() => navigate(sub.id)}
-                    className={`inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                      isSubActive
-                        ? 'bg-emerald-500 text-slate-950'
-                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-                    }`}
-                  >
-                    <Icon className="h-3.5 w-3.5" />
-                    <span>{sub.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
-
-        {authError && (
-          <div
-            role="alert"
-            className="mx-4 mt-4 sm:mx-8 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-xs text-rose-500 dark:text-rose-300"
-          >
-            <span className="w-full sm:w-auto sm:flex-1 min-w-0 break-words">{authError}</span>
-            <div className="flex items-center gap-2 shrink-0">
-              {canRetryWithPopup && (
-                <button
-                  type="button"
-                  disabled={authPending}
-                  onClick={() => void loginWithGoogle('popup')}
-                  className="rounded-lg border border-rose-400/40 px-2.5 py-1 font-medium hover:bg-rose-500/20 disabled:opacity-60"
-                >
-                  Retry Popup
-                </button>
-              )}
-              {canRetryWithRedirect && (
-                <button
-                  type="button"
-                  disabled={authPending}
-                  onClick={() => void loginWithGoogle('redirect')}
-                  className="rounded-lg border border-emerald-400/40 px-2.5 py-1 font-medium text-emerald-600 dark:text-emerald-300 hover:bg-emerald-500/15 disabled:opacity-60"
-                >
-                  Use Redirect Sign-In
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={clearAuthError}
-                aria-label="Dismiss authentication error"
-                className="rounded-lg p-1 hover:bg-rose-500/20"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          </div>
-        )}
-
-        {pendingThemeUpgrade && (
-          <div className="mx-4 mt-4 sm:mx-8 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-3 text-xs text-slate-800 dark:text-slate-100">
-            <div className="flex items-center gap-2.5">
-              <Sparkles className="h-4 w-4 text-emerald-500 shrink-0" />
-              <span>
-                <strong>Learning Milestone Reached:</strong> Your XP and practical progress qualify you for{' '}
-                <strong className="capitalize">{pendingThemeUpgrade} Experience</strong>. Upgrade now or stay in your current mode?
-              </span>
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => void respondToThemeUpgrade('accept')}
-                className="rounded-lg bg-emerald-500 px-3 py-1.5 font-semibold text-slate-950 hover:bg-emerald-400"
-              >
-                Switch to {pendingThemeUpgrade === 'expert' ? 'Expert' : 'Intermediate'}
-              </button>
-              <button
-                type="button"
-                onClick={() => void respondToThemeUpgrade('decline')}
-                className="rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 font-medium hover:bg-slate-100 dark:hover:bg-slate-800"
-              >
-                Keep Current
-              </button>
-            </div>
-          </div>
-        )}
-
-        {previewAsStudent && (
-          <div className="mx-4 mt-4 sm:mx-8 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-700 dark:text-amber-300">
+      {/* Staff Student-Preview Banner */}
+      {isStaff && previewAsStudent && (
+        <div className="border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs text-amber-800 dark:text-amber-200">
+          <div className="mx-auto flex max-w-7xl items-center justify-between gap-3">
             <span>
-              Student Preview Mode is active: disabled, Coming Soon, and Maintenance sections are hidden exactly as students experience them.
+              Student Preview Mode is active — hidden or locked sections appear as students see them.
             </span>
             <button
               type="button"
               onClick={() => setPreviewAsStudent(false)}
-              className="rounded-lg border border-amber-500/40 px-2.5 py-1 font-semibold hover:bg-amber-500/20"
+              className="rounded-md border border-amber-500/40 px-2.5 py-1 font-semibold hover:bg-amber-500/15"
             >
-              Exit Student Preview
+              Exit Preview
             </button>
           </div>
-        )}
+        </div>
+      )}
 
-        <main className="kali-shell-main flex-1 p-4 sm:p-8 max-w-7xl w-full mx-auto min-w-0 overflow-x-hidden">
-          {!activeAccess.allowed ? (
-            <SectionUnavailableView
-              sectionName={getUnavailableSectionTitle(active)}
-              status={activeAccess.effectiveStatus}
-              message={activeAccess.reason}
-              onNavigateHome={() => navigate('home')}
-              previewAsStudent={previewAsStudent}
-              onExitPreview={() => setPreviewAsStudent(false)}
-            />
-          ) : (
-            <>
-              {active === 'home' && (
-                <HomeDashboard
-                  onNavigate={navigate}
-                  onOpenOnboarding={() => setOnboardingOpen(true)}
-                  onOpenHelp={() => setSearchModal({ open: true, mode: 'help' })}
-                />
-              )}
-              {active === 'academy' && <LearningAcademy onNavigate={navigate} />}
-              {active === 'books' && <BooksLibrary />}
-              {active === 'labs' && <CyberLabs />}
-              {active === 'learn-kali' && <LearnKaliFoundation />}
-              {active === 'ctf' && <CtfArena />}
-              {active === 'arena' && <MultiplayerArena />}
-              {active === 'games' && <GamesArenaHub />}
-              {active === 'tournaments' && <TournamentsView />}
-              {active === 'mentor' && <AiCyberMentor />}
-              {active === 'community' && <CommunityView />}
-              {active === 'career' && <CareerHubView />}
-              {active === 'profile' && <ProfileView onNavigate={navigate} />}
-              {active === 'notifications' && <NotificationsView />}
-              {active === 'settings' && <SettingsView onOpenOnboarding={() => setOnboardingOpen(true)} />}
-              {active === 'legal' && <LegalIpHub initialTab={legalInitialTab} />}
-              {active === 'admin' && <OwnerControlCentre />}
-            </>
-          )}
-        </main>
+      {/* Main Content Workspace + Docked Integrated Terminal */}
+      <div className="flex flex-1 min-w-0">
+        <div className="flex-1 min-w-0 flex flex-col">
+          <main className="kali-shell-main mx-auto w-full max-w-7xl flex-1 px-4 sm:px-6 lg:px-8 py-6">
+            {guard.effectiveRoute !== 'home' && guard.effectiveRoute !== 'login' && (
+              <nav
+                aria-label="Breadcrumb"
+                className="mb-4 flex items-center gap-1.5 text-xs text-slate-500 dark:text-kali-muted"
+              >
+                <button
+                  type="button"
+                  onClick={() => navigateTo('home')}
+                  className="hover:text-slate-900 dark:hover:text-kali-text transition-colors"
+                >
+                  Home
+                </button>
+                {breadcrumb.groupLabel && (
+                  <>
+                    <ChevronRight className="h-3.5 w-3.5 opacity-60" aria-hidden="true" />
+                    <span>{breadcrumb.groupLabel}</span>
+                  </>
+                )}
+                <ChevronRight className="h-3.5 w-3.5 opacity-60" aria-hidden="true" />
+                <span className="font-semibold text-slate-900 dark:text-kali-text">
+                  {breadcrumb.itemLabel}
+                </span>
+              </nav>
+            )}
 
-        <footer className="shrink-0 border-t border-slate-200 dark:border-slate-800/80 px-4 sm:px-8 py-4 text-xs text-slate-500 dark:text-slate-400 flex flex-wrap items-center justify-between gap-3">
-          <span>{KALI3977_COPYRIGHT_NOTICE} Not an official Kali Linux product.</span>
-          <div className="flex flex-wrap items-center gap-4">
-            <button
-              type="button"
-              onClick={() => setSearchModal({ open: true, mode: 'help' })}
-              className="hover:text-emerald-500 transition-colors"
+            <ErrorBoundary
+              resetKey={`${guard.effectiveRoute}-${activeNavItemKey ?? ''}`}
+              sectionLabel={activeSectionTitle}
+              onNavigateHome={() => navigateTo('home')}
             >
-              Help &amp; Glossary
-            </button>
-            <button
-              type="button"
-              onClick={() => openLegalTab('terms')}
-              className="hover:text-emerald-500 transition-colors"
-            >
-              Terms &amp; Policies
-            </button>
-            <button
-              type="button"
-              onClick={() => openLegalTab('copyright')}
-              className="hover:text-emerald-500 transition-colors"
-            >
-              Copyright &amp; Licensing
-            </button>
-            <button
-              type="button"
-              onClick={() => openLegalTab('report')}
-              className="text-amber-600 dark:text-amber-400 hover:underline transition-colors"
-            >
-              Report IP Violation / Dispute
-            </button>
-          </div>
-        </footer>
+              <PageTransition routeKey={guard.effectiveRoute}>
+                <Suspense fallback={<LoadingState title={`Loading ${activeSectionTitle}...`} />}>
+                  {renderActiveSection()}
+                </Suspense>
+              </PageTransition>
+            </ErrorBoundary>
+          </main>
+
+          {/* Platform Footer */}
+          <footer className="mt-auto border-t border-slate-200 dark:border-kali-border bg-white/70 dark:bg-kali-sidebar/70 px-4 sm:px-6 lg:px-8 py-5 text-xs text-slate-500 dark:text-kali-muted">
+            <div className="mx-auto max-w-7xl space-y-2">
+              <p>
+                © 2026 KALI3977. All rights reserved for original platform software, KALI3977
+                branding, courses, and CTF challenges. Not an official Kali Linux product.
+              </p>
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+                <button
+                  type="button"
+                  onClick={() => setSearchModalMode('help')}
+                  className="hover:text-slate-900 dark:hover:text-kali-text transition-colors"
+                >
+                  Help &amp; Glossary
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openLegalSection('terms')}
+                  className="hover:text-slate-900 dark:hover:text-kali-text transition-colors"
+                >
+                  Terms &amp; Policies
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openLegalSection('copyright')}
+                  className="hover:text-slate-900 dark:hover:text-kali-text transition-colors"
+                >
+                  Copyright &amp; Licensing
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openLegalSection('report')}
+                  className="text-amber-600 dark:text-amber-400 hover:underline transition-colors"
+                >
+                  Report IP Violation / Dispute
+                </button>
+              </div>
+            </div>
+          </footer>
+        </div>
+
+        {/* Persistent Docked Integrated Kali Terminal */}
+        <IntegratedTerminalDrawer
+          open={terminalOpen}
+          onClose={() => setTerminalOpen(false)}
+          onOpen={() => setTerminalOpen(true)}
+          activeSectionTitle={activeSectionTitle}
+        />
       </div>
 
+      {/* Onboarding Modal */}
       <OnboardingModal
-        open={onboardingOpen}
+        open={onboardingManualOpen || showAutoOnboarding}
         initialExperience={learningExperience}
         initialGoal={onboardingGoal}
         onComplete={async (opts) => {
           await completeOnboarding(opts);
-          setOnboardingOpen(false);
+          setOnboardingManualOpen(false);
+          setOnboardingAutoDismissed(true);
         }}
         onSkip={async () => {
           await completeOnboarding({ skipped: true });
-          setOnboardingOpen(false);
+          setOnboardingManualOpen(false);
+          setOnboardingAutoDismissed(true);
         }}
-        onNavigate={navigate}
+        onNavigate={(section) => {
+          setOnboardingManualOpen(false);
+          setOnboardingAutoDismissed(true);
+          navigateTo(section);
+        }}
       />
 
+      {/* Global Search & Help / Glossary Modal */}
       <GlobalSearchHelpModal
-        open={searchModal.open}
-        initialMode={searchModal.mode}
-        onClose={() => setSearchModal((prev) => ({ ...prev, open: false }))}
-        onNavigate={navigate}
+        open={searchModalMode !== null}
+        initialMode={searchModalMode === 'help' ? 'help' : 'search'}
+        onClose={() => setSearchModalMode(null)}
+        onNavigate={(section) => {
+          setSearchModalMode(null);
+          navigateTo(section);
+        }}
+        onOpenTerminal={() => {
+          setSearchModalMode(null);
+          setTerminalOpen(true);
+        }}
       />
+
+      {/* Logout Confirmation */}
+      <ConfirmDialog
+        open={logoutDialogOpen}
+        title="Sign out of KALI3977?"
+        description="Your active session on this device will be closed. Your progress, XP, and solved challenges remain saved to your account."
+        confirmLabel="Sign Out"
+        destructive={false}
+        onConfirm={() => void handleConfirmLogout()}
+        onCancel={() => setLogoutDialogOpen(false)}
+      />
+
+      {/* Optional Cyber Cursor */}
+      <CyberCursor enabled={cursorEnabled} />
     </div>
   );
 };
 
-export default function App() {
+export function App() {
   return (
-    <AuthProvider>
-      <LayoutProvider>
-        <SectionProvider>
-          <Shell />
-        </SectionProvider>
-      </LayoutProvider>
-    </AuthProvider>
+    <ErrorBoundary>
+      <AuthProvider>
+        <ToastProvider>
+          <SectionProvider>
+            <FeatureControlProvider>
+              <LayoutProvider>
+                <KaliShell />
+              </LayoutProvider>
+            </FeatureControlProvider>
+          </SectionProvider>
+        </ToastProvider>
+      </AuthProvider>
+    </ErrorBoundary>
   );
 }
+
+export default App;

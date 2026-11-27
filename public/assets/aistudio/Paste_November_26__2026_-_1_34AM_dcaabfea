@@ -1,0 +1,1137 @@
+# KALI3977 — ULTIMATE MASTER TRANSFORMATION PROMPT V5
+## Premium Cybersecurity Universe • Photorealistic Kali Dragon • Advanced CTF Platform • Real Isolated Linux Terminal • Complete Dashboard Redesign • Admin-Only Control • Security & Performance
+
+Act as a principal software architect, senior full-stack engineer, cybersecurity engineer, application security specialist, 3D creature artist, technical animator, game developer, UI/UX designer, database architect, QA engineer, and DevOps engineer.
+
+Your task is to **transform and significantly upgrade my existing Kali3977 application** into a premium, professional, highly interactive cybersecurity learning and gaming platform.
+
+This is an existing application. Do not create a separate demo, throwaway prototype, or replacement project.
+
+The objective is to produce a polished, reliable, visually impressive, responsive, and secure platform with a genuinely realistic 3D dragon companion, advanced cybersecurity learning experiences, competitions, and a real isolated Linux terminal.
+
+---
+
+# 1. CRITICAL DEVELOPMENT RULES
+
+Before making changes:
+
+1. Inspect the entire existing codebase and understand its architecture.
+2. Identify existing working features, APIs, database models, authentication, permissions, and deployment configuration.
+3. Identify incomplete features, broken interactions, errors, security weaknesses, and technical limitations.
+4. Create an implementation plan based on the actual codebase.
+5. Preserve all working functionality unless a specific requirement explicitly changes it.
+6. Do not unnecessarily replace the technology stack, database, authentication system, or existing APIs.
+7. Do not delete existing user data, competition data, XP, progress, achievements, or account information.
+8. Do not introduce duplicate systems where a working system already exists.
+9. Do not create fake functionality, placeholder buttons, simulated terminal output, or misleading success messages.
+10. Do not claim a feature is implemented or tested unless it actually is.
+
+**Important:** Do not sacrifice functionality for appearance. Every redesigned component must remain functional.
+
+Work incrementally, validate changes, and avoid breaking unrelated parts of the application.
+
+---
+
+# 2. VISUAL IDENTITY AND DESIGN SYSTEM
+
+Create a premium cybersecurity platform with a distinctive visual identity.
+
+### Main design direction
+
+- Light-dominant interface for the main dashboard.
+- Dark cinematic appearance for appropriate gaming, CTF, dragon, and terminal experiences.
+- Premium white, charcoal, graphite, and carefully selected accent colors.
+- Emerald and gold may be used selectively for existing platform elements, but the dragon must have its own dark Kali-inspired identity.
+- Professional typography, consistent spacing, clean layouts, refined borders, subtle shadows, and high-quality icons.
+- Smooth transitions and carefully controlled animations.
+- No excessive gradients, glowing effects, visual clutter, or unnecessary decorative elements.
+
+### Theme support
+
+Provide:
+- Light mode.
+- Dark mode.
+- System mode.
+
+Persist the user's selected preference.
+
+The interface must look professional on desktop, laptop, tablet, and mobile.
+
+Do not make the entire application look like a generic gaming template or a basic admin dashboard.
+
+---
+
+# 3. TOP NAVIGATION BAR REDESIGN
+
+Redesign the top navigation bar to be compact, clean, and functional.
+
+Include:
+
+- Kali3977 logo.
+- Essential navigation.
+- Public online-player count.
+- Search.
+- Notifications.
+- Player profile.
+- Theme control using an icon only.
+- Layout control using an icon only.
+- Actual player streak indicator.
+- Integrated terminal icon.
+
+Requirements:
+
+1. Remove the visible Beginner/Intermediate/Advanced selector from the top bar.
+2. Do not display unnecessary labels beside compact icon controls.
+3. The theme selector must work.
+4. The layout selector must work.
+5. The streak indicator must display actual player streak information.
+6. The online-player count must use real data, not a hardcoded number.
+7. Super Admin must be able to enable or disable the public online-player count.
+8. Super Admin must always be able to see the count, even when it is hidden from regular users.
+9. The terminal icon must open the integrated terminal described below.
+10. Make the navigation responsive without hiding essential functionality.
+
+---
+
+# 4. REAL INTEGRATED LINUX TERMINAL
+
+Implement a genuine Linux-compatible terminal accessible from the persistent top navigation bar.
+
+This must not be a fake terminal or a frontend simulation.
+
+### Interface
+
+Clicking the terminal icon should open a resizable side-window terminal.
+
+It must support:
+
+- Open and close.
+- Minimize and restore.
+- Maximize and return to previous size.
+- Dragging and resizing where appropriate.
+- Command history.
+- Copy and paste.
+- Scrolling.
+- Keyboard shortcuts.
+- Clear terminal.
+- Multiple sessions if the architecture supports them safely.
+- Session status and connection information.
+
+The terminal must remain open while the user navigates between:
+
+- CTF challenges.
+- Labs.
+- Kali/Linux learning lessons.
+- Tasks.
+- Games.
+- Other platform sections.
+
+Do not reload or destroy the active terminal session merely because the user changes pages.
+
+### Real execution environment
+
+The terminal must execute real commands in an isolated Linux environment.
+
+Use a suitable disposable container or microVM infrastructure.
+
+Security requirements:
+
+- Never execute player commands directly on the main application server.
+- Never execute player commands directly on the production database server.
+- Never execute commands on the user's personal device.
+- Never expose host filesystem access.
+- Enforce CPU, RAM, storage, process, and execution-time limits.
+- Apply network restrictions.
+- Isolate users from one another.
+- Authenticate and authorize terminal sessions.
+- Validate session ownership.
+- Apply session expiration and automatic cleanup.
+- Prevent container escape and unauthorized privilege escalation.
+- Restrict dangerous capabilities.
+- Log relevant security events.
+- Destroy temporary environments after expiration or termination.
+
+The architecture must support safe scaling for concurrent users.
+
+### Infrastructure limitation
+
+The existing application has previously reported that its external microVM runner is not connected.
+
+Do not pretend the terminal is operational until the actual execution infrastructure is connected and tested.
+
+If the runner is unavailable:
+
+- Build the frontend and backend integration appropriately.
+- Clearly identify the missing infrastructure dependency.
+- Do not display fake command output.
+- Do not claim real terminal execution works.
+- Keep the architecture ready for a genuine isolated runner.
+
+---
+
+# 5. COMPLETE DASHBOARD REDESIGN
+
+Redesign the player dashboard into an attractive, interactive cybersecurity command center.
+
+The dashboard should prioritize useful information instead of filling space with decorative cards.
+
+Include suitable sections for:
+
+- Player identity and profile.
+- XP and level progression.
+- Current rank.
+- Streak.
+- Learning progress.
+- Active missions.
+- Recommended challenges.
+- Live competitions.
+- Upcoming tournaments.
+- CTF activity.
+- Leaderboards.
+- Recent achievements.
+- Dragon companion.
+- Relevant platform announcements.
+
+### Dashboard experience
+
+- Use meaningful visual hierarchy.
+- Make important activities easy to discover.
+- Avoid unnecessary empty space.
+- Use high-quality icons and graphics.
+- Use responsive layouts.
+- Add subtle, smooth animations.
+- Ensure cards and controls work.
+- Make the dashboard useful for both new and experienced cybersecurity learners.
+
+### Strict dashboard permissions
+
+**Only Super Admin can edit the global dashboard.**
+
+Regular users must never be able to:
+
+- Edit the global dashboard.
+- Rearrange global dashboard components.
+- Change global dashboard configuration.
+- Add or remove global dashboard sections.
+- Change shared dashboard layouts or content.
+
+Enforce this restriction in both the frontend and backend.
+
+If personal dashboard customization is supported, it must be separate from the global dashboard configuration and must never grant global editing permissions.
+
+---
+
+# 6. PHOTOREALISTIC KALI-INSPIRED DRAGON
+
+This is one of the highest-priority parts of the transformation.
+
+The current dragon's face still does not look like a real dragon. Do not solve this by simply adding more scales or textures.
+
+**Reconstruct the facial anatomy wherever necessary.**
+
+The final dragon must look like a believable, living fantasy creature rendered at an exceptionally high level of detail.
+
+## 6.1 Overall visual direction
+
+Create a dark, intimidating, powerful Kali Linux-inspired dragon.
+
+The selected visual direction is:
+
+**Obsidian Black + Midnight Blue + Restrained Electric Blue**
+
+Color requirements:
+
+- Deep black and charcoal scales.
+- Obsidian and graphite surfaces.
+- Dark midnight-blue anatomical accents.
+- Restrained electric-blue highlights or glow.
+- Natural material variation.
+- Dark, realistic claws, horns, and wing structures.
+
+The dragon must no longer look like a bright green fantasy mascot.
+
+Avoid excessive blue illumination. The dragon's body must remain predominantly dark and realistic.
+
+The appearance should communicate power, intelligence, danger, and maturity.
+
+## 6.2 Absolutely no cartoon appearance
+
+The dragon must NOT look like:
+
+- A cartoon.
+- An anime creature.
+- A cute mascot.
+- A toy.
+- A plastic figurine.
+- A low-poly model.
+- A simplified mobile-game character.
+- A generic crocodile with wings.
+- A basic stylized fantasy lizard.
+
+Target quality:
+
+**Cinematic AAA creature design with photorealistic film-VFX-level detailing.**
+
+Use a realistic creature design approach rather than a conventional cartoon game-character approach.
+
+The baby dragon can be smaller and younger, but it must still have believable reptilian anatomy and detailed physical features.
+
+## 6.3 Complete facial reconstruction
+
+The face is the most important visual priority.
+
+Create a convincing dragon skull and facial structure with:
+
+- A powerful, anatomically believable skull.
+- Strong, defined brow ridges.
+- Deep-set predatory eyes.
+- A muscular and properly proportioned muzzle.
+- Defined upper and lower jaws.
+- Realistic jaw articulation.
+- Natural nostril placement and detailed nostril structures.
+- Detailed cheek and facial bone structure.
+- Layered horns with realistic growth patterns.
+- Natural ridges and bony protrusions.
+- Individual facial scales.
+- Realistic wrinkles and skin folds.
+- Detailed eye sockets.
+- Realistic eyelids and blinking.
+- Sharp, properly positioned teeth.
+- Long, dangerous fangs.
+- Detailed gums.
+- Realistic tongue.
+- Detailed mouth interior.
+- Natural jaw opening and closing.
+
+The dragon must have a convincing predatory expression.
+
+Avoid:
+
+- Flat faces.
+- Oversized cartoon eyes.
+- Rounded toy-like muzzles.
+- Weak jaw structures.
+- Hollow or unfinished mouths.
+- Teeth that appear to float.
+- Poorly positioned horns.
+- Crocodile-like generic faces.
+
+The face must remain convincing in close-up views, not just from a distance.
+
+## 6.4 Extreme surface and anatomical detail
+
+Add highly detailed:
+
+- Individual scales.
+- Different scale sizes and shapes.
+- Natural overlapping scale structures.
+- Small imperfections.
+- Scars.
+- Skin wrinkles.
+- Pores and surface variation.
+- Rough and smooth material transitions.
+- Muscular anatomy.
+- Tendons.
+- Joints.
+- Claws.
+- Talons.
+- Wing bones.
+- Wing membranes.
+- Tail structures.
+- Horn texture.
+- Natural skin folds.
+
+Avoid repetitive procedural scale patterns.
+
+Use physically based materials with realistic roughness, reflections, shadows, lighting, and surface response.
+
+## 6.5 Body and wings
+
+The dragon's complete body must be anatomically convincing.
+
+Its:
+
+- Neck must have realistic muscle and scale structures.
+- Chest must look powerful.
+- Legs must support the body naturally.
+- Joints must bend correctly.
+- Claws must be detailed and properly attached.
+- Wings must have convincing bones, joints, membranes, and folds.
+- Tail must have believable anatomy and movement.
+
+Avoid floating body parts, broken anatomy, clipping, and disconnected geometry.
+
+## 6.6 Dragon movement and interaction
+
+The dragon should feel alive.
+
+Implement:
+
+- Natural breathing.
+- Subtle body movement.
+- Realistic blinking.
+- Head movement.
+- Eye movement.
+- Tail movement.
+- Wing movement.
+- Natural idle animation.
+- Appropriate reactions to player interaction.
+
+### Cursor interaction
+
+The dragon should respond naturally to cursor movement.
+
+- Eyes should follow the cursor.
+- Head movement should be subtle and natural.
+- The dragon should not rotate continuously.
+- Do not make the model spin automatically.
+- Avoid exaggerated movements.
+- Provide appropriate pause and interaction controls.
+- Support zoom and manual rotation where useful.
+
+Movement must be smooth, not mechanical or robotic.
+
+## 6.7 Dragon rendering quality
+
+Use suitable high-quality 3D assets, materials, lighting, animation, and rendering techniques.
+
+You may replace the current model if it cannot meet these requirements.
+
+Do not retain a low-quality model simply because it already exists.
+
+If sourcing an external model:
+
+- Verify its quality.
+- Verify its licensing.
+- Ensure it can be used in this application.
+- Optimize it for web delivery.
+- Preserve its detailed appearance.
+
+Do not use an unlicensed asset.
+
+Optimize rendering without visibly sacrificing important details.
+
+---
+
+# 7. DRAGON XP EVOLUTION SYSTEM
+
+The dragon is a permanent companion that grows with the player's XP.
+
+Its evolution must be persistent and connected to the actual player progression system.
+
+## 7.1 Starting state: Dragon Egg
+
+At XP = 0:
+
+- The player has a detailed dark Kali-inspired dragon egg.
+- The egg must have realistic scale patterns, surface materials, and subtle blue accents.
+- It must look like a genuine dragon egg, not a simple decorative sphere.
+
+## 7.2 First XP: Immediate hatching
+
+As soon as the player earns their first XP and XP becomes greater than zero:
+
+**The egg must hatch immediately.**
+
+Do not add another XP threshold.
+
+Hatching must be a one-time event per player.
+
+Create a cinematic hatching sequence:
+
+1. Egg begins to shake.
+2. Subtle light appears through cracks.
+3. Cracks spread naturally.
+4. Egg begins opening.
+5. Shell breaks apart.
+6. Baby dragon emerges.
+7. Baby dragon performs a natural introductory animation.
+
+Persist the hatching state in the database.
+
+If the player closes the application during hatching, the system must recover without duplicating the event or losing progress.
+
+## 7.3 Evolution stages
+
+After hatching, implement five evolution stages:
+
+1. Baby Dragon.
+2. Awakened Dragon.
+3. Battle Dragon.
+4. Ancient Dragon.
+5. Legendary Dragon.
+
+The egg is the pre-hatching state, not an additional evolution stage.
+
+Each stage must have meaningful visual differences:
+
+- Body proportions.
+- Skull and facial development.
+- Horn development.
+- Wing size and structure.
+- Scale density and detail.
+- Claws.
+- Tail.
+- Musculature.
+- Overall physical presence.
+
+Do not simply enlarge the same model.
+
+Maintain the photorealistic dark Kali-inspired visual identity throughout every stage.
+
+## 7.4 Progression requirements
+
+- Use the existing XP system.
+- Do not introduce conflicting XP systems.
+- Store evolution state reliably.
+- Avoid duplicate XP awards.
+- Prevent client-side XP manipulation.
+- Ensure evolution updates are server-authoritative.
+- Display clear progress toward the next stage.
+- Ensure the dragon remains consistent across devices and sessions.
+
+---
+
+# 8. DRAGON CUSTOMIZATION AND GEAR STUDIO
+
+Allow players to customize their dragons.
+
+### Customization
+
+Where technically supported, allow:
+
+- Color variations.
+- Scale appearance.
+- Eye appearance.
+- Horn appearance.
+- Cosmetic effects.
+- Other suitable visual options.
+
+Keep the main Kali-inspired identity as the default.
+
+### Gear Studio
+
+Create a dedicated Dragon Gear Studio.
+
+Provide optional cosmetic equipment such as:
+
+- Armor.
+- Head armor.
+- Horn accessories.
+- Neck armor.
+- Body armor.
+- Wing accessories.
+- Tail accessories.
+- Other suitable fantasy equipment.
+
+### XP-based unlocking
+
+- Players unlock optional equipment through XP progression.
+- Unlocking an item must never automatically equip it.
+- The player must choose whether to equip or remove each item.
+- Equipped items must persist.
+- Equipment must fit the dragon model correctly.
+- Prevent clipping, floating, broken positioning, and overlapping geometry.
+- Ensure each evolution stage supports compatible equipment.
+
+The gear system must be a customization system, not a forced progression requirement.
+
+---
+
+# 9. SUPER ADMIN PREMIUM MODE
+
+Create a special Super Admin-only privilege system called:
+
+**Admin Premium Mode**
+
+This is not a paid subscription.
+
+It is an administrative privilege for the platform owner.
+
+Super Admin must be able to access or unlock:
+
+- Every dragon evolution stage.
+- Every cosmetic.
+- Every equipment item.
+- All progression-gated content.
+- All learning courses.
+- All challenges.
+- All rewards.
+- All platform features intended for administrative preview.
+
+Super Admin must not need XP to access these items.
+
+### Strict security
+
+- Only the existing owner/Super Admin role can activate this privilege.
+- Enforce authorization on the backend.
+- Do not trust frontend role checks.
+- Regular users must never gain this privilege.
+- Admin preview access must not modify the owner's actual XP or progression.
+- Admin preview must not alter regular-player leaderboards.
+- Admin preview must not grant items to other users.
+- Record relevant administrative actions in audit logs.
+
+Keep this feature separate from normal player progression.
+
+---
+
+# 10. LEARNING PLATFORM MODULES
+
+Preserve and improve the existing modules:
+
+- Academy.
+- Books.
+- Labs.
+- CTF.
+- Arena.
+- Games.
+- Tournaments.
+- AI Mentor.
+- Community.
+- Career.
+
+Each module must have working navigation, meaningful content, and appropriate permissions.
+
+### Academy
+
+Create a structured learning experience from beginner to advanced.
+
+Support:
+
+- Courses.
+- Lessons.
+- Practical tasks.
+- Progress tracking.
+- XP rewards.
+- Completion status.
+- Learning recommendations.
+
+### Books
+
+Provide a structured reading and reference experience.
+
+### Labs
+
+Preserve the existing lab system.
+
+The current lab launch endpoint has previously reported that an external microVM runner is not connected.
+
+Do not display a lab as operational if its execution environment is unavailable.
+
+Clearly distinguish between:
+
+- Available learning content.
+- Configured lab.
+- Provisioning-required lab.
+- Fully operational lab.
+
+### CTF
+
+Preserve existing challenges and improve:
+
+- Challenge navigation.
+- Difficulty classification.
+- Hints.
+- Flag submission.
+- Validation.
+- Scoring.
+- Completion tracking.
+- XP rewards.
+- Leaderboards.
+
+Flag verification and score calculation must happen securely on the backend.
+
+### AI Mentor
+
+Preserve the existing AI Mentor.
+
+Ensure:
+
+- Proper authentication.
+- Usage controls where configured.
+- Useful learning assistance.
+- Context-aware explanations.
+- Appropriate error handling.
+- Protection against abuse.
+
+Do not remove the AI Mentor.
+
+---
+
+# 11. GAMES AND INTERACTIVE EXPERIENCES
+
+Preserve the existing Games section.
+
+Improve the experience with:
+
+- Professional game interfaces.
+- Responsive layouts.
+- Clear controls.
+- Smooth animations.
+- Proper loading and error states.
+- Accurate score tracking.
+- Secure reward handling.
+
+Do not create nonfunctional game cards.
+
+If a game is displayed as playable, its core gameplay must actually work.
+
+---
+
+# 12. COMPETITIONS AND TOURNAMENTS
+
+Preserve and improve the competition system.
+
+Support:
+
+- Live competitions.
+- Upcoming tournaments.
+- Registration.
+- Competition rules.
+- Competition schedules.
+- Leaderboards.
+- Player participation.
+- Score tracking.
+- Administrative controls.
+
+Support solo or team formats where the existing competition configuration permits them.
+
+### Competition integrity
+
+- Scores must be calculated and validated on the backend.
+- Do not trust client-submitted scores.
+- Prevent duplicate submissions.
+- Prevent unauthorized score modification.
+- Apply rate limits and abuse protection.
+- Maintain event audit history.
+- Make competition status consistent across clients.
+
+AI and internet usage policies must be configurable per competition.
+
+---
+
+# 13. USER ROLES AND PERMISSIONS
+
+Preserve the existing role architecture.
+
+Existing roles include:
+
+- guest.
+- player.
+- team_captain.
+- moderator.
+- event_admin.
+- owner.
+
+The owner role represents Super Admin.
+
+Do not accidentally grant administrative privileges to ordinary players.
+
+Use role-based access control enforced on the server.
+
+Important permissions:
+
+- Global dashboard editing: Super Admin only.
+- Admin Premium Mode: Super Admin only.
+- Platform settings: Super Admin only.
+- Maintenance Mode: Super Admin only.
+- Event administration: authorized event roles only.
+- Player-specific settings: authorized player only.
+
+Check permissions for APIs, WebSockets, direct URLs, and frontend controls.
+
+Hiding an admin button is not sufficient authorization.
+
+---
+
+# 14. ADMIN CONTROL CENTRE
+
+Preserve and improve the existing Owner Control Centre.
+
+Provide a professional administrative interface with suitable sections for:
+
+- Dashboard management.
+- Platform configuration.
+- Admin Premium Mode.
+- Dragon progression preview.
+- Dragon customization preview.
+- User management.
+- Roles and permissions.
+- Events and tournaments.
+- Competition settings.
+- Module visibility.
+- Maintenance Mode.
+- Online-player count settings.
+- Analytics.
+- Security logs.
+- Audit history.
+
+### Module controls
+
+Allow Super Admin to configure the visibility or availability of:
+
+- Academy.
+- Books.
+- Labs.
+- CTF.
+- Arena.
+- Games.
+- Tournaments.
+- AI Mentor.
+- Community.
+- Career.
+
+Do not accidentally disable essential platform functionality such as authentication, profile, settings, notifications, legal pages, or the administrative interface itself.
+
+Apply module restrictions on the backend, not only in navigation.
+
+---
+
+# 15. MAINTENANCE MODE
+
+Implement or improve Maintenance Mode.
+
+Only Super Admin can enable or disable it.
+
+When enabled:
+
+- Regular users must be blocked from accessing restricted platform functionality.
+- Direct URLs must not bypass maintenance restrictions.
+- APIs must enforce maintenance restrictions.
+- WebSocket connections must enforce maintenance restrictions.
+- Users should see a professional maintenance page.
+- Super Admin must retain access to the administrative interface.
+- The platform must recover correctly when maintenance is disabled.
+
+Persist maintenance state reliably.
+
+---
+
+# 16. DATABASE AND BACKEND INTEGRITY
+
+Preserve the existing database architecture.
+
+The current application uses PostgreSQL as its primary database with Drizzle ORM, and Firebase Authentication is active.
+
+Do not migrate to another database without a compelling technical reason and explicit approval.
+
+Review and improve:
+
+- Database schemas.
+- Relationships.
+- Migrations.
+- Indexes.
+- XP records.
+- Dragon evolution records.
+- Hatching state.
+- Equipped cosmetics.
+- Unlocked equipment.
+- User roles.
+- Permissions.
+- Competition records.
+- Scores.
+- Audit logs.
+- Terminal sessions.
+
+Use database transactions where necessary.
+
+Prevent duplicate XP awards, duplicate hatching events, race conditions, inconsistent scores, and unauthorized updates.
+
+Never expose private secrets or credentials in frontend code.
+
+---
+
+# 17. SECURITY HARDENING
+
+Perform a serious security review.
+
+Address:
+
+- Broken access control.
+- Authentication weaknesses.
+- Authorization bypasses.
+- SQL injection.
+- Cross-site scripting.
+- CSRF where applicable.
+- Insecure direct object references.
+- Rate limiting.
+- Session security.
+- Secret management.
+- Input validation.
+- File upload security.
+- WebSocket authentication.
+- API abuse.
+- Privilege escalation.
+- Insecure terminal execution.
+- Container isolation.
+- Sensitive data exposure.
+
+Use secure defaults.
+
+Do not weaken security to make a feature easier to implement.
+
+Never trust XP, scores, permissions, or administrative actions supplied by the client.
+
+---
+
+# 18. PERFORMANCE AND RESPONSIVENESS
+
+The dragon and 3D experiences must be visually detailed without making the application unnecessarily slow.
+
+Optimize:
+
+- 3D model delivery.
+- Texture sizes.
+- Geometry.
+- Level of detail.
+- Lazy loading.
+- Animation complexity.
+- Rendering.
+- Memory usage.
+- Asset caching.
+- Network requests.
+- API response times.
+- Database queries.
+- Mobile rendering.
+
+Use suitable quality settings for different devices.
+
+Provide appropriate loading states and fallbacks.
+
+Do not load every large 3D asset immediately when the player opens the dashboard.
+
+The application must remain usable on ordinary laptops and mobile devices.
+
+If a device cannot handle the highest rendering quality, reduce rendering cost intelligently while preserving the overall design.
+
+---
+
+# 19. UI/UX QUALITY REQUIREMENTS
+
+Every section must meet a consistent quality standard.
+
+Avoid:
+
+- Broken buttons.
+- Dead links.
+- Empty placeholder sections.
+- Fake loading.
+- Endless loading spinners.
+- Overlapping elements.
+- Inconsistent spacing.
+- Text overflow.
+- Poor mobile layouts.
+- Unnecessary animations.
+- Inaccessible controls.
+- Unfinished visual components.
+
+Implement:
+
+- Clear loading states.
+- Useful error messages.
+- Empty states.
+- Success feedback.
+- Confirmation for destructive actions.
+- Responsive navigation.
+- Keyboard accessibility.
+- Consistent interaction behavior.
+
+Animations must be smooth and purposeful.
+
+Do not use visual effects that interfere with readability or usability.
+
+---
+
+# 20. TESTING AND QUALITY ASSURANCE
+
+Do not consider the project complete after the interface compiles.
+
+Test the actual application.
+
+### Dragon testing
+
+- Egg at zero XP.
+- First XP immediately triggers hatching.
+- Hatching occurs only once.
+- State persists after refresh.
+- State persists after logout and login.
+- Every evolution stage renders correctly.
+- Facial anatomy holds up in close-up.
+- No broken geometry.
+- No clipping.
+- Cursor tracking works.
+- No continuous spinning.
+- Natural animation works.
+- Custom colors work.
+- Equipment unlocks correctly.
+- Equipment is never automatically equipped.
+- Admin Premium Mode works only for Super Admin.
+
+### Terminal testing
+
+- Terminal opens and closes.
+- Resizing works.
+- Maximize and restore work.
+- Commands execute in the actual isolated environment.
+- Users cannot access another user's session.
+- Resource limits work.
+- Session expiration works.
+- Cleanup works.
+- Terminal remains available while navigating the application.
+- No commands execute on the production application server.
+
+If infrastructure is missing, report the exact blocker instead of pretending the test passed.
+
+### Platform testing
+
+Test:
+
+- Login.
+- Logout.
+- Registration.
+- Dashboard.
+- Navigation.
+- Notifications.
+- XP.
+- Streaks.
+- Academy.
+- Books.
+- Labs.
+- CTF.
+- Games.
+- Tournaments.
+- AI Mentor.
+- Community.
+- Career.
+- Leaderboards.
+- Admin Control Centre.
+- Module controls.
+- Maintenance Mode.
+- Permissions.
+- Mobile responsiveness.
+
+### Security testing
+
+Verify that:
+
+- Players cannot access Super Admin functionality.
+- Players cannot edit the global dashboard.
+- Players cannot activate Admin Premium Mode.
+- Players cannot modify their own XP or scores.
+- Direct API requests cannot bypass permissions.
+- Direct URLs cannot bypass restrictions.
+- Terminal sessions are isolated.
+- Maintenance Mode is enforced across APIs and WebSockets.
+
+Fix identified defects and regression issues before declaring completion.
+
+Do not claim zero defects. Report what was tested, what passed, what failed, and what remains unverified.
+
+---
+
+# 21. IMPLEMENTATION PHASES
+
+Implement the transformation in controlled phases.
+
+### Phase 1 — Audit and preparation
+- Inspect the complete application.
+- Identify dependencies and infrastructure limitations.
+- Protect existing functionality and data.
+- Create a clear implementation plan.
+
+### Phase 2 — Design and navigation
+- Establish the visual design system.
+- Redesign the top bar.
+- Redesign the dashboard.
+- Enforce Super Admin-only global dashboard editing.
+
+### Phase 3 — Dragon reconstruction
+- Select or create a high-quality dragon model.
+- Reconstruct the face.
+- Improve complete anatomy.
+- Implement dark Kali-inspired materials.
+- Implement realistic movement and cursor interaction.
+- Optimize the 3D experience.
+
+### Phase 4 — Dragon progression
+- Implement egg state.
+- Implement immediate first-XP hatching.
+- Implement five evolution stages.
+- Implement persistence.
+- Implement customization and Gear Studio.
+- Implement Admin Premium Mode.
+
+### Phase 5 — Terminal
+- Implement the integrated terminal interface.
+- Connect it to a real isolated Linux execution environment.
+- Apply security restrictions.
+- Test actual execution and cleanup.
+
+### Phase 6 — Platform improvements
+- Improve Academy, Books, Labs, CTF, Games, Arena, Tournaments, AI Mentor, Community, and Career.
+- Preserve existing working functionality.
+
+### Phase 7 — Administration and security
+- Improve the Owner Control Centre.
+- Verify permissions.
+- Implement or improve Maintenance Mode.
+- Harden APIs, WebSockets, database operations, and execution infrastructure.
+
+### Phase 8 — Testing and optimization
+- Perform functional testing.
+- Perform security testing.
+- Test mobile and desktop.
+- Optimize 3D assets.
+- Fix regressions.
+- Verify deployment readiness.
+
+---
+
+# 22. FINAL DELIVERY REQUIREMENTS
+
+At the end, provide a factual implementation report containing:
+
+1. What was actually implemented.
+2. What existing features were preserved.
+3. What files and major components were changed.
+4. What database changes and migrations were made.
+5. What security improvements were completed.
+6. What tests were executed and their actual results.
+7. What known bugs remain.
+8. What external infrastructure is still required.
+9. What third-party assets or services were used and their licensing or cost implications.
+10. What deployment steps are required.
+
+Clearly separate:
+
+- Fully implemented and tested.
+- Implemented but not fully tested.
+- Partially implemented.
+- Blocked by missing infrastructure.
+- Not implemented.
+
+Do not hide unfinished work.
+
+---
+
+# FINAL NON-NEGOTIABLE INSTRUCTIONS
+
+1. This is an upgrade to the existing Kali3977 application, not a new project.
+2. Preserve working functionality and existing user data.
+3. The dragon must be photorealistic, anatomically convincing, and exceptionally detailed.
+4. No cartoon, anime, toy-like, plastic, or low-poly dragon appearance.
+5. Reconstruct the face properly. Do not rely on textures to disguise incorrect anatomy.
+6. Use the dark Kali-inspired Obsidian Black and Midnight Blue identity.
+7. The dragon egg must hatch immediately when the player earns their first XP.
+8. Evolution must be persistent and meaningful.
+9. Cosmetic equipment must be optional and player-controlled.
+10. Admin Premium Mode and global dashboard editing must be Super Admin-only.
+11. The integrated terminal must use a real isolated execution environment.
+12. Never execute player commands on the production application server.
+13. Never create fake functionality or pretend infrastructure exists.
+14. Enforce security on the backend.
+15. Test actual behavior, not just visual appearance.
+16. Prioritize quality, stability, performance, security, and consistency over rushing implementation.
+
+**The final result should feel like a premium cybersecurity universe with a genuinely realistic dragon companion—not a basic student project, generic dashboard, or cartoon gaming website.**

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Award,
   ChevronDown,
@@ -25,8 +25,8 @@ import {
   Zap,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { useDialogA11y } from '../../hooks/useDialogA11y';
 import { LoadErrorState, LoadingState } from '../LoadingState';
-import { GameLobbyView } from './GameLobbyView';
 import type {
   GameCategoryItem,
   GameItem,
@@ -34,6 +34,10 @@ import type {
   PlayerSummaryPayload,
   RoomSnapshot,
 } from './types';
+
+const GameLobbyView = lazy(() =>
+  import('./GameLobbyView').then((mod) => ({ default: mod.GameLobbyView })),
+);
 
 interface CatalogPayload {
   categories: GameCategoryItem[];
@@ -188,57 +192,107 @@ export const GamesArenaHub: React.FC = () => {
   const [createVisibility, setCreateVisibility] = useState<'public' | 'private'>('public');
   const [createRoomName, setCreateRoomName] = useState('');
   const [createRequiresTeam, setCreateRequiresTeam] = useState(false);
+  const detailDialogRef = useRef<HTMLDivElement | null>(null);
+
+  useDialogA11y(detailDialogRef, {
+    open: Boolean(detailGame),
+    onClose: () => setDetailGame(null),
+    closeOnEscape: true,
+  });
 
   // Join by Code (never pre-filled)
   const [joinRoomCode, setJoinRoomCode] = useState('');
   const [joinTeamCode, setJoinTeamCode] = useState('');
 
-  // Leaderboards state
+  // Leaderboards & deferred tab state
   const [lbTab, setLbTab] = useState<LeaderboardKind>('global');
   const [lbGameId, setLbGameId] = useState<number>(0);
+  const [lbLoading, setLbLoading] = useState(false);
+  const [tournamentsLoaded, setTournamentsLoaded] = useState(false);
+  const [tournamentsLoading, setTournamentsLoading] = useState(false);
   const [friendUsername, setFriendUsername] = useState('');
+  const [launchingGameId, setLaunchingGameId] = useState<number | null>(null);
+  const [openingDetailSlug, setOpeningDetailSlug] = useState<string | null>(null);
+
+  const hasInitializedExpandRef = useRef(false);
+  const lbGameIdRef = useRef(0);
+  lbGameIdRef.current = lbGameId;
+
+  const loadLeaderboards = useCallback(
+    async (explicitGameId?: number) => {
+      setLbLoading(true);
+      try {
+        const targetId = explicitGameId ?? lbGameIdRef.current;
+        const lbRes = await apiFetch<LeaderboardsPayload>(
+          `/api/games/leaderboards${targetId ? `?gameId=${targetId}` : ''}`,
+        );
+        setLeaderboards(lbRes);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Unable to load arena leaderboards.');
+      } finally {
+        setLbLoading(false);
+      }
+    },
+    [apiFetch],
+  );
+
+  const loadTournaments = useCallback(async () => {
+    setTournamentsLoading(true);
+    try {
+      const tournRes = await apiFetch<{ tournaments: TournamentItem[] }>('/api/games/tournaments');
+      setTournaments(tournRes.tournaments);
+      setTournamentsLoaded(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to load arena tournaments.');
+    } finally {
+      setTournamentsLoading(false);
+    }
+  }, [apiFetch]);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [catRes, tournRes] = await Promise.all([
-        apiFetch<CatalogPayload>('/api/games/catalog'),
-        apiFetch<{ tournaments: TournamentItem[] }>('/api/games/tournaments'),
-      ]);
+      const catRes = await apiFetch<CatalogPayload>('/api/games/catalog');
       setCatalog(catRes);
-      setTournaments(tournRes.tournaments);
-      if (catRes.categories.length > 0 && expandedCatIds.length === 0) {
+      if (catRes.categories.length > 0 && !hasInitializedExpandRef.current) {
+        hasInitializedExpandRef.current = true;
         setExpandedCatIds([catRes.categories[0].id]);
       }
-      const defaultGameId = lbGameId || catRes.games[0]?.id || 0;
-      if (defaultGameId && !lbGameId) setLbGameId(defaultGameId);
-      const lbRes = await apiFetch<LeaderboardsPayload>(
-        `/api/games/leaderboards${defaultGameId ? `?gameId=${defaultGameId}` : ''}`,
-      );
-      setLeaderboards(lbRes);
+      const defaultGameId = lbGameIdRef.current || catRes.games[0]?.id || 0;
+      if (defaultGameId && !lbGameIdRef.current) {
+        lbGameIdRef.current = defaultGameId;
+        setLbGameId(defaultGameId);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load Games Arena.');
     } finally {
       setLoading(false);
     }
-  }, [apiFetch, expandedCatIds.length, lbGameId]);
+  }, [apiFetch]);
 
   useEffect(() => {
     void loadAll();
   }, [loadAll, user?.id]);
 
+  // Lazy-fetch leaderboards and tournaments only when their sub-tabs are opened
+  useEffect(() => {
+    if (subTab === 'leaderboards' && !leaderboards && !lbLoading) {
+      void loadLeaderboards();
+    } else if (subTab === 'tournaments' && !tournamentsLoaded && !tournamentsLoading) {
+      void loadTournaments();
+    }
+  }, [subTab, leaderboards, lbLoading, loadLeaderboards, tournamentsLoaded, tournamentsLoading, loadTournaments]);
+
   const loadPerGameLeaderboard = async (gameId: number) => {
     setLbGameId(gameId);
-    try {
-      const lbRes = await apiFetch<LeaderboardsPayload>(`/api/games/leaderboards?gameId=${gameId}`);
-      setLeaderboards(lbRes);
-    } catch {
-      // ignore transient leaderboard refresh error
-    }
+    lbGameIdRef.current = gameId;
+    await loadLeaderboards(gameId);
   };
 
   const openGameDetail = async (slug: string) => {
+    if (openingDetailSlug) return;
+    setOpeningDetailSlug(slug);
     setError(null);
     try {
       const detail = await apiFetch<GameDetailPayload>(`/api/games/detail/${encodeURIComponent(slug)}`);
@@ -248,6 +302,8 @@ export const GamesArenaHub: React.FC = () => {
       setCreateRequiresTeam(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to open game briefing.');
+    } finally {
+      setOpeningDetailSlug(null);
     }
   };
 
@@ -259,10 +315,12 @@ export const GamesArenaHub: React.FC = () => {
     requiresTeamCode?: boolean;
     autoStart?: boolean;
   }) => {
+    if (launchingGameId !== null) return;
     if (!user) {
       setError('Sign in with Google to launch matches, earn XP/Game Coins, and save progress.');
       return;
     }
+    setLaunchingGameId(params.game.id);
     setError(null);
     try {
       const created = await apiFetch<RoomSnapshot>('/api/games/rooms', {
@@ -288,14 +346,18 @@ export const GamesArenaHub: React.FC = () => {
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to create game room.');
+    } finally {
+      setLaunchingGameId(null);
     }
   };
 
   const runQuickMatch = async (game: GameItem, mode = 'free_for_all') => {
+    if (launchingGameId !== null) return;
     if (!user) {
       setError('Sign in with Google to enter matchmaking.');
       return;
     }
+    setLaunchingGameId(game.id);
     setError(null);
     try {
       const chosenMode = game.supportedModesJson.includes(mode)
@@ -309,6 +371,8 @@ export const GamesArenaHub: React.FC = () => {
       setActiveRoom(room);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Matchmaking failed.');
+    } finally {
+      setLaunchingGameId(null);
     }
   };
 
@@ -434,19 +498,27 @@ export const GamesArenaHub: React.FC = () => {
     );
   };
 
-  // If currently inside a live room/match, render GameLobbyView directly
+  const handleExitRoom = useCallback(() => {
+    setActiveRoom(null);
+    void loadAll();
+    if (leaderboards) void loadLeaderboards();
+  }, [leaderboards, loadAll, loadLeaderboards]);
+
+  const handleMatchSettled = useCallback(() => {
+    void loadAll();
+    if (leaderboards) void loadLeaderboards();
+  }, [leaderboards, loadAll, loadLeaderboards]);
+
+  // If currently inside a live room/match, render lazy-loaded GameLobbyView directly
   if (activeRoom) {
     return (
-      <GameLobbyView
-        initialSnapshot={activeRoom}
-        onExitRoom={() => {
-          setActiveRoom(null);
-          void loadAll();
-        }}
-        onMatchSettled={() => {
-          void loadAll();
-        }}
-      />
+      <Suspense fallback={<LoadingState title="Entering live game room..." />}>
+        <GameLobbyView
+          initialSnapshot={activeRoom}
+          onExitRoom={handleExitRoom}
+          onMatchSettled={handleMatchSettled}
+        />
+      </Suspense>
     );
   }
 
@@ -455,7 +527,7 @@ export const GamesArenaHub: React.FC = () => {
   return (
     <div className="space-y-8">
       {/* Arena Hero & Player Progression Header */}
-      <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-4 sm:p-6 space-y-5 min-w-0">
+      <section className="rounded-2xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-4 sm:p-6 space-y-5 min-w-0">
         <div className="flex flex-wrap items-start justify-between gap-4 min-w-0">
           <div className="space-y-1.5 max-w-2xl min-w-0">
             <p className="font-mono text-xs uppercase tracking-wide text-emerald-500">
@@ -472,8 +544,12 @@ export const GamesArenaHub: React.FC = () => {
           <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto min-w-0">
             <button
               type="button"
-              onClick={() => void loadAll()}
-              className="inline-flex w-full sm:w-auto items-center justify-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 px-3.5 py-2 text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800 min-h-[38px]"
+              onClick={() => {
+                void loadAll();
+                if (subTab === 'leaderboards') void loadLeaderboards();
+                if (subTab === 'tournaments') void loadTournaments();
+              }}
+              className="inline-flex w-full sm:w-auto items-center justify-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 px-3.5 py-2 text-xs font-medium hover:bg-slate-100 dark:hover:bg-kali-elevated min-h-[38px]"
             >
               <RefreshCw className="h-3.5 w-3.5 shrink-0" />
               Refresh Arena
@@ -493,8 +569,8 @@ export const GamesArenaHub: React.FC = () => {
 
         {/* Authenticated Player Stats Bar */}
         {profile && (
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 pt-4 border-t border-slate-200 dark:border-slate-800">
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] p-3.5">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 pt-4 border-t border-slate-200 dark:border-kali-border">
+            <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg p-3.5">
               <div className="flex items-center justify-between text-xs text-slate-500">
                 <span>Arena Rank &amp; Level</span>
                 <Crown className="h-4 w-4 text-emerald-500" />
@@ -502,7 +578,7 @@ export const GamesArenaHub: React.FC = () => {
               <p className="mt-1 font-display text-lg font-bold">
                 Level {profile.levelInfo.level} · {profile.levelInfo.tier}
               </p>
-              <div className="mt-2 h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+              <div className="mt-2 h-1.5 w-full rounded-full bg-slate-200 dark:bg-kali-elevated overflow-hidden">
                 <div
                   className="h-full bg-emerald-500"
                   style={{ width: `${profile.levelInfo.progressPct}%` }}
@@ -510,7 +586,7 @@ export const GamesArenaHub: React.FC = () => {
               </div>
             </div>
 
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] p-3.5">
+            <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg p-3.5">
               <div className="flex items-center justify-between text-xs text-slate-500">
                 <span>Arena XP &amp; Badge</span>
                 <Zap className="h-4 w-4 text-cyan-500" />
@@ -521,7 +597,7 @@ export const GamesArenaHub: React.FC = () => {
               <p className="mt-1 text-xs text-slate-500 truncate">{profile.equippedBadge}</p>
             </div>
 
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] p-3.5">
+            <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg p-3.5">
               <div className="flex items-center justify-between text-xs text-slate-500">
                 <span>Game Coins (Cosmetic)</span>
                 <Coins className="h-4 w-4 text-amber-500" />
@@ -532,7 +608,7 @@ export const GamesArenaHub: React.FC = () => {
               <p className="mt-1 text-xs text-slate-500">Non-pay-to-win · Separate from certificates</p>
             </div>
 
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] p-3.5">
+            <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg p-3.5">
               <div className="flex items-center justify-between text-xs text-slate-500">
                 <span>Win Record &amp; Streak</span>
                 <Flame className="h-4 w-4 text-rose-500" />
@@ -590,7 +666,7 @@ export const GamesArenaHub: React.FC = () => {
       )}
 
       {/* Sub-Navigation Tabs */}
-      <div className="flex flex-wrap gap-1.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-1.5">
+      <div className="flex flex-wrap gap-1.5 rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-1.5">
         {[
           { id: 'catalog', label: 'Arena & 30 Games', icon: Gamepad2 },
           { id: 'join', label: 'Join Room / Live Lobbies', icon: KeyRound },
@@ -607,7 +683,7 @@ export const GamesArenaHub: React.FC = () => {
               className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs whitespace-nowrap shrink-0 ${
                 subTab === t.id
                   ? 'bg-emerald-500 text-slate-950 font-semibold'
-                  : 'font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  : 'font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-kali-elevated'
               }`}
             >
               <Icon className="h-3.5 w-3.5" />
@@ -645,7 +721,7 @@ export const GamesArenaHub: React.FC = () => {
                 {featuredGames.map((g) => (
                   <div
                     key={g.id}
-                    className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 flex flex-col justify-between gap-4"
+                    className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-5 flex flex-col justify-between gap-4"
                   >
                     <div className="space-y-2">
                       <div className="flex items-center justify-between gap-2 text-xs font-mono text-emerald-500">
@@ -684,7 +760,7 @@ export const GamesArenaHub: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => void openGameDetail(g.slug)}
-                        className="rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap shrink-0"
+                        className="rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-medium hover:bg-slate-100 dark:hover:bg-kali-elevated whitespace-nowrap shrink-0"
                       >
                         Rules &amp; Lobby
                       </button>
@@ -696,7 +772,7 @@ export const GamesArenaHub: React.FC = () => {
           )}
 
           {/* Filter Toolbar */}
-          <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-4 flex flex-wrap items-center gap-3">
+          <section className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-4 flex flex-wrap items-center gap-3">
             <div className="relative w-full sm:w-auto sm:flex-1 min-w-0">
               <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
@@ -705,7 +781,7 @@ export const GamesArenaHub: React.FC = () => {
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search any of the 30 games..."
                 aria-label="Search games"
-                className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] pl-9 pr-3 py-2 text-xs"
+                className="w-full rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg pl-9 pr-3 py-2 text-xs"
               />
             </div>
 
@@ -713,7 +789,7 @@ export const GamesArenaHub: React.FC = () => {
               aria-label="Filter by difficulty"
               value={difficultyFilter}
               onChange={(e) => setDifficultyFilter(e.target.value)}
-              className="w-full sm:w-auto max-w-full min-w-0 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2 text-xs"
+              className="w-full sm:w-auto max-w-full min-w-0 rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2 text-xs"
             >
               <option value="All">All Difficulties</option>
               <option value="Beginner">Beginner</option>
@@ -727,7 +803,7 @@ export const GamesArenaHub: React.FC = () => {
               aria-label="Filter by mode"
               value={modeFilter}
               onChange={(e) => setModeFilter(e.target.value)}
-              className="w-full sm:w-auto max-w-full min-w-0 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2 text-xs"
+              className="w-full sm:w-auto max-w-full min-w-0 rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2 text-xs"
             >
               <option value="All">All Game Modes</option>
               <option value="solo">Solo Practice</option>
@@ -742,7 +818,7 @@ export const GamesArenaHub: React.FC = () => {
             <button
               type="button"
               onClick={() => setExpandedCatIds(catalog.categories.map((c) => c.id))}
-              className="w-full sm:w-auto rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800 text-center"
+              className="w-full sm:w-auto rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-medium hover:bg-slate-100 dark:hover:bg-kali-elevated text-center"
             >
               Expand All 6 Categories
             </button>
@@ -756,12 +832,12 @@ export const GamesArenaHub: React.FC = () => {
               return (
                 <div
                   key={cat.id}
-                  className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] overflow-hidden min-w-0"
+                  className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface overflow-hidden min-w-0"
                 >
                   <button
                     type="button"
                     onClick={() => toggleCategory(cat.id)}
-                    className="w-full flex items-center justify-between gap-4 px-4 sm:px-5 py-4 text-left hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors"
+                    className="w-full flex items-center justify-between gap-4 px-4 sm:px-5 py-4 text-left hover:bg-slate-50 dark:hover:bg-kali-elevated/40 transition-colors"
                   >
                     <div className="space-y-0.5 min-w-0">
                       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
@@ -785,14 +861,14 @@ export const GamesArenaHub: React.FC = () => {
                   </button>
 
                   {isOpen && (
-                    <div className="border-t border-slate-200 dark:border-slate-800 p-4 sm:p-5 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+                    <div className="border-t border-slate-200 dark:border-kali-border p-4 sm:p-5 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
                       {gamesInCat.length === 0 ? (
                         <p className="text-xs text-slate-500">No games in this category match the active filter.</p>
                       ) : (
                         gamesInCat.map((g) => (
                           <div
                             key={g.id}
-                            className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] p-4 flex flex-col justify-between gap-3 min-w-0"
+                            className="rounded-xl border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg p-4 flex flex-col justify-between gap-3 min-w-0"
                           >
                             <div className="space-y-1.5 min-w-0">
                               <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-500">
@@ -812,10 +888,10 @@ export const GamesArenaHub: React.FC = () => {
                               </p>
                             </div>
 
-                            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200 dark:border-slate-800/80">
+                            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200 dark:border-kali-border/80">
                               <button
                                 type="button"
-                                disabled={!g.isEnabled}
+                                disabled={!g.isEnabled || launchingGameId !== null}
                                 onClick={() =>
                                   void launchSoloOrCreateRoom({
                                     game: g,
@@ -827,14 +903,19 @@ export const GamesArenaHub: React.FC = () => {
                                 }
                                 className="rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
                               >
-                                {g.isEnabled ? 'Play Solo' : 'Disabled'}
+                                {!g.isEnabled
+                                  ? 'Disabled'
+                                  : launchingGameId === g.id
+                                    ? 'Launching...'
+                                    : 'Play Solo'}
                               </button>
                               <button
                                 type="button"
+                                disabled={openingDetailSlug !== null}
                                 onClick={() => void openGameDetail(g.slug)}
-                                className="rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800"
+                                className="rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-medium hover:bg-slate-100 dark:hover:bg-kali-elevated disabled:opacity-50"
                               >
-                                Details &amp; Multiplayer
+                                {openingDetailSlug === g.slug ? 'Loading...' : 'Details & Multiplayer'}
                               </button>
                             </div>
                           </div>
@@ -854,7 +935,7 @@ export const GamesArenaHub: React.FC = () => {
         <div className="grid gap-6 lg:grid-cols-2">
           <form
             onSubmit={(e) => void handleJoinByCode(e)}
-            className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-6 space-y-4"
+            className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-6 space-y-4"
           >
             <div className="flex items-center gap-2">
               <KeyRound className="h-4 w-4 text-emerald-500" />
@@ -875,7 +956,7 @@ export const GamesArenaHub: React.FC = () => {
                   value={joinRoomCode}
                   onChange={(e) => setJoinRoomCode(e.target.value)}
                   placeholder="Enter Room Code e.g. GA-HAC-9F3K"
-                  className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2 font-mono text-xs uppercase"
+                  className="w-full rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2 font-mono text-xs uppercase"
                   required
                 />
               </div>
@@ -890,7 +971,7 @@ export const GamesArenaHub: React.FC = () => {
                   value={joinTeamCode}
                   onChange={(e) => setJoinTeamCode(e.target.value)}
                   placeholder="Enter Team Code e.g. TM-ALP-4X8P"
-                  className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2 font-mono text-xs uppercase"
+                  className="w-full rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2 font-mono text-xs uppercase"
                 />
               </div>
             </div>
@@ -903,7 +984,7 @@ export const GamesArenaHub: React.FC = () => {
             </button>
           </form>
 
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-6 space-y-4">
+          <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-6 space-y-4">
             <div className="flex items-center justify-between">
               <h2 className="font-display text-lg font-bold flex items-center gap-2">
                 <Users className="h-4 w-4 text-cyan-500" />
@@ -923,7 +1004,7 @@ export const GamesArenaHub: React.FC = () => {
                 {catalog.openRooms.map((rm) => (
                   <div
                     key={rm.id}
-                    className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs"
+                    className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs"
                   >
                     <div className="space-y-0.5">
                       <p className="font-semibold">
@@ -950,8 +1031,11 @@ export const GamesArenaHub: React.FC = () => {
       )}
 
       {/* TAB 3: 7-BOARD LEADERBOARDS */}
+      {subTab === 'leaderboards' && lbLoading && !leaderboards && (
+        <LoadingState title="Loading Games Arena leaderboards..." />
+      )}
       {subTab === 'leaderboards' && leaderboards && catalog && (
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-6 space-y-5">
+        <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-6 space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="font-display text-lg font-bold">Games Arena Leaderboards</h2>
             <div className="flex flex-wrap gap-1.5">
@@ -973,7 +1057,7 @@ export const GamesArenaHub: React.FC = () => {
                   className={`rounded-lg px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 ${
                     lbTab === key
                       ? 'bg-emerald-500 text-slate-950 font-semibold'
-                      : 'border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100'
+                      : 'border border-slate-200 dark:border-kali-border text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-kali-elevated hover:text-slate-900 dark:hover:text-slate-100'
                   }`}
                 >
                   {label}
@@ -990,7 +1074,7 @@ export const GamesArenaHub: React.FC = () => {
                 onChange={(e) => setFriendUsername(e.target.value)}
                 placeholder="Add friend by exact username..."
                 aria-label="Friend username"
-                className="w-full sm:w-auto sm:flex-1 min-w-0 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2 text-xs"
+                className="w-full sm:w-auto sm:flex-1 min-w-0 rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2 text-xs"
               />
               <button
                 type="submit"
@@ -1010,7 +1094,7 @@ export const GamesArenaHub: React.FC = () => {
                 id="per-game-lb-select"
                 value={lbGameId}
                 onChange={(e) => void loadPerGameLeaderboard(Number(e.target.value))}
-                className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-1.5 text-xs"
+                className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-1.5 text-xs"
               >
                 {catalog.games.map((g) => (
                   <option key={g.id} value={g.id}>
@@ -1024,7 +1108,7 @@ export const GamesArenaHub: React.FC = () => {
           <div className="overflow-x-auto">
             {(lbTab === 'global' || lbTab === 'friends') && (
               <table className="w-full text-left text-xs">
-                <thead className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
+                <thead className="border-b border-slate-200 dark:border-kali-border text-slate-500">
                   <tr>
                     <th className="py-2 pr-4">Rank</th>
                     <th className="py-2 pr-4">Player</th>
@@ -1034,7 +1118,7 @@ export const GamesArenaHub: React.FC = () => {
                     <th className="py-2 text-right">Arena XP</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                <tbody className="divide-y divide-slate-200 dark:divide-kali-border">
                   {(lbTab === 'global' ? leaderboards.global : leaderboards.friends).length === 0 ? (
                     <tr>
                       <td colSpan={6} className="py-6 text-center text-slate-500">
@@ -1066,7 +1150,7 @@ export const GamesArenaHub: React.FC = () => {
 
             {lbTab === 'campus' && (
               <table className="w-full text-left text-xs">
-                <thead className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
+                <thead className="border-b border-slate-200 dark:border-kali-border text-slate-500">
                   <tr>
                     <th className="py-2 pr-4">Rank</th>
                     <th className="py-2 pr-4">Campus</th>
@@ -1074,7 +1158,7 @@ export const GamesArenaHub: React.FC = () => {
                     <th className="py-2 text-right">Total Score</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                <tbody className="divide-y divide-slate-200 dark:divide-kali-border">
                   {leaderboards.campus.map((c, i) => (
                     <tr key={c.campusId} className="h-11">
                       <td className="pr-4 font-mono text-emerald-500">#{i + 1}</td>
@@ -1093,7 +1177,7 @@ export const GamesArenaHub: React.FC = () => {
 
             {lbTab === 'game' && (
               <table className="w-full text-left text-xs">
-                <thead className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
+                <thead className="border-b border-slate-200 dark:border-kali-border text-slate-500">
                   <tr>
                     <th className="py-2 pr-4">Rank</th>
                     <th className="py-2 pr-4">Player</th>
@@ -1101,7 +1185,7 @@ export const GamesArenaHub: React.FC = () => {
                     <th className="py-2 text-right">Best Score</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                <tbody className="divide-y divide-slate-200 dark:divide-kali-border">
                   {leaderboards.game.length === 0 ? (
                     <tr>
                       <td colSpan={4} className="py-6 text-center text-slate-500">
@@ -1128,7 +1212,7 @@ export const GamesArenaHub: React.FC = () => {
 
             {(lbTab === 'weekly' || lbTab === 'monthly' || lbTab === 'seasonal') && (
               <table className="w-full text-left text-xs">
-                <thead className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
+                <thead className="border-b border-slate-200 dark:border-kali-border text-slate-500">
                   <tr>
                     <th className="py-2 pr-4">Rank</th>
                     <th className="py-2 pr-4">Player</th>
@@ -1137,7 +1221,7 @@ export const GamesArenaHub: React.FC = () => {
                     <th className="py-2 text-right">Period Score</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                <tbody className="divide-y divide-slate-200 dark:divide-kali-border">
                   {leaderboards[lbTab].length === 0 ? (
                     <tr>
                       <td colSpan={5} className="py-6 text-center text-slate-500">
@@ -1171,8 +1255,10 @@ export const GamesArenaHub: React.FC = () => {
       {/* TAB 4: TOURNAMENTS & BRACKETS */}
       {subTab === 'tournaments' && (
         <div className="space-y-6">
-          {tournaments.length === 0 ? (
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-6 text-xs text-slate-500">
+          {tournamentsLoading && !tournamentsLoaded ? (
+            <LoadingState title="Loading Games Arena tournaments..." />
+          ) : tournaments.length === 0 ? (
+            <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-6 text-xs text-slate-500">
               No Games Arena tournaments scheduled yet.
             </div>
           ) : (
@@ -1182,7 +1268,7 @@ export const GamesArenaHub: React.FC = () => {
               return (
                 <div
                   key={t.id}
-                  className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-6 space-y-4"
+                  className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-6 space-y-4"
                 >
                   <div className="flex flex-wrap items-start justify-between gap-4">
                     <div className="space-y-1">
@@ -1209,7 +1295,7 @@ export const GamesArenaHub: React.FC = () => {
                   </div>
 
                   {rounds.length > 0 && (
-                    <div className="grid gap-4 md:grid-cols-3 pt-4 border-t border-slate-200 dark:border-slate-800">
+                    <div className="grid gap-4 md:grid-cols-3 pt-4 border-t border-slate-200 dark:border-kali-border">
                       {rounds.map((rd) => (
                         <div key={rd.round} className="space-y-2">
                           <h4 className="font-mono text-xs font-semibold text-slate-500 uppercase">
@@ -1218,7 +1304,7 @@ export const GamesArenaHub: React.FC = () => {
                           {rd.matches.map((m) => (
                             <div
                               key={m.matchId}
-                              className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] p-3 text-xs space-y-1"
+                              className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg p-3 text-xs space-y-1"
                             >
                               <div className={m.winnerId === m.participantA?.id && m.winnerId ? 'font-bold text-emerald-500' : ''}>
                                 {m.participantA?.displayName || 'TBD'}
@@ -1247,7 +1333,7 @@ export const GamesArenaHub: React.FC = () => {
       {subTab === 'progression' && catalog && (
         <div className="space-y-8">
           {!catalog.playerSummary ? (
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-6 text-sm text-slate-500">
+            <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-6 text-sm text-slate-500">
               Sign in with Google to track daily/weekly missions, claim Game Coins, unlock cosmetic arena themes, and view your match history.
             </div>
           ) : (
@@ -1264,7 +1350,7 @@ export const GamesArenaHub: React.FC = () => {
                     return (
                       <div
                         key={m.id}
-                        className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-4 space-y-2.5"
+                        className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-4 space-y-2.5"
                       >
                         <div className="flex items-center justify-between gap-2 text-xs">
                           <span className="font-mono uppercase text-cyan-500">{m.cadence}</span>
@@ -1275,7 +1361,7 @@ export const GamesArenaHub: React.FC = () => {
                         <h3 className="font-display text-sm font-bold">{m.title}</h3>
                         <p className="text-xs text-slate-500">{m.description}</p>
                         <div className="flex items-center gap-3">
-                          <div className="h-1.5 flex-1 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                          <div className="h-1.5 flex-1 rounded-full bg-slate-200 dark:bg-kali-elevated overflow-hidden">
                             <div className="h-full bg-emerald-500" style={{ width: `${pct}%` }} />
                           </div>
                           <span className="font-mono text-xs tabular-nums">
@@ -1320,7 +1406,7 @@ export const GamesArenaHub: React.FC = () => {
                     return (
                       <div
                         key={c.id}
-                        className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-4 flex flex-col justify-between gap-3"
+                        className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-4 flex flex-col justify-between gap-3"
                       >
                         <div className="space-y-1">
                           <div className="flex justify-between text-xs font-mono">
@@ -1365,7 +1451,7 @@ export const GamesArenaHub: React.FC = () => {
                       className={`rounded-xl border p-4 space-y-1 ${
                         a.earned
                           ? 'border-emerald-500/40 bg-emerald-500/5'
-                          : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] opacity-70'
+                          : 'border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface opacity-70'
                       }`}
                     >
                       <div className="flex items-center justify-between text-xs font-mono">
@@ -1380,7 +1466,7 @@ export const GamesArenaHub: React.FC = () => {
               </section>
 
               {/* Recent Match History */}
-              <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 space-y-3">
+              <section className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-5 space-y-3">
                 <h2 className="font-display text-base font-bold flex items-center gap-2">
                   <Award className="h-4 w-4 text-emerald-500" />
                   Recent Arena Match History
@@ -1390,7 +1476,7 @@ export const GamesArenaHub: React.FC = () => {
                 ) : (
                   <div className="overflow-x-auto">
                     <table className="w-full text-left text-xs">
-                      <thead className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
+                      <thead className="border-b border-slate-200 dark:border-kali-border text-slate-500">
                         <tr>
                           <th className="py-2 pr-4">Game</th>
                           <th className="py-2 pr-4">Outcome</th>
@@ -1399,7 +1485,7 @@ export const GamesArenaHub: React.FC = () => {
                           <th className="py-2 text-right">Date</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                      <tbody className="divide-y divide-slate-200 dark:divide-kali-border">
                         {catalog.playerSummary.recentResults.map((r) => (
                           <tr key={r.id} className="h-10">
                             <td className="pr-4 font-medium">{r.gameTitle}</td>
@@ -1429,20 +1515,31 @@ export const GamesArenaHub: React.FC = () => {
 
       {/* GAME DETAIL & CREATE ROOM MODAL */}
       {detailGame && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-6 space-y-5">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="game-detail-modal-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-kali-overlay p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setDetailGame(null);
+          }}
+        >
+          <div
+            ref={detailDialogRef}
+            className="kali-modal-enter max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-6 space-y-5"
+          >
             <div className="flex items-start justify-between gap-4">
               <div>
                 <p className="font-mono text-xs text-emerald-500">
                   {detailGame.category?.name} · {detailGame.game.difficulty}
                 </p>
-                <h2 className="font-display text-xl font-bold">{detailGame.game.title}</h2>
+                <h2 id="game-detail-modal-title" className="font-display text-xl font-bold">{detailGame.game.title}</h2>
               </div>
               <button
                 type="button"
                 onClick={() => setDetailGame(null)}
                 aria-label="Close game detail modal"
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800"
+                className="rounded-lg p-2 min-h-[44px] min-w-[44px] flex items-center justify-center text-slate-400 hover:bg-slate-800 shrink-0"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -1452,7 +1549,7 @@ export const GamesArenaHub: React.FC = () => {
               {detailGame.game.description}
             </p>
 
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] p-4 space-y-1.5 text-xs">
+            <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg p-4 space-y-1.5 text-xs">
               <p className="font-semibold text-cyan-500">Official Rules &amp; Instructions</p>
               <p className="text-slate-600 dark:text-slate-300">{detailGame.game.instructions}</p>
               <p className="font-mono text-slate-500 pt-1">
@@ -1461,7 +1558,7 @@ export const GamesArenaHub: React.FC = () => {
             </div>
 
             {/* Create Custom Multiplayer / Solo Room */}
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-3">
+            <div className="rounded-xl border border-slate-200 dark:border-kali-border p-4 space-y-3">
               <h3 className="font-display text-sm font-bold flex items-center gap-2">
                 <Plus className="h-4 w-4 text-emerald-500" />
                 Create Match Room
@@ -1477,7 +1574,7 @@ export const GamesArenaHub: React.FC = () => {
                     value={createRoomName}
                     onChange={(e) => setCreateRoomName(e.target.value)}
                     placeholder={`${detailGame.game.title} Arena`}
-                    className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2"
+                    className="w-full rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2"
                   />
                 </div>
                 <div>
@@ -1488,7 +1585,7 @@ export const GamesArenaHub: React.FC = () => {
                     id="create-room-mode"
                     value={createMode}
                     onChange={(e) => setCreateMode(e.target.value)}
-                    className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2"
+                    className="w-full rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2"
                   >
                     {detailGame.game.supportedModesJson.map((m) => (
                       <option key={m} value={m}>
@@ -1505,7 +1602,7 @@ export const GamesArenaHub: React.FC = () => {
                     id="create-room-visibility"
                     value={createVisibility}
                     onChange={(e) => setCreateVisibility(e.target.value as 'public' | 'private')}
-                    className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2"
+                    className="w-full rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2"
                   >
                     <option value="public">Public Lobby</option>
                     <option value="private">Private (Room Code Required)</option>
@@ -1527,7 +1624,7 @@ export const GamesArenaHub: React.FC = () => {
               <div className="flex flex-wrap gap-2 pt-2">
                 <button
                   type="button"
-                  disabled={!detailGame.game.isEnabled}
+                  disabled={!detailGame.game.isEnabled || launchingGameId !== null}
                   onClick={() =>
                     void launchSoloOrCreateRoom({
                       game: detailGame.game,
@@ -1539,15 +1636,15 @@ export const GamesArenaHub: React.FC = () => {
                   }
                   className="rounded-lg bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
                 >
-                  Create &amp; Enter Lobby
+                  {launchingGameId === detailGame.game.id ? 'Creating Lobby...' : 'Create & Enter Lobby'}
                 </button>
                 <button
                   type="button"
-                  disabled={!detailGame.game.isEnabled}
+                  disabled={!detailGame.game.isEnabled || launchingGameId !== null}
                   onClick={() => void runQuickMatch(detailGame.game, createMode)}
-                  className="rounded-lg border border-cyan-500/40 px-4 py-2 text-xs font-semibold text-cyan-400 hover:bg-cyan-500/10"
+                  className="rounded-lg border border-cyan-500/40 px-4 py-2 text-xs font-semibold text-cyan-400 hover:bg-cyan-500/10 disabled:opacity-50"
                 >
-                  Quick Matchmaking
+                  {launchingGameId === detailGame.game.id ? 'Matching...' : 'Quick Matchmaking'}
                 </button>
               </div>
             </div>
@@ -1556,7 +1653,7 @@ export const GamesArenaHub: React.FC = () => {
             {detailGame.leaderboard.length > 0 && (
               <div className="space-y-2 text-xs">
                 <h4 className="font-semibold text-slate-500 uppercase">Top High Scores</h4>
-                <div className="divide-y divide-slate-200 dark:divide-slate-800">
+                <div className="divide-y divide-slate-200 dark:divide-kali-border">
                   {detailGame.leaderboard.slice(0, 5).map((l, idx) => (
                     <div key={`${l.userId}-${idx}`} className="flex justify-between py-1.5">
                       <span>

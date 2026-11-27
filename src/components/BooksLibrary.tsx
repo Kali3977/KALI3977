@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bookmark,
   BookOpen,
@@ -10,8 +10,10 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useDialogA11y } from '../hooks/useDialogA11y';
 import { LoadErrorState, LoadingState } from './LoadingState';
 import { SafeRichText } from './SafeRichText';
+import { isSafeExternalUrl } from '../lib/domain/rich-text';
 
 const BOOK_CATEGORIES = [
   'All',
@@ -92,6 +94,13 @@ export const BooksLibrary: React.FC = () => {
   const [progressPctDraft, setProgressPctDraft] = useState(0);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const readerDialogRef = useRef<HTMLDivElement | null>(null);
+
+  useDialogA11y(readerDialogRef, {
+    open: Boolean(readerBook),
+    onClose: () => setReaderBook(null),
+    closeOnEscape: true,
+  });
 
   const loadBooks = async () => {
     setLoading(true);
@@ -206,7 +215,7 @@ export const BooksLibrary: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-1.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-1">
+        <div className="flex flex-wrap gap-1.5 rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-1">
           {[
             { id: 'all', label: `All (${books.length})` },
             { id: 'reading_list', label: `Reading List (${readingListCount})` },
@@ -219,7 +228,7 @@ export const BooksLibrary: React.FC = () => {
               className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                 viewMode === tab.id
                   ? 'bg-emerald-500 text-slate-950 font-semibold'
-                  : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-kali-elevated'
               }`}
             >
               {tab.label}
@@ -229,7 +238,7 @@ export const BooksLibrary: React.FC = () => {
       </div>
 
       {/* Search & Filters */}
-      <div className="grid gap-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-4 md:grid-cols-12 items-center">
+      <div className="grid gap-3 rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-4 md:grid-cols-12 items-center">
         <div className="md:col-span-5 relative">
           <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
           <input
@@ -238,7 +247,7 @@ export const BooksLibrary: React.FC = () => {
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search by title, author, publisher, or ISBN..."
             aria-label="Search books library"
-            className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] pl-9 pr-3 py-1.5 text-xs"
+            className="w-full rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg pl-9 pr-3 py-1.5 text-xs"
           />
         </div>
         <div className="md:col-span-4">
@@ -246,7 +255,7 @@ export const BooksLibrary: React.FC = () => {
             aria-label="Filter books by category"
             value={category}
             onChange={(e) => setCategory(e.target.value)}
-            className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-1.5 text-xs"
+            className="w-full rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-1.5 text-xs"
           >
             {Array.from(new Set([...BOOK_CATEGORIES, ...books.map((b) => b.category)])).map((c) => (
               <option key={c} value={c}>
@@ -260,7 +269,7 @@ export const BooksLibrary: React.FC = () => {
             aria-label="Filter books by license"
             value={availability}
             onChange={(e) => setAvailability(e.target.value as typeof availability)}
-            className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-1.5 text-xs"
+            className="w-full rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-1.5 text-xs"
           >
             <option value="all">Access: All Titles</option>
             <option value="free">Open Access &amp; Readable Online</option>
@@ -297,7 +306,7 @@ export const BooksLibrary: React.FC = () => {
           onRetry={() => void loadBooks()}
         />
       ) : filtered.length === 0 ? (
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-8 text-sm text-slate-500">
+        <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-8 text-sm text-slate-500">
           No books match the selected category, search query, or filter.
         </div>
       ) : (
@@ -307,7 +316,7 @@ export const BooksLibrary: React.FC = () => {
             return (
               <article
                 key={book.id}
-                className="flex flex-col justify-between rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 space-y-4"
+                className="flex flex-col justify-between rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-5 space-y-4"
               >
                 <div className="space-y-3">
                   {/* Cover Block + Meta */}
@@ -362,7 +371,7 @@ export const BooksLibrary: React.FC = () => {
                         <span>Reading Progress</span>
                         <span>{pct}%</span>
                       </div>
-                      <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                      <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-kali-elevated overflow-hidden">
                         <div className="h-full rounded-full bg-emerald-500" style={{ width: `${pct}%` }} />
                       </div>
                     </div>
@@ -370,7 +379,7 @@ export const BooksLibrary: React.FC = () => {
                 </div>
 
                 {/* Actions */}
-                <div className="border-t border-slate-200 dark:border-slate-800 pt-3 flex flex-wrap items-center justify-between gap-2">
+                <div className="border-t border-slate-200 dark:border-kali-border pt-3 flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-1.5">
                     {book.canReadOnline && book.readableChaptersJson.length > 0 && (
                       <button
@@ -392,15 +401,17 @@ export const BooksLibrary: React.FC = () => {
                         Download
                       </button>
                     )}
-                    <a
-                      href={book.officialUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
-                    >
-                      <ExternalLink className="h-3.5 w-3.5" />
-                      Official Source
-                    </a>
+                    {isSafeExternalUrl(book.officialUrl) && (
+                      <a
+                        href={book.officialUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-kali-elevated"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" />
+                        Official Source
+                      </a>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-1">
@@ -418,7 +429,7 @@ export const BooksLibrary: React.FC = () => {
                       className={`rounded-lg border p-1.5 transition-colors ${
                         book.progress?.bookmarked
                           ? 'border-amber-500/50 bg-amber-500/10 text-amber-500'
-                          : 'border-slate-200 dark:border-slate-800 text-slate-400 hover:text-amber-500'
+                          : 'border-slate-200 dark:border-kali-border text-slate-400 hover:text-amber-500'
                       }`}
                     >
                       <Bookmark className="h-3.5 w-3.5" />
@@ -439,7 +450,7 @@ export const BooksLibrary: React.FC = () => {
                       className={`rounded-lg border p-1.5 transition-colors ${
                         book.progress?.inReadingList
                           ? 'border-emerald-500/50 bg-emerald-500/10 text-emerald-500'
-                          : 'border-slate-200 dark:border-slate-800 text-slate-400 hover:text-emerald-500'
+                          : 'border-slate-200 dark:border-kali-border text-slate-400 hover:text-emerald-500'
                       }`}
                     >
                       <ListPlus className="h-3.5 w-3.5" />
@@ -458,10 +469,16 @@ export const BooksLibrary: React.FC = () => {
           role="dialog"
           aria-modal="true"
           aria-label={`Reading ${readerBook.title}`}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-kali-overlay p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setReaderBook(null);
+          }}
         >
-          <div className="flex max-h-[90dvh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1117]">
-            <div className="flex items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-800 px-4 sm:px-6 py-4">
+          <div
+            ref={readerDialogRef}
+            className="kali-modal-enter flex max-h-[90dvh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface"
+          >
+            <div className="flex items-center justify-between gap-4 border-b border-slate-200 dark:border-kali-border px-4 sm:px-6 py-4">
               <div className="min-w-0">
                 <p className="font-mono text-[11px] text-emerald-500">
                   {readerBook.licenseType} · Online Reader
@@ -474,14 +491,14 @@ export const BooksLibrary: React.FC = () => {
                 type="button"
                 onClick={() => setReaderBook(null)}
                 aria-label="Close online reader"
-                className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+                className="rounded-lg p-2 min-h-[44px] min-w-[44px] flex items-center justify-center text-slate-400 hover:bg-slate-100 dark:hover:bg-kali-elevated shrink-0"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
 
             <div className="grid flex-1 overflow-y-auto md:grid-cols-12">
-              <aside className="border-b md:border-b-0 md:border-r border-slate-200 dark:border-slate-800 p-4 md:col-span-4 space-y-2 bg-slate-50 dark:bg-[#0A0D12]">
+              <aside className="border-b md:border-b-0 md:border-r border-slate-200 dark:border-kali-border p-4 md:col-span-4 space-y-2 bg-slate-50 dark:bg-kali-bg">
                 <p className="text-xs font-semibold text-slate-500 uppercase">Chapters</p>
                 {readerBook.readableChaptersJson.map((ch, idx) => (
                   <button
@@ -497,14 +514,14 @@ export const BooksLibrary: React.FC = () => {
                     className={`w-full text-left rounded-lg px-3 py-2 text-xs font-medium transition-colors ${
                       chapterIndex === idx
                         ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30'
-                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800'
+                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-kali-elevated'
                     }`}
                   >
                     {idx + 1}. {ch.title}
                   </button>
                 ))}
 
-                <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2">
+                <div className="pt-4 border-t border-slate-200 dark:border-kali-border space-y-2">
                   <label htmlFor="reader-progress" className="block text-xs font-semibold text-slate-500">
                     Completion: <span className="font-mono text-emerald-500">{progressPctDraft}%</span>
                   </label>
@@ -523,7 +540,7 @@ export const BooksLibrary: React.FC = () => {
                     value={notesDraft}
                     onChange={(e) => setNotesDraft(e.target.value)}
                     placeholder="Personal book notes..."
-                    className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-2 text-xs"
+                    className="w-full rounded-lg border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-2 text-xs"
                   />
                   <button
                     type="button"
@@ -548,14 +565,19 @@ export const BooksLibrary: React.FC = () => {
                 </div>
               </aside>
 
-              <div className="p-4 sm:p-6 md:col-span-8 space-y-4 overflow-y-auto">
+              <div
+                tabIndex={0}
+                role="region"
+                aria-label="Book chapter reading pane"
+                className="p-4 sm:p-6 md:col-span-8 space-y-4 overflow-y-auto focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+              >
                 {readerBook.readableChaptersJson[chapterIndex] ? (
                   <>
                     <h3 className="font-display text-xl font-bold text-slate-900 dark:text-slate-100">
                       {readerBook.readableChaptersJson[chapterIndex].title}
                     </h3>
                     {readerBook.readableChaptersJson[chapterIndex].summary && (
-                      <p className="rounded-lg border border-cyan-500/20 bg-cyan-500/5 px-3.5 py-2.5 text-xs font-medium text-cyan-700 dark:text-cyan-300">
+                      <p className="rounded-lg border border-cyan-500/20 bg-cyan-500/5 px-3.5 py-2.5 text-xs font-medium text-cyan-800 dark:text-cyan-300">
                         {readerBook.readableChaptersJson[chapterIndex].summary}
                       </p>
                     )}
@@ -569,20 +591,22 @@ export const BooksLibrary: React.FC = () => {
                     />
                   </>
                 ) : (
-                  <p className="text-sm text-slate-500">Select a chapter to begin reading.</p>
+                  <p className="text-sm text-slate-600 dark:text-kali-muted">Select a chapter to begin reading.</p>
                 )}
 
-                <div className="border-t border-slate-200 dark:border-slate-800 pt-4 flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <span className="text-slate-500">Source: {readerBook.publisher}</span>
-                  <a
-                    href={readerBook.officialUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 text-cyan-500 hover:underline"
-                  >
-                    Open Official Publisher Documentation
-                    <ExternalLink className="h-3.5 w-3.5" />
-                  </a>
+                <div className="border-t border-slate-200 dark:border-kali-border pt-4 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="text-slate-600 dark:text-kali-muted">Source: {readerBook.publisher}</span>
+                  {isSafeExternalUrl(readerBook.officialUrl) && (
+                    <a
+                      href={readerBook.officialUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-cyan-800 dark:text-cyan-400 hover:underline"
+                    >
+                      Open Official Publisher Documentation
+                      <ExternalLink className="h-3.5 w-3.5" />
+                    </a>
+                  )}
                 </div>
               </div>
             </div>

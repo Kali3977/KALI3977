@@ -1,10 +1,16 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeft,
+  ArrowRight,
   Bookmark,
   BookOpen,
+  Bot,
   CheckCircle2,
   ClipboardCheck,
+  Clock,
   ExternalLink,
+  Flag,
+  FlaskConical,
   Globe,
   Layers,
   Lock,
@@ -12,10 +18,16 @@ import {
   Search,
   Sparkles,
   Terminal,
+  Zap,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import type { NavSection } from '../types/kali';
 import { LoadErrorState, LoadingState } from './LoadingState';
+import {
+  buildLearningPathSummaries,
+  formatEstimatedHours,
+  type LearningPathTierId,
+} from '../lib/domain/learning-paths';
 
 const ADAPTIVE_LEVELS = [
   'All',
@@ -44,8 +56,7 @@ interface LessonItem {
   quizJson: {
     question: string;
     options: string[];
-    correctIndex: number;
-    explanation: string;
+    explanation?: string | null;
   };
   progress: {
     completed: boolean;
@@ -80,6 +91,7 @@ interface CourseItem {
   attributionText?: string;
   createdAt?: string;
   updatedAt?: string;
+  adminUnlocked?: boolean;
   lessons: LessonItem[];
 }
 
@@ -110,9 +122,11 @@ interface SkillAssessment {
 
 type LessonTab = 'lesson' | 'exercises' | 'case_project' | 'revision' | 'references';
 
-export const LearningAcademy: React.FC<{ onNavigate?: (section: NavSection) => void }> = ({
-  onNavigate,
-}) => {
+export const LearningAcademy: React.FC<{
+  onNavigate?: (section: NavSection) => void;
+  onOpenTerminal?: () => void;
+  initialTier?: LearningPathTierId | null;
+}> = ({ onNavigate, onOpenTerminal, initialTier }) => {
   const {
     user,
     learningExperience,
@@ -126,6 +140,7 @@ export const LearningAcademy: React.FC<{ onNavigate?: (section: NavSection) => v
   const [diagnostics, setDiagnostics] = useState<DiagnosticAssessment[]>([]);
   const [userSkills, setUserSkills] = useState<SkillAssessment[]>([]);
 
+  const [selectedTier, setSelectedTier] = useState<LearningPathTierId | 'all'>(initialTier ?? 'all');
   const [selectedStage, setSelectedStage] = useState<number | 'all'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [difficultyFilter, setDifficultyFilter] = useState('All');
@@ -135,6 +150,14 @@ export const LearningAcademy: React.FC<{ onNavigate?: (section: NavSection) => v
   const [activeCourseId, setActiveCourseId] = useState<number | null>(null);
   const [activeLessonIdx, setActiveLessonIdx] = useState(0);
   const [lessonTab, setLessonTab] = useState<LessonTab>('lesson');
+  const lessonWorkspaceRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (initialTier) {
+      setSelectedTier(initialTier);
+      setSelectedStage('all');
+    }
+  }, [initialTier]);
 
   const [lang, setLang] = useState<'en' | 'hi'>('en');
   const [selectedOption, setSelectedOption] = useState<number | null>(null);
@@ -194,7 +217,15 @@ export const LearningAcademy: React.FC<{ onNavigate?: (section: NavSection) => v
     ...Array.from(new Set(courses.map((c) => c.subjectArea).filter((s): s is string => Boolean(s)))),
   ];
 
+  const pathSummaries = useMemo(() => buildLearningPathSummaries(courses), [courses]);
+
+  const activeTierSpec = useMemo(
+    () => (selectedTier === 'all' ? null : pathSummaries.find((p) => p.spec.id === selectedTier)?.spec ?? null),
+    [pathSummaries, selectedTier],
+  );
+
   const filteredCourses = courses.filter((c) => {
+    const tierOk = !activeTierSpec || activeTierSpec.stages.includes(c.stage);
     const stageOk = selectedStage === 'all' || c.stage === selectedStage;
     const diffOk = difficultyFilter === 'All' || c.difficulty === difficultyFilter;
     const adaptOk = adaptiveFilter === 'All' || (c.adaptiveLevel || c.difficulty) === adaptiveFilter;
@@ -207,14 +238,64 @@ export const LearningAcademy: React.FC<{ onNavigate?: (section: NavSection) => v
       c.summaryEn.toLowerCase().includes(q) ||
       (c.subjectArea || '').toLowerCase().includes(q) ||
       c.stageTitle.toLowerCase().includes(q);
-    return stageOk && diffOk && adaptOk && subjOk && qOk;
+    return tierOk && stageOk && diffOk && adaptOk && subjOk && qOk;
   });
+
+  const handleOpenPath = (tierId: LearningPathTierId, nextCourseId: number | null, nextLessonIdx: number) => {
+    setSelectedTier(tierId);
+    setSelectedStage('all');
+    setDifficultyFilter('All');
+    setAdaptiveFilter('All');
+    setSubjectFilter('All');
+    setSearchQuery('');
+    if (nextCourseId !== null) {
+      setActiveCourseId(nextCourseId);
+      setActiveLessonIdx(nextLessonIdx);
+    }
+    setTimeout(() => {
+      lessonWorkspaceRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 60);
+  };
 
   const activeCourse =
     filteredCourses.find((c) => c.id === activeCourseId) || filteredCourses[0] || null;
   const safeLessonIdx =
     activeCourse && activeLessonIdx < activeCourse.lessons.length ? activeLessonIdx : 0;
   const activeLesson = activeCourse?.lessons[safeLessonIdx] || null;
+  const activeCourseIndex = activeCourse ? filteredCourses.findIndex((c) => c.id === activeCourse.id) : -1;
+
+  const canGoPrevLesson =
+    Boolean(activeCourse) && (safeLessonIdx > 0 || activeCourseIndex > 0);
+  const canGoNextLesson =
+    Boolean(activeCourse) &&
+    (safeLessonIdx < (activeCourse?.lessons.length ?? 1) - 1 ||
+      (activeCourseIndex >= 0 && activeCourseIndex < filteredCourses.length - 1));
+
+  const goToPrevLesson = () => {
+    if (!activeCourse) return;
+    if (safeLessonIdx > 0) {
+      setActiveLessonIdx(safeLessonIdx - 1);
+      return;
+    }
+    if (activeCourseIndex > 0) {
+      const prevCourse = filteredCourses[activeCourseIndex - 1];
+      setActiveCourseId(prevCourse.id);
+      setActiveLessonIdx(Math.max(0, prevCourse.lessons.length - 1));
+    }
+  };
+
+  const goToNextLesson = () => {
+    if (!activeCourse) return;
+    if (safeLessonIdx < activeCourse.lessons.length - 1) {
+      setActiveLessonIdx(safeLessonIdx + 1);
+      return;
+    }
+    if (activeCourseIndex >= 0 && activeCourseIndex < filteredCourses.length - 1) {
+      const nextCourse = filteredCourses[activeCourseIndex + 1];
+      setActiveCourseId(nextCourse.id);
+      setActiveLessonIdx(0);
+    }
+  };
 
   useEffect(() => {
     setActiveLessonIdx(0);
@@ -362,7 +443,7 @@ export const LearningAcademy: React.FC<{ onNavigate?: (section: NavSection) => v
             {showDiagnostics ? 'Hide Skill Diagnostics' : 'Diagnostic & Skip Assessment'}
           </button>
 
-          <div className="flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-1">
+          <div className="flex items-center gap-1 rounded-lg border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-1">
             <Globe className="ml-2 h-4 w-4 text-cyan-500" />
             <button
               type="button"
@@ -390,19 +471,125 @@ export const LearningAcademy: React.FC<{ onNavigate?: (section: NavSection) => v
         </div>
       </div>
 
+      {/* Structured Learning Paths Hub (Beginner · Intermediate · Advanced · Expert) */}
+      <section data-testid="academy-learning-paths" className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
+              Structured Learning Paths
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Choose a guided track by experience level — progress and XP are tracked automatically across every module.
+            </p>
+          </div>
+          {selectedTier !== 'all' && (
+            <button
+              type="button"
+              onClick={() => setSelectedTier('all')}
+              className="rounded-lg border border-slate-200 dark:border-kali-border px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-kali-elevated"
+            >
+              Show All 4 Paths
+            </button>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
+          {pathSummaries.map((path) => {
+            const isSelected = selectedTier === path.spec.id;
+            return (
+              <div
+                key={path.spec.id}
+                data-testid={`learning-path-card-${path.spec.id}`}
+                className={`flex flex-col justify-between rounded-2xl border p-4 transition-colors ${
+                  isSelected
+                    ? 'border-emerald-500 bg-emerald-50/40 dark:bg-emerald-950/20'
+                    : 'border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface'
+                }`}
+              >
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2 text-[11px] font-mono">
+                    <span className="font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+                      {path.spec.label}
+                    </span>
+                    <span className="text-slate-500 dark:text-slate-400 tabular-nums">
+                      Stages {path.spec.stages[0]}–{path.spec.stages[path.spec.stages.length - 1]}
+                    </span>
+                  </div>
+                  <div>
+                    <h3 className="font-display text-sm font-bold text-slate-900 dark:text-white">
+                      {path.spec.tagline}
+                    </h3>
+                    <p className="mt-1 text-xs text-slate-600 dark:text-slate-400 leading-relaxed line-clamp-2">
+                      {path.spec.description}
+                    </p>
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    <strong className="text-slate-700 dark:text-slate-300">Prerequisites:</strong> {path.spec.requiredKnowledge}
+                  </p>
+                </div>
+
+                <div className="mt-4 pt-3 border-t border-slate-100 dark:border-kali-border space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-[11px] text-slate-600 dark:text-slate-400 tabular-nums">
+                    <span>
+                      {path.totalModules} modules · {path.totalLessons} lessons
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <Clock className="h-3 w-3" /> {formatEstimatedHours(path.estimatedMinutes)}
+                    </span>
+                  </div>
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[11px] font-mono tabular-nums">
+                      <span className="text-slate-500 dark:text-slate-400">
+                        Progress: <strong className="text-slate-900 dark:text-white">{path.progressPct}%</strong>
+                      </span>
+                      <span className="inline-flex items-center gap-0.5 font-semibold text-emerald-700 dark:text-emerald-400">
+                        <Zap className="h-3 w-3" /> +{path.totalXpReward} XP
+                      </span>
+                    </div>
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                      <div
+                        className="h-full rounded-full bg-emerald-600 transition-all duration-300"
+                        style={{ width: `${Math.max(path.progressPct > 0 ? 6 : 0, path.progressPct)}%` }}
+                      />
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    data-testid={`start-path-btn-${path.spec.id}`}
+                    onClick={() => handleOpenPath(path.spec.id, path.nextCourseId, path.nextLessonIdx)}
+                    className={`w-full inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition-colors ${
+                      isSelected || path.hasStarted
+                        ? 'bg-emerald-600 text-white hover:bg-emerald-500'
+                        : 'border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-elevated text-slate-900 dark:text-slate-100 hover:border-emerald-500 hover:text-emerald-700 dark:hover:text-emerald-400'
+                    }`}
+                  >
+                    {path.isCompleted
+                      ? 'Review Path'
+                      : path.hasStarted
+                        ? 'Continue Path'
+                        : 'Start Path'}
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
       {learningExperience === 'beginner' && (
         <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/8 px-4 py-3 text-xs text-slate-700 dark:text-slate-200 flex flex-wrap items-center justify-between gap-3">
           <span>
-            <strong>How Academy Works:</strong> Pick any Stage 1–8 course on the left, read the lesson or switch to Practical Exercises, and answer the quick quiz at the bottom to earn <strong>+50 XP</strong> and unlock certificates. Already know a topic? Use <strong>Diagnostic &amp; Skip Assessment</strong> above.
+            <strong>How Learning Rooms Work:</strong> Pick a path above or a module on the left, read the lesson, test commands in the Integrated Terminal, and pass the Knowledge Check for <strong>+50 XP</strong>.
           </span>
-          {onNavigate && (
+          {onOpenTerminal && (
             <button
               type="button"
-              onClick={() => onNavigate('learn-kali')}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-white dark:bg-[#11161F] px-3 py-1.5 font-semibold text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10 whitespace-nowrap shrink-0"
+              onClick={onOpenTerminal}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-white dark:bg-kali-surface px-3 py-1.5 font-semibold text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/10 whitespace-nowrap shrink-0"
             >
               <Terminal className="h-3.5 w-3.5" />
-              Try Commands in Learn KALI
+              Open Workspace Terminal
             </button>
           )}
         </div>
@@ -418,7 +605,7 @@ export const LearningAcademy: React.FC<{ onNavigate?: (section: NavSection) => v
           {userSkills.map((sk) => (
             <span
               key={sk.id}
-              className="rounded-md border border-emerald-500/30 bg-white dark:bg-[#11161F] px-2.5 py-1 font-mono"
+              className="rounded-md border border-emerald-500/30 bg-white dark:bg-kali-surface px-2.5 py-1 font-mono"
             >
               {sk.subjectArea}: <strong className="text-emerald-500">{sk.verifiedLevel}</strong> ({sk.scorePct}%)
             </span>
@@ -428,8 +615,8 @@ export const LearningAcademy: React.FC<{ onNavigate?: (section: NavSection) => v
 
       {/* Diagnostic Assessment Runner */}
       {showDiagnostics && (
-        <section className="rounded-xl border border-cyan-500/30 bg-white dark:bg-[#11161F] p-5 sm:p-6 space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 pb-4">
+        <section className="rounded-xl border border-cyan-500/30 bg-white dark:bg-kali-surface p-5 sm:p-6 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 dark:border-kali-border pb-4">
             <div>
               <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
                 Diagnostic Assessment & Prerequisite Verification
@@ -452,7 +639,7 @@ export const LearningAcademy: React.FC<{ onNavigate?: (section: NavSection) => v
                   className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
                     activeDiag?.slug === d.slug
                       ? 'bg-cyan-500 text-slate-950 font-semibold'
-                      : 'border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300'
+                      : 'border border-slate-200 dark:border-kali-border text-slate-600 dark:text-slate-300'
                   }`}
                 >
                   {d.title}
@@ -470,7 +657,7 @@ export const LearningAcademy: React.FC<{ onNavigate?: (section: NavSection) => v
                 {activeDiag.questions.map((q, qIdx) => (
                   <div
                     key={q.id}
-                    className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] p-4 space-y-2.5"
+                    className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg p-4 space-y-2.5"
                   >
                     <p className="text-xs font-semibold text-slate-900 dark:text-slate-100">
                       {qIdx + 1}. {q.prompt}
@@ -482,7 +669,7 @@ export const LearningAcademy: React.FC<{ onNavigate?: (section: NavSection) => v
                           className={`flex cursor-pointer items-center gap-2.5 rounded-md border px-3 py-2 text-xs transition-colors ${
                             diagAnswers[q.id] === optIdx
                               ? 'border-cyan-500 bg-cyan-500/10 text-slate-900 dark:text-slate-100'
-                              : 'border-slate-200 dark:border-slate-800 hover:bg-white dark:hover:bg-[#11161F]'
+                              : 'border-slate-200 dark:border-kali-border hover:bg-white dark:hover:bg-kali-elevated'
                           }`}
                         >
                           <input
@@ -544,7 +731,7 @@ export const LearningAcademy: React.FC<{ onNavigate?: (section: NavSection) => v
       )}
 
       {/* Curriculum Progress + Search + Adaptive Level + Subject Filters */}
-      <div className="grid gap-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-4 md:grid-cols-12 items-center">
+      <div className="grid gap-3 rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-4 md:grid-cols-12 items-center">
         <div className="md:col-span-3 relative">
           <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
           <input
@@ -553,7 +740,7 @@ export const LearningAcademy: React.FC<{ onNavigate?: (section: NavSection) => v
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search courses or topics..."
             aria-label="Search curriculum courses"
-            className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] pl-9 pr-3 py-1.5 text-xs"
+            className="w-full rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg pl-9 pr-3 py-1.5 text-xs"
           />
         </div>
         <div className="md:col-span-2">
@@ -561,7 +748,7 @@ export const LearningAcademy: React.FC<{ onNavigate?: (section: NavSection) => v
             aria-label="Filter courses by adaptive level"
             value={adaptiveFilter}
             onChange={(e) => setAdaptiveFilter(e.target.value)}
-            className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-2.5 py-1.5 text-xs"
+            className="w-full rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-2.5 py-1.5 text-xs"
           >
             {ADAPTIVE_LEVELS.map((lvl) => (
               <option key={lvl} value={lvl}>
@@ -575,7 +762,7 @@ export const LearningAcademy: React.FC<{ onNavigate?: (section: NavSection) => v
             aria-label="Filter courses by subject area"
             value={subjectFilter}
             onChange={(e) => setSubjectFilter(e.target.value)}
-            className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-2.5 py-1.5 text-xs"
+            className="w-full rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-2.5 py-1.5 text-xs"
           >
             {subjectAreas.map((s) => (
               <option key={s} value={s}>
@@ -589,7 +776,7 @@ export const LearningAcademy: React.FC<{ onNavigate?: (section: NavSection) => v
             aria-label="Filter courses by difficulty"
             value={difficultyFilter}
             onChange={(e) => setDifficultyFilter(e.target.value)}
-            className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-2.5 py-1.5 text-xs"
+            className="w-full rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-2.5 py-1.5 text-xs"
           >
             <option value="All">Tier: All</option>
             <option value="Beginner">Beginner</option>
@@ -598,13 +785,13 @@ export const LearningAcademy: React.FC<{ onNavigate?: (section: NavSection) => v
           </select>
         </div>
         <div className="md:col-span-3 space-y-1">
-          <div className="flex items-center justify-between text-xs text-slate-500">
+          <div className="flex items-center justify-between text-xs text-slate-600 dark:text-kali-muted">
             <span>Curriculum Completion</span>
-            <span className="font-mono text-emerald-500 tabular-nums">
+            <span className="font-mono text-emerald-800 dark:text-emerald-400 tabular-nums">
               {completedCount}/{courses.length} ({progressPct}%)
             </span>
           </div>
-          <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+          <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-kali-elevated overflow-hidden">
             <div
               className="h-full rounded-full bg-emerald-500 transition-all"
               style={{ width: `${progressPct}%` }}
@@ -614,14 +801,14 @@ export const LearningAcademy: React.FC<{ onNavigate?: (section: NavSection) => v
       </div>
 
       {/* Stage Filter */}
-      <div className="flex flex-wrap gap-1.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-1.5">
+      <div className="flex flex-wrap gap-1.5 rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-1.5">
         <button
           type="button"
           onClick={() => setSelectedStage('all')}
           className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
             selectedStage === 'all'
               ? 'bg-slate-900 text-white dark:bg-emerald-500 dark:text-slate-950'
-              : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+              : 'text-slate-700 dark:text-kali-muted hover:bg-slate-100 dark:hover:bg-kali-elevated'
           }`}
         >
           All 8 Stages
@@ -634,7 +821,7 @@ export const LearningAcademy: React.FC<{ onNavigate?: (section: NavSection) => v
             className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
               selectedStage === stageNum
                 ? 'bg-slate-900 text-white dark:bg-emerald-500 dark:text-slate-950'
-                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+                : 'text-slate-700 dark:text-kali-muted hover:bg-slate-100 dark:hover:bg-kali-elevated'
             }`}
           >
             Stage {stageNum}
@@ -672,25 +859,25 @@ export const LearningAcademy: React.FC<{ onNavigate?: (section: NavSection) => v
                   className={`w-full text-left rounded-xl border p-4 transition-colors ${
                     isActive
                       ? 'border-emerald-500 bg-emerald-500/5 dark:bg-emerald-500/10'
-                      : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] hover:border-slate-300 dark:hover:border-slate-700'
+                      : 'border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface hover:border-slate-300 dark:hover:border-kali-border-strong'
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+                  <div className="flex items-center justify-between gap-2 text-xs text-slate-600 dark:text-kali-muted">
                     <span className="truncate">
                       Stage {course.stage} · {course.adaptiveLevel || course.difficulty} · {course.lessons.length} lesson{course.lessons.length === 1 ? '' : 's'}
                     </span>
                     {isCompleted ? (
-                      <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0" />
+                      <CheckCircle2 className="h-4 w-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
                     ) : isSkipped ? (
-                      <span className="font-mono text-[10px] text-cyan-500 shrink-0">PLACED</span>
+                      <span className="font-mono text-[10px] text-cyan-800 dark:text-cyan-400 shrink-0">PLACED</span>
                     ) : !prereqMet && user ? (
-                      <Lock className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+                      <Lock className="h-3.5 w-3.5 text-slate-500 dark:text-kali-muted shrink-0" />
                     ) : null}
                   </div>
                   <h3 className="mt-1.5 font-display text-sm font-semibold text-slate-900 dark:text-slate-100">
                     {lang === 'hi' ? course.titleHi : course.titleEn}
                   </h3>
-                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 line-clamp-2">
+                  <p className="mt-1 text-xs text-slate-600 dark:text-kali-muted line-clamp-2">
                     {lang === 'hi' ? course.summaryHi : course.summaryEn}
                   </p>
                 </button>
@@ -698,22 +885,69 @@ export const LearningAcademy: React.FC<{ onNavigate?: (section: NavSection) => v
             })}
           </div>
 
-          {/* Active Lesson Workspace */}
-          <div className="lg:col-span-8 min-w-0">
+          {/* Active Lesson Room Workspace */}
+          <div ref={lessonWorkspaceRef} className="lg:col-span-8 min-w-0">
             {activeCourse && activeLesson ? (
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 sm:p-6 space-y-6">
-                <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-4">
+              <div
+                data-testid="academy-lesson-room"
+                className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-5 sm:p-6 space-y-5"
+              >
+                {/* Room Progress & Previous / Next Bar */}
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3.5 py-2.5">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="font-mono text-xs font-bold text-slate-800 dark:text-slate-200 tabular-nums shrink-0">
+                      Lesson {safeLessonIdx + 1} of {activeCourse.lessons.length}
+                    </span>
+                    <div className="h-1.5 w-24 sm:w-32 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800 shrink-0">
+                      <div
+                        className="h-full rounded-full bg-emerald-600 transition-all"
+                        style={{
+                          width: `${Math.round(((safeLessonIdx + 1) / Math.max(1, activeCourse.lessons.length)) * 100)}%`,
+                        }}
+                      />
+                    </div>
+                    {activeLesson.progress?.completed && (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                        <CheckCircle2 className="h-3.5 w-3.5" /> Completed
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      data-testid="lesson-prev-btn"
+                      disabled={!canGoPrevLesson}
+                      onClick={goToPrevLesson}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface px-2.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-kali-elevated disabled:opacity-40"
+                    >
+                      <ArrowLeft className="h-3.5 w-3.5" />
+                      Prev
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="lesson-next-btn"
+                      disabled={!canGoNextLesson}
+                      onClick={goToNextLesson}
+                      className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-40"
+                    >
+                      Next
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-200 dark:border-kali-border pb-4">
                   <div className="min-w-0 space-y-1">
-                    <p className="text-xs font-medium text-cyan-600 dark:text-cyan-400">
+                    <p className="text-xs font-medium text-cyan-800 dark:text-cyan-400">
                       {activeCourse.stageTitle} · {activeCourse.adaptiveLevel || activeCourse.difficulty}
                       {activeCourse.subjectArea ? ` · ${activeCourse.subjectArea}` : ''} ·{' '}
                       <span className="font-mono tabular-nums">~{activeCourse.estimatedMinutes} min</span> ·{' '}
-                      <span>{activeCourse.lessons.length} module{activeCourse.lessons.length === 1 ? '' : 's'}</span>
+                      <span>{activeCourse.lessons.length} lesson{activeCourse.lessons.length === 1 ? '' : 's'}</span>
                     </p>
                     <h2 className="font-display text-xl font-bold text-slate-900 dark:text-slate-100">
                       {lang === 'hi' ? activeLesson.titleHi : activeLesson.titleEn}
                     </h2>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                    <p className="text-xs text-slate-600 dark:text-kali-muted">
                       {lang === 'hi' ? activeCourse.summaryHi : activeCourse.summaryEn}
                     </p>
                   </div>
@@ -751,6 +985,52 @@ export const LearningAcademy: React.FC<{ onNavigate?: (section: NavSection) => v
                   </div>
                 </div>
 
+                {/* Room Practice Toolbar: Terminal + Related Lab + CTF + AI Mentor */}
+                <div
+                  data-testid="lesson-room-toolbar"
+                  className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 dark:border-kali-border bg-slate-50/80 dark:bg-kali-bg/70 p-2.5"
+                >
+                  {onOpenTerminal && (
+                    <button
+                      type="button"
+                      data-testid="lesson-open-terminal-btn"
+                      onClick={onOpenTerminal}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 dark:bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 dark:hover:bg-emerald-500 transition-colors"
+                    >
+                      <Terminal className="h-3.5 w-3.5 text-emerald-400 dark:text-white" />
+                      Open Workspace Terminal
+                    </button>
+                  )}
+                  {onNavigate && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => onNavigate('labs')}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-emerald-500/50 transition-colors"
+                      >
+                        <FlaskConical className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
+                        Related Cyber Labs
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onNavigate('ctf')}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-emerald-500/50 transition-colors"
+                      >
+                        <Flag className="h-3.5 w-3.5 text-rose-500" />
+                        Practice CTF
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onNavigate('mentor')}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-emerald-500/50 transition-colors"
+                      >
+                        <Bot className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                        Ask AI Mentor
+                      </button>
+                    </>
+                  )}
+                </div>
+
                 {/* Multi-lesson switcher inside course */}
                 {activeCourse.lessons.length > 1 && (
                   <div className="flex flex-wrap gap-2">
@@ -761,8 +1041,8 @@ export const LearningAcademy: React.FC<{ onNavigate?: (section: NavSection) => v
                         onClick={() => setActiveLessonIdx(idx)}
                         className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
                           safeLessonIdx === idx
-                            ? 'border-emerald-500 bg-emerald-500/10 text-emerald-500'
-                            : 'border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400'
+                            ? 'border-emerald-500 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300'
+                            : 'border-slate-200 dark:border-kali-border text-slate-700 dark:text-kali-muted'
                         }`}
                       >
                         <Layers className="h-3.5 w-3.5" />
@@ -775,8 +1055,18 @@ export const LearningAcademy: React.FC<{ onNavigate?: (section: NavSection) => v
                   </div>
                 )}
 
-                {!isCoursePrereqMet(activeCourse) && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3.5 py-2 text-xs text-amber-600 dark:text-amber-300">
+                {!isCoursePrereqMet(activeCourse) && activeCourse.adminUnlocked ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-3.5 py-2 text-xs text-emerald-900 dark:text-emerald-300">
+                    <div className="flex items-center gap-2">
+                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                      <span>
+                        <strong>Admin-Unlocked:</strong> Prerequisite{' '}
+                        <code className="font-mono">{activeCourse.prerequisiteSlug}</code> bypassed via Super Admin Premium Mode.
+                      </span>
+                    </div>
+                  </div>
+                ) : !isCoursePrereqMet(activeCourse) ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3.5 py-2 text-xs text-amber-900 dark:text-amber-300">
                     <div className="flex items-center gap-2">
                       <Lock className="h-3.5 w-3.5 shrink-0" />
                       <span>
@@ -792,10 +1082,10 @@ export const LearningAcademy: React.FC<{ onNavigate?: (section: NavSection) => v
                       Take Diagnostic
                     </button>
                   </div>
-                )}
+                ) : null}
 
                 {/* Lesson Sub-Navigation */}
-                <div className="flex flex-wrap gap-1.5 border-b border-slate-200 dark:border-slate-800 pb-3">
+                <div className="flex flex-wrap gap-1.5 border-b border-slate-200 dark:border-kali-border pb-3">
                   {[
                     { id: 'lesson', label: 'Lesson & Lab Flow' },
                     { id: 'exercises', label: 'Practical Exercises' },
@@ -810,7 +1100,7 @@ export const LearningAcademy: React.FC<{ onNavigate?: (section: NavSection) => v
                       className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
                         lessonTab === t.id
                           ? 'bg-slate-900 text-white dark:bg-cyan-500 dark:text-slate-950 font-semibold'
-                          : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800'
+                          : 'text-slate-600 dark:text-kali-muted hover:bg-slate-100 dark:hover:bg-kali-elevated'
                       }`}
                     >
                       {t.label}
@@ -825,7 +1115,7 @@ export const LearningAcademy: React.FC<{ onNavigate?: (section: NavSection) => v
                     </p>
 
                     <div className="grid gap-4 md:grid-cols-2">
-                      <div className="min-w-0 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] p-4">
+                      <div className="min-w-0 rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg p-4">
                         <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 mb-2">
                           Architecture & Signal Flow
                         </p>
@@ -833,7 +1123,7 @@ export const LearningAcademy: React.FC<{ onNavigate?: (section: NavSection) => v
                           {activeLesson.diagramSpec}
                         </p>
                       </div>
-                      <div className="min-w-0 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] p-4">
+                      <div className="min-w-0 rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg p-4">
                         <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 mb-2">
                           Practical Command Reference
                         </p>
@@ -846,7 +1136,7 @@ export const LearningAcademy: React.FC<{ onNavigate?: (section: NavSection) => v
                 )}
 
                 {lessonTab === 'exercises' && (
-                  <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] p-4 space-y-2">
+                  <div className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg p-4 space-y-2">
                     <h3 className="text-xs font-semibold uppercase tracking-wider text-emerald-500">
                       Guided Practical Exercises
                     </h3>
@@ -859,7 +1149,7 @@ export const LearningAcademy: React.FC<{ onNavigate?: (section: NavSection) => v
 
                 {lessonTab === 'case_project' && (
                   <div className="grid gap-4 md:grid-cols-2">
-                    <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] p-4 space-y-2">
+                    <div className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg p-4 space-y-2">
                       <h3 className="text-xs font-semibold uppercase tracking-wider text-cyan-500">
                         Real-World Case Study
                       </h3>
@@ -868,7 +1158,7 @@ export const LearningAcademy: React.FC<{ onNavigate?: (section: NavSection) => v
                           'Analyze real defensive engineering incidents related to this module.'}
                       </p>
                     </div>
-                    <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] p-4 space-y-2">
+                    <div className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg p-4 space-y-2">
                       <h3 className="text-xs font-semibold uppercase tracking-wider text-violet-400">
                         Portfolio Project Brief
                       </h3>
@@ -883,7 +1173,7 @@ export const LearningAcademy: React.FC<{ onNavigate?: (section: NavSection) => v
                 {lessonTab === 'revision' && (
                   <div className="space-y-4">
                     {activeCourse.learningObjectivesJson && activeCourse.learningObjectivesJson.length > 0 && (
-                      <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] p-4 space-y-2">
+                      <div className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg p-4 space-y-2">
                         <h3 className="text-xs font-semibold uppercase tracking-wider text-emerald-500">
                           Learning Objectives
                         </h3>
@@ -894,7 +1184,7 @@ export const LearningAcademy: React.FC<{ onNavigate?: (section: NavSection) => v
                         </ul>
                       </div>
                     )}
-                    <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] p-4 space-y-2">
+                    <div className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg p-4 space-y-2">
                       <h3 className="text-xs font-semibold uppercase tracking-wider text-cyan-500">
                         Revision Summary
                       </h3>
@@ -922,7 +1212,7 @@ export const LearningAcademy: React.FC<{ onNavigate?: (section: NavSection) => v
                                   href={r.url}
                                   target="_blank"
                                   rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-800 px-3 py-2 text-xs font-medium text-cyan-600 dark:text-cyan-400 hover:border-cyan-500"
+                                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-kali-border px-3 py-2 text-xs font-medium text-cyan-600 dark:text-cyan-400 hover:border-cyan-500"
                                 >
                                   <BookOpen className="h-3.5 w-3.5" />
                                   {r.title}
@@ -938,7 +1228,7 @@ export const LearningAcademy: React.FC<{ onNavigate?: (section: NavSection) => v
                       )}
                     </div>
 
-                    <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] p-4 space-y-1.5 text-xs">
+                    <div className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg p-4 space-y-1.5 text-xs">
                       <h4 className="font-semibold uppercase tracking-wider text-emerald-500">
                         Content Provenance &amp; Licensing
                       </h4>
@@ -968,7 +1258,7 @@ export const LearningAcademy: React.FC<{ onNavigate?: (section: NavSection) => v
                 )}
 
                 {/* Assessment Quiz */}
-                <div className="border-t border-slate-200 dark:border-slate-800 pt-5 space-y-4">
+                <div className="border-t border-slate-200 dark:border-kali-border pt-5 space-y-4">
                   <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                     Knowledge Assessment
                   </h3>
@@ -982,7 +1272,7 @@ export const LearningAcademy: React.FC<{ onNavigate?: (section: NavSection) => v
                         className={`flex cursor-pointer items-center gap-3 rounded-lg border px-4 py-2.5 text-sm transition-colors ${
                           selectedOption === idx
                             ? 'border-emerald-500 bg-emerald-500/10 text-slate-900 dark:text-slate-100'
-                            : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-900'
+                            : 'border-slate-200 dark:border-kali-border hover:bg-slate-50 dark:hover:bg-kali-elevated'
                         }`}
                       >
                         <input
@@ -1033,21 +1323,43 @@ export const LearningAcademy: React.FC<{ onNavigate?: (section: NavSection) => v
                     value={notesDraft}
                     onChange={(e) => setNotesDraft(e.target.value)}
                     placeholder="Record commands, takeaways, or revision points..."
-                    className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] p-3 text-sm text-slate-900 dark:text-slate-100 focus:border-emerald-500 focus:outline-none"
+                    className="w-full rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg p-3 text-sm text-slate-900 dark:text-slate-100 focus:border-emerald-500 focus:outline-none"
                   />
-                  <button
-                    type="button"
-                    disabled={saving}
-                    onClick={() => handleSaveNotesOrBookmark(activeLesson, false)}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 px-3.5 py-1.5 text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                  >
-                    <Save className="h-3.5 w-3.5" />
-                    Save Notes
-                  </button>
+                  <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-200 dark:border-kali-border">
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() => handleSaveNotesOrBookmark(activeLesson, false)}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 px-3.5 py-1.5 text-xs font-medium hover:bg-slate-100 dark:hover:bg-kali-elevated transition-colors"
+                    >
+                      <Save className="h-3.5 w-3.5" />
+                      Save Notes
+                    </button>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={!canGoPrevLesson}
+                        onClick={goToPrevLesson}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-kali-border px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-kali-elevated disabled:opacity-40"
+                      >
+                        <ArrowLeft className="h-3.5 w-3.5" />
+                        Previous Lesson
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!canGoNextLesson}
+                        onClick={goToNextLesson}
+                        className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-40"
+                      >
+                        Next Lesson
+                        <ArrowRight className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
                 </div>
               </div>
             ) : (
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-8 text-sm text-slate-500">
+              <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-8 text-sm text-slate-500">
                 No courses match the active filters. Reset filters or pick another stage.
               </div>
             )}

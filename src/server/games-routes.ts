@@ -30,6 +30,7 @@ import {
 import { AuthRequest, optionalAuth, requireAuth, requirePermission } from '../middleware/auth.ts';
 import { requireSectionEnabled } from '../middleware/section-guard.ts';
 import { generateSecureCode, sanitizeText } from '../lib/domain/security.ts';
+import { evaluateActivityStreak } from '../lib/domain/streak.ts';
 import { GAME_COSMETICS_CATALOG, type GameEngineType } from '../lib/games/catalog-data.ts';
 import {
   advanceGameTournamentMatch,
@@ -45,6 +46,11 @@ import {
   sanitizeSessionForPlayer,
 } from '../lib/games/engines.ts';
 import { broadcastGameRoomEvent, broadcastUserNotification } from './realtime.ts';
+import {
+  parsePositiveIntId,
+  patchRouterAsyncErrors,
+} from '../lib/domain/security-hardening.ts';
+import { checkSharedRateLimit } from './rate-limit-store.ts';
 
 function getPeriodKeys(now = new Date()): { dailyKey: string; weeklyKey: string } {
   const dailyKey = now.toISOString().slice(0, 10);
@@ -308,9 +314,23 @@ async function finalizeGameMatch(params: {
           })
           .where(eq(gamePlayerProfiles.userId, p.userId));
 
+        const [uRow] = await db
+          .select({ dailyStreak: users.dailyStreak, lastActiveDate: users.lastActiveDate })
+          .from(users)
+          .where(eq(users.id, p.userId))
+          .limit(1);
+        const streakNext = evaluateActivityStreak({
+          currentStreak: uRow?.dailyStreak,
+          lastActiveDate: uRow?.lastActiveDate,
+        });
         await db
           .update(users)
-          .set({ xp: sql`${users.xp} + ${xpAwarded}`, updatedAt: new Date() })
+          .set({
+            xp: sql`${users.xp} + ${xpAwarded}`,
+            dailyStreak: streakNext.dailyStreak,
+            lastActiveDate: streakNext.lastActiveDate,
+            updatedAt: new Date(),
+          })
           .where(eq(users.id, p.userId));
 
         if (p.gameTeamId) {
@@ -341,7 +361,11 @@ async function finalizeGameMatch(params: {
   });
 }
 
-async function buildRoomSnapshot(roomId: number, requestingUserId: number | null) {
+async function buildRoomSnapshot(
+  roomId: number,
+  requestingUserId: number | null,
+  requestingUserRole?: string | null,
+) {
   const [room] = await db.select().from(gameRooms).where(eq(gameRooms.id, roomId)).limit(1);
   if (!room) return null;
 
@@ -396,6 +420,12 @@ async function buildRoomSnapshot(roomId: number, requestingUserId: number | null
   const myPlayer = requestingUserId
     ? playersRows.find((p) => p.userId === requestingUserId) || null
     : null;
+  const isHostOrAdmin = Boolean(
+    requestingUserId &&
+      (room.hostUserId === requestingUserId ||
+        requestingUserRole === 'owner' ||
+        requestingUserRole === 'event_admin'),
+  );
 
   return {
     room: {
@@ -417,10 +447,11 @@ async function buildRoomSnapshot(roomId: number, requestingUserId: number | null
     },
     game,
     players: playersRows,
+    // Redact secret teamCode unless caller is room host, admin, or already a member of that team (H-08)
     teams: teamsRows.map((t) => ({
       id: t.id,
       name: t.name,
-      teamCode: t.teamCode,
+      teamCode: isHostOrAdmin || myPlayer?.gameTeamId === t.id ? t.teamCode : null,
       side: t.side,
       score: t.score,
       maxMembers: t.maxMembers,
@@ -433,7 +464,7 @@ async function buildRoomSnapshot(roomId: number, requestingUserId: number | null
 }
 
 export function createGamesRouter(): Router {
-  const router = Router();
+  const router = patchRouterAsyncErrors(Router());
   router.use(express.json({ limit: '256kb' }));
   const gamesSectionGuard = requireSectionEnabled('games');
   router.use((req, res, next) => {
@@ -654,7 +685,10 @@ export function createGamesRouter(): Router {
   // =========================================================================
   router.post('/rooms', requireAuth, async (req: AuthRequest, res) => {
     const u = req.dbUser!;
-    const gameId = Number(req.body.gameId);
+    const gameId = parsePositiveIntId(req.body?.gameId);
+    if (!gameId) {
+      return res.status(400).json({ error: 'Valid gameId is required.' });
+    }
     const [game] = await db.select().from(games).where(eq(games.id, gameId)).limit(1);
     if (!game || !game.isEnabled) {
       return res.status(400).json({ error: 'Selected game is unavailable or disabled by admin.' });
@@ -749,6 +783,18 @@ export function createGamesRouter(): Router {
 
   router.post('/rooms/join', requireAuth, async (req: AuthRequest, res) => {
     const u = req.dbUser!;
+    const joinRate = await checkSharedRateLimit({
+      bucketKey: `games:join:${u.id}`,
+      maxAttempts: 12,
+      windowMs: 60_000,
+      lockoutMs: 5 * 60_000,
+    });
+    if (!joinRate.allowed) {
+      res.setHeader('Retry-After', String(joinRate.retryAfterSeconds));
+      return res.status(429).json({
+        error: `Too many room join attempts. Wait ${joinRate.retryAfterSeconds}s before trying again.`,
+      });
+    }
     const roomCode = sanitizeText(String(req.body.roomCode || ''), 32).toUpperCase();
     const teamCode = sanitizeText(String(req.body.teamCode || ''), 32).toUpperCase();
 
@@ -942,7 +988,26 @@ export function createGamesRouter(): Router {
     const code = sanitizeText(String(req.params.roomCode || ''), 32).toUpperCase();
     const [room] = await db.select().from(gameRooms).where(eq(gameRooms.roomCode, code)).limit(1);
     if (!room) return res.status(404).json({ error: 'Room not found.' });
-    const snapshot = await buildRoomSnapshot(room.id, req.dbUser?.id ?? null);
+
+    const viewer = req.dbUser;
+    const isAdmin = Boolean(viewer && ['owner', 'event_admin', 'moderator'].includes(viewer.role));
+    if (room.visibility === 'private') {
+      if (!viewer) {
+        return res.status(403).json({ error: 'Private game room requires authentication and room membership.' });
+      }
+      if (!isAdmin && room.hostUserId !== viewer.id) {
+        const [member] = await db
+          .select({ id: gamePlayers.id })
+          .from(gamePlayers)
+          .where(and(eq(gamePlayers.roomId, room.id), eq(gamePlayers.userId, viewer.id)))
+          .limit(1);
+        if (!member) {
+          return res.status(403).json({ error: 'Access denied to this private game room.' });
+        }
+      }
+    }
+
+    const snapshot = await buildRoomSnapshot(room.id, viewer?.id ?? null, viewer?.role ?? null);
     res.json(snapshot);
   });
 
@@ -966,7 +1031,7 @@ export function createGamesRouter(): Router {
       .where(eq(gamePlayers.id, player.id));
 
     broadcastGameRoomEvent(room.roomCode, 'games:player_ready', { userId: u.id, ready: nextReady });
-    const snapshot = await buildRoomSnapshot(room.id, u.id);
+    const snapshot = await buildRoomSnapshot(room.id, u.id, u.role);
     res.json(snapshot);
   });
 
@@ -974,15 +1039,38 @@ export function createGamesRouter(): Router {
     const u = req.dbUser!;
     const code = sanitizeText(String(req.params.roomCode || ''), 32).toUpperCase();
     const targetUsername = sanitizeText(String(req.body.username || ''), 60).toLowerCase();
+    if (!targetUsername) {
+      return res.status(400).json({ error: 'Target username is required.' });
+    }
     const [room] = await db.select().from(gameRooms).where(eq(gameRooms.roomCode, code)).limit(1);
     if (!room) return res.status(404).json({ error: 'Room not found.' });
 
+    // Only room host, active room members, or authorized admins may send room invitations (H-08)
+    const isAdmin = ['owner', 'event_admin', 'moderator'].includes(u.role);
+    if (!isAdmin && room.hostUserId !== u.id) {
+      const [member] = await db
+        .select({ id: gamePlayers.id })
+        .from(gamePlayers)
+        .where(
+          and(
+            eq(gamePlayers.roomId, room.id),
+            eq(gamePlayers.userId, u.id),
+            eq(gamePlayers.status, 'active'),
+          ),
+        )
+        .limit(1);
+      if (!member) {
+        return res.status(403).json({ error: 'Only room participants or admins can invite players to this room.' });
+      }
+    }
+
+    // Match by public username only (prevents email enumeration)
     const [target] = await db
       .select()
       .from(users)
-      .where(or(eq(users.username, targetUsername), eq(users.email, targetUsername)))
+      .where(eq(users.username, targetUsername))
       .limit(1);
-    if (!target) return res.status(404).json({ error: 'Player username or email not found.' });
+    if (!target) return res.status(404).json({ error: 'Player not found.' });
     if (target.id === u.id) return res.status(400).json({ error: 'Cannot invite yourself.' });
 
     await db.insert(gameInvitations).values({
@@ -1071,6 +1159,17 @@ export function createGamesRouter(): Router {
 
   router.post('/rooms/:roomCode/action', requireAuth, async (req: AuthRequest, res) => {
     const u = req.dbUser!;
+    const actionRate = await checkSharedRateLimit({
+      bucketKey: `games:action:${u.id}`,
+      maxAttempts: 45,
+      windowMs: 60_000,
+    });
+    if (!actionRate.allowed) {
+      res.setHeader('Retry-After', String(actionRate.retryAfterSeconds));
+      return res.status(429).json({
+        error: `Action rate limit reached. Wait ${actionRate.retryAfterSeconds}s.`,
+      });
+    }
     const code = sanitizeText(String(req.params.roomCode || ''), 32).toUpperCase();
     const clientEventId = sanitizeText(String(req.body.clientEventId || ''), 80);
     const eventType = sanitizeText(String(req.body.eventType || ''), 48);
@@ -1216,6 +1315,17 @@ export function createGamesRouter(): Router {
 
   router.post('/rooms/:roomCode/chat', requireAuth, async (req: AuthRequest, res) => {
     const u = req.dbUser!;
+    const chatRate = await checkSharedRateLimit({
+      bucketKey: `games:chat:${u.id}`,
+      maxAttempts: 25,
+      windowMs: 60_000,
+    });
+    if (!chatRate.allowed) {
+      res.setHeader('Retry-After', String(chatRate.retryAfterSeconds));
+      return res.status(429).json({
+        error: `Chat rate limit reached. Wait ${chatRate.retryAfterSeconds}s.`,
+      });
+    }
     const code = sanitizeText(String(req.params.roomCode || ''), 32).toUpperCase();
     const message = sanitizeText(String(req.body.message || ''), 320);
     if (!message) return res.status(400).json({ error: 'Message cannot be empty.' });
@@ -1261,7 +1371,10 @@ export function createGamesRouter(): Router {
   // =========================================================================
   router.post('/missions/:missionId/claim', requireAuth, async (req: AuthRequest, res) => {
     const u = req.dbUser!;
-    const missionId = Number(req.params.missionId);
+    const missionId = parsePositiveIntId(req.params.missionId);
+    if (!missionId) {
+      return res.status(400).json({ error: 'Invalid mission ID.' });
+    }
     const [mission] = await db.select().from(gameMissions).where(eq(gameMissions.id, missionId)).limit(1);
     if (!mission) return res.status(404).json({ error: 'Mission not found.' });
 
@@ -1329,28 +1442,50 @@ export function createGamesRouter(): Router {
     const item = GAME_COSMETICS_CATALOG.find((c) => c.id === cosmeticId);
     if (!item) return res.status(404).json({ error: 'Cosmetic item not found.' });
 
-    const profile = await ensureGameProfile(u.id);
-    if (profile.unlockedCosmeticsJson.includes(item.id)) {
-      return res.json({ ok: true, profile });
-    }
-    if (profile.gameCoins < item.costCoins) {
-      return res.status(400).json({ error: `Need ${item.costCoins} Game Coins (you have ${profile.gameCoins}).` });
-    }
+    await ensureGameProfile(u.id);
+    const txResult = await db.transaction(async (tx) => {
+      // Lock player profile row to prevent concurrent coin double-spend (M-01)
+      await tx.execute(
+        sql`SELECT user_id FROM game_player_profiles WHERE user_id = ${u.id} FOR UPDATE`,
+      );
+      const [profile] = await tx
+        .select()
+        .from(gamePlayerProfiles)
+        .where(eq(gamePlayerProfiles.userId, u.id))
+        .limit(1);
+      if (!profile) {
+        return { status: 404 as const, error: 'Player profile not found.' };
+      }
+      if (profile.unlockedCosmeticsJson.includes(item.id)) {
+        return { status: 200 as const, profile };
+      }
+      if (profile.gameCoins < item.costCoins) {
+        return {
+          status: 400 as const,
+          error: `Need ${item.costCoins} Game Coins (you have ${profile.gameCoins}).`,
+        };
+      }
 
-    const nextUnlocked = [...profile.unlockedCosmeticsJson, item.id];
-    const [updated] = await db
-      .update(gamePlayerProfiles)
-      .set({
-        gameCoins: sql`${gamePlayerProfiles.gameCoins} - ${item.costCoins}`,
-        unlockedCosmeticsJson: nextUnlocked,
-        equippedCosmetic: item.type === 'theme' ? item.id : profile.equippedCosmetic,
-        equippedBadge: item.type === 'badge' ? item.name : profile.equippedBadge,
-        updatedAt: new Date(),
-      })
-      .where(eq(gamePlayerProfiles.userId, u.id))
-      .returning();
+      const nextUnlocked = [...profile.unlockedCosmeticsJson, item.id];
+      const [updated] = await tx
+        .update(gamePlayerProfiles)
+        .set({
+          gameCoins: profile.gameCoins - item.costCoins,
+          unlockedCosmeticsJson: nextUnlocked,
+          equippedCosmetic: item.type === 'theme' ? item.id : profile.equippedCosmetic,
+          equippedBadge: item.type === 'badge' ? item.name : profile.equippedBadge,
+          updatedAt: new Date(),
+        })
+        .where(eq(gamePlayerProfiles.userId, u.id))
+        .returning();
 
-    res.json({ ok: true, profile: updated });
+      return { status: 200 as const, profile: updated };
+    });
+
+    if ('error' in txResult) {
+      return res.status(txResult.status).json({ error: txResult.error });
+    }
+    res.json({ ok: true, profile: txResult.profile });
   });
 
   router.post('/cosmetics/equip', requireAuth, async (req: AuthRequest, res) => {
@@ -1562,7 +1697,8 @@ export function createGamesRouter(): Router {
 
   router.post('/tournaments/:id/register', requireAuth, async (req: AuthRequest, res) => {
     const u = req.dbUser!;
-    const tournamentId = Number(req.params.id);
+    const tournamentId = parsePositiveIntId(req.params.id);
+    if (!tournamentId) return res.status(400).json({ error: 'Invalid tournament ID.' });
     const [t] = await db.select().from(gameTournaments).where(eq(gameTournaments.id, tournamentId)).limit(1);
     if (!t) return res.status(404).json({ error: 'Tournament not found.' });
     if (t.status !== 'registration_open') {

@@ -34,7 +34,7 @@ export const SectionUnavailableView: React.FC<{
 
   return (
     <div className="mx-auto max-w-2xl py-10">
-      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-8 space-y-5">
+      <div className="rounded-2xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-8 space-y-5">
         <div className="flex items-center justify-between gap-4">
           <div className={`inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-semibold ${toneClass}`}>
             <Icon className="h-4 w-4" />

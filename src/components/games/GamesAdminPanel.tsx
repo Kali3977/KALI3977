@@ -163,7 +163,7 @@ export const GamesAdminPanel: React.FC = () => {
         <button
           type="button"
           onClick={() => void loadOverview()}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-medium hover:bg-slate-100 dark:hover:bg-kali-elevated"
         >
           <RefreshCw className="h-3.5 w-3.5" />
           Refresh
@@ -182,7 +182,7 @@ export const GamesAdminPanel: React.FC = () => {
       )}
 
       {loading && !data ? (
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-6 text-xs text-slate-500">
+        <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-6 text-xs text-slate-500">
           Loading Games Arena telemetry...
         </div>
       ) : null}
@@ -191,30 +191,30 @@ export const GamesAdminPanel: React.FC = () => {
         <>
           {/* Metrics Row */}
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-4">
+            <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-4">
               <p className="text-xs text-slate-500">Catalog Games Enabled</p>
               <p className="mt-1 font-display text-2xl font-bold tabular-nums">
                 {data.games.filter((g) => g.isEnabled).length} / {data.games.length}
               </p>
             </div>
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-4">
+            <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-4">
               <p className="text-xs text-slate-500">Connected Players</p>
               <p className="mt-1 font-display text-2xl font-bold tabular-nums text-emerald-500">
                 {data.activePlayersCount}
               </p>
             </div>
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-4">
+            <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-4">
               <p className="text-xs text-slate-500">Tracked Rooms</p>
               <p className="mt-1 font-display text-2xl font-bold tabular-nums">{data.rooms.length}</p>
             </div>
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-4">
+            <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-4">
               <p className="text-xs text-slate-500">Arena Tournaments</p>
               <p className="mt-1 font-display text-2xl font-bold tabular-nums">{data.tournaments.length}</p>
             </div>
           </div>
 
           {/* Active & Recent Game Rooms */}
-          <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 space-y-3">
+          <section className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-5 space-y-3">
             <h3 className="font-display text-base font-semibold flex items-center gap-2">
               <Users className="h-4 w-4 text-cyan-500" />
               Active &amp; Recent Game Rooms
@@ -224,7 +224,7 @@ export const GamesAdminPanel: React.FC = () => {
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
-                  <thead className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
+                  <thead className="border-b border-slate-200 dark:border-kali-border text-slate-500">
                     <tr>
                       <th className="py-2 pr-4">Room &amp; Code</th>
                       <th className="py-2 pr-4">Game / Mode</th>
@@ -233,7 +233,7 @@ export const GamesAdminPanel: React.FC = () => {
                       <th className="py-2 text-right">Room Controls</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                  <tbody className="divide-y divide-slate-200 dark:divide-kali-border">
                     {data.rooms.map((rm) => (
                       <tr key={rm.id} className="h-11">
                         <td className="pr-4">
@@ -297,7 +297,7 @@ export const GamesAdminPanel: React.FC = () => {
 
           {/* Team Code Management + Tournament Builder */}
           <div className="grid gap-6 lg:grid-cols-2">
-            <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 space-y-4">
+            <section className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-5 space-y-4">
               <h3 className="font-display text-base font-semibold flex items-center gap-2">
                 <Shield className="h-4 w-4 text-violet-500" />
                 Game Team Codes
@@ -309,13 +309,13 @@ export const GamesAdminPanel: React.FC = () => {
                   onChange={(e) => setTeamName(e.target.value)}
                   placeholder="Team Name"
                   required
-                  className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2"
+                  className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2"
                 />
                 <select
                   aria-label="Team side"
                   value={teamSide}
                   onChange={(e) => setTeamSide(e.target.value as 'alpha' | 'beta')}
-                  className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2"
+                  className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2"
                 >
                   <option value="alpha">Side Alpha</option>
                   <option value="beta">Side Beta</option>
@@ -329,7 +329,7 @@ export const GamesAdminPanel: React.FC = () => {
                 </button>
               </form>
 
-              <div className="divide-y divide-slate-200 dark:divide-slate-800 text-xs max-h-60 overflow-y-auto">
+              <div className="divide-y divide-slate-200 dark:divide-kali-border text-xs max-h-60 overflow-y-auto">
                 {data.teams.map((t) => (
                   <div key={t.id} className="flex items-center justify-between gap-2 py-2">
                     <div>
@@ -377,7 +377,7 @@ export const GamesAdminPanel: React.FC = () => {
             </section>
 
             {/* Tournament Builder & Bracket Actions */}
-            <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 space-y-4">
+            <section className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-5 space-y-4">
               <h3 className="font-display text-base font-semibold flex items-center gap-2">
                 <Trophy className="h-4 w-4 text-amber-500" />
                 Games Arena Tournaments
@@ -389,13 +389,13 @@ export const GamesAdminPanel: React.FC = () => {
                   onChange={(e) => setTournName(e.target.value)}
                   placeholder="Tournament Title"
                   required
-                  className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2 sm:col-span-2"
+                  className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2 sm:col-span-2"
                 />
                 <select
                   aria-label="Tournament game"
                   value={tournGameId}
                   onChange={(e) => setTournGameId(Number(e.target.value))}
-                  className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2"
+                  className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2"
                 >
                   {data.games.map((g) => (
                     <option key={g.id} value={g.id}>
@@ -407,7 +407,7 @@ export const GamesAdminPanel: React.FC = () => {
                   aria-label="Tournament format"
                   value={tournFormat}
                   onChange={(e) => setTournFormat(e.target.value)}
-                  className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2"
+                  className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2"
                 >
                   <option value="single_elimination">Single Elimination</option>
                   <option value="double_elimination">Double Elimination</option>
@@ -422,7 +422,7 @@ export const GamesAdminPanel: React.FC = () => {
                 </button>
               </form>
 
-              <div className="divide-y divide-slate-200 dark:divide-slate-800 text-xs max-h-60 overflow-y-auto">
+              <div className="divide-y divide-slate-200 dark:divide-kali-border text-xs max-h-60 overflow-y-auto">
                 {data.tournaments.map((t) => (
                   <div key={t.id} className="flex items-center justify-between gap-2 py-2.5">
                     <div>
@@ -451,11 +451,11 @@ export const GamesAdminPanel: React.FC = () => {
           </div>
 
           {/* 30 Games Catalog Enable / Feature / Difficulty Controls */}
-          <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 space-y-3">
+          <section className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-5 space-y-3">
             <h3 className="font-display text-base font-semibold">30-Game Catalog Controls</h3>
             <div className="overflow-x-auto max-h-96 overflow-y-auto">
               <table className="w-full text-left text-xs">
-                <thead className="border-b border-slate-200 dark:border-slate-800 text-slate-500 sticky top-0 bg-white dark:bg-[#11161F]">
+                <thead className="border-b border-slate-200 dark:border-kali-border text-slate-500 sticky top-0 bg-white dark:bg-kali-surface">
                   <tr>
                     <th className="py-2 pr-4">Game</th>
                     <th className="py-2 pr-4">Engine</th>
@@ -464,7 +464,7 @@ export const GamesAdminPanel: React.FC = () => {
                     <th className="py-2 text-right">Controls</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                <tbody className="divide-y divide-slate-200 dark:divide-kali-border">
                   {data.games.map((g) => (
                     <tr key={g.id} className="h-10">
                       <td className="pr-4 font-medium">{g.title}</td>
@@ -481,7 +481,7 @@ export const GamesAdminPanel: React.FC = () => {
                               });
                             })
                           }
-                          className="rounded border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-2 py-1 text-xs"
+                          className="rounded border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-2 py-1 text-xs"
                         >
                           <option value="Beginner">Beginner</option>
                           <option value="Easy">Easy</option>
@@ -535,12 +535,12 @@ export const GamesAdminPanel: React.FC = () => {
           </section>
 
           {/* Games Admin Audit Log */}
-          <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 space-y-3">
+          <section className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-5 space-y-3">
             <h3 className="font-display text-base font-semibold">Games Arena Admin Audit Logs</h3>
             {data.logs.length === 0 ? (
               <p className="text-xs text-slate-500">No administrative actions recorded in Games Arena yet.</p>
             ) : (
-              <div className="divide-y divide-slate-200 dark:divide-slate-800 text-xs">
+              <div className="divide-y divide-slate-200 dark:divide-kali-border text-xs">
                 {data.logs.slice(0, 12).map((l) => (
                   <div key={l.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
                     <div>

@@ -127,7 +127,7 @@ export const LabsAdminPanel: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Header & Runner Status */}
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5">
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-5">
         <div className="space-y-1">
           <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
             Cyber Labs Operations &amp; Verification Policy
@@ -155,7 +155,7 @@ export const LabsAdminPanel: React.FC = () => {
             type="button"
             onClick={() => void loadData()}
             disabled={loading}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-medium hover:bg-slate-100 dark:hover:bg-kali-elevated"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
             Refresh
@@ -175,7 +175,7 @@ export const LabsAdminPanel: React.FC = () => {
       )}
 
       {/* Per-Lab Controls */}
-      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 space-y-4">
+      <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-5 space-y-4">
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
             Lab Catalog &amp; Verification Rules ({labs.length})
@@ -191,7 +191,7 @@ export const LabsAdminPanel: React.FC = () => {
             return (
               <div
                 key={lab.id}
-                className="flex flex-col gap-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] p-4 lg:flex-row lg:items-center lg:justify-between"
+                className="flex flex-col gap-3 rounded-xl border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg p-4 lg:flex-row lg:items-center lg:justify-between"
               >
                 <div className="space-y-1 min-w-0">
                   <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -268,7 +268,7 @@ export const LabsAdminPanel: React.FC = () => {
       </div>
 
       {/* Recent & Active Lab Sessions */}
-      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 space-y-4">
+      <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-5 space-y-4">
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
             Recent Lab Sessions ({sessions.length})
@@ -284,7 +284,7 @@ export const LabsAdminPanel: React.FC = () => {
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
-                <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400">
+                <tr className="border-b border-slate-200 dark:border-kali-border text-slate-500 dark:text-slate-400">
                   <th className="py-2 pr-3 font-medium">Learner</th>
                   <th className="py-2 pr-3 font-medium">Lab</th>
                   <th className="py-2 pr-3 font-medium">Status</th>
@@ -293,7 +293,7 @@ export const LabsAdminPanel: React.FC = () => {
                   <th className="py-2 text-right font-medium">Action</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+              <tbody className="divide-y divide-slate-200 dark:divide-kali-border">
                 {sessions.map((s) => {
                   const canTerminate = !['completed', 'terminated'].includes(s.status);
                   return (

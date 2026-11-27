@@ -35,7 +35,7 @@ export const LoadingState: React.FC<LoadingStateProps> = ({
     <div
       role="status"
       aria-live="polite"
-      className={`rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] ${
+      className={`rounded-2xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface ${
         compact ? 'p-5' : 'p-8 sm:p-10'
       } flex flex-col items-center justify-center text-center gap-3`}
     >

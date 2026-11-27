@@ -1676,7 +1676,12 @@ export function sanitizeSessionForPlayer(
       completedTaskIds: requestingUserId
         ? ((rawState.completedTaskIdsByPlayer as Record<string, string[]>)?.[String(requestingUserId)] || [])
         : [],
-      availableTasks: SOCIAL_TASKS,
+      availableTasks: SOCIAL_TASKS.map(({ id, title, prompt, options }) => ({
+        id,
+        title,
+        prompt,
+        options,
+      })),
       sabotagesTriggered: rawState.sabotagesTriggered,
       sabotageTarget: rawState.sabotageTarget,
       votes: rawState.votes,

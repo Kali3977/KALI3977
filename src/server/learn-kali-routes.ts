@@ -29,6 +29,9 @@ import {
   validateSimulatorExerciseSubmission,
 } from '../lib/kali/simulator.ts';
 import { getExternalRunnerConfigStatus } from './lab-runner-client.ts';
+import { patchRouterAsyncErrors } from '../lib/domain/security-hardening.ts';
+import { evaluateActivityStreak } from '../lib/domain/streak.ts';
+import { checkSharedRateLimit } from './rate-limit-store.ts';
 
 async function grantKaliAchievementIfMissing(userId: number, code: string) {
   const [ach] = await db.select().from(achievements).where(eq(achievements.code, code)).limit(1);
@@ -61,7 +64,7 @@ function normalizeHttpUrl(raw: unknown): string | null {
 }
 
 export function createLearnKaliRouter(): Router {
-  const router = Router();
+  const router = patchRouterAsyncErrors(Router());
 
   // =========================================================================
   // STUDENT / PUBLIC LEARN KALI CATALOG, SKILL TREE, MISSIONS & LEADERBOARD
@@ -184,6 +187,19 @@ export function createLearnKaliRouter(): Router {
         return res.status(400).json({ error: 'Invalid tool identifier.' });
       }
 
+      const rate = await checkSharedRateLimit({
+        bucketKey: `learn-kali:practice:${u.id}`,
+        maxAttempts: 25,
+        windowMs: 60_000,
+      });
+      if (!rate.allowed) {
+        res.setHeader('Retry-After', String(rate.retryAfterSeconds));
+        return res.status(429).json({
+          ok: false,
+          error: `Too many practice submissions. Retry in ${rate.retryAfterSeconds}s.`,
+        });
+      }
+
       const mode = String(req.body.mode || 'quiz'); // 'quiz' | 'terminal'
       const lessonId = Number(req.body.lessonId || 0);
       const selectedOption =
@@ -294,20 +310,22 @@ export function createLearnKaliRouter(): Router {
           .returning();
 
         if (xpToAward > 0) {
-          const today = now.toISOString().slice(0, 10);
           const [curUser] = await tx
             .select({ lastActiveDate: users.lastActiveDate, dailyStreak: users.dailyStreak })
             .from(users)
             .where(eq(users.id, u.id))
             .limit(1);
-          const newStreak =
-            curUser?.lastActiveDate === today ? curUser.dailyStreak : (curUser?.dailyStreak ?? 0) + 1;
+          const streakNext = evaluateActivityStreak({
+            currentStreak: curUser?.dailyStreak,
+            lastActiveDate: curUser?.lastActiveDate,
+            now,
+          });
           await tx
             .update(users)
             .set({
               xp: sql`${users.xp} + ${xpToAward}`,
-              dailyStreak: newStreak,
-              lastActiveDate: today,
+              dailyStreak: streakNext.dailyStreak,
+              lastActiveDate: streakNext.lastActiveDate,
               updatedAt: now,
             })
             .where(eq(users.id, u.id));
@@ -352,6 +370,19 @@ export function createLearnKaliRouter(): Router {
       const missionId = Number(req.params.missionId);
       if (!Number.isInteger(missionId) || missionId <= 0) {
         return res.status(400).json({ error: 'Invalid mission identifier.' });
+      }
+
+      const rate = await checkSharedRateLimit({
+        bucketKey: `learn-kali:mission:${u.id}`,
+        maxAttempts: 20,
+        windowMs: 60_000,
+      });
+      if (!rate.allowed) {
+        res.setHeader('Retry-After', String(rate.retryAfterSeconds));
+        return res.status(429).json({
+          ok: false,
+          error: `Too many mission attempts. Retry in ${rate.retryAfterSeconds}s.`,
+        });
       }
 
       const submittedCommands: string[] = Array.isArray(req.body.commandsRun)
@@ -443,20 +474,22 @@ export function createLearnKaliRouter(): Router {
           .returning();
 
         if (xpToAward > 0) {
-          const today = now.toISOString().slice(0, 10);
           const [curUser] = await tx
             .select({ lastActiveDate: users.lastActiveDate, dailyStreak: users.dailyStreak })
             .from(users)
             .where(eq(users.id, u.id))
             .limit(1);
-          const newStreak =
-            curUser?.lastActiveDate === today ? curUser.dailyStreak : (curUser?.dailyStreak ?? 0) + 1;
+          const streakNext = evaluateActivityStreak({
+            currentStreak: curUser?.dailyStreak,
+            lastActiveDate: curUser?.lastActiveDate,
+            now,
+          });
           await tx
             .update(users)
             .set({
               xp: sql`${users.xp} + ${xpToAward}`,
-              dailyStreak: newStreak,
-              lastActiveDate: today,
+              dailyStreak: streakNext.dailyStreak,
+              lastActiveDate: streakNext.lastActiveDate,
               updatedAt: now,
             })
             .where(eq(users.id, u.id));
@@ -497,7 +530,7 @@ export function createLearnKaliRouter(): Router {
 }
 
 export function createLearnKaliAdminRouter(): Router {
-  const router = Router();
+  const router = patchRouterAsyncErrors(Router());
 
   router.get(
     '/',

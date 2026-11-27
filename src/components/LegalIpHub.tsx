@@ -55,18 +55,30 @@ export const LegalIpHub: React.FC<{ initialTab?: PolicyTab }> = ({ initialTab = 
   const [lookupResult, setLookupResult] = useState<IpReportSummary | null>(null);
   const [lookupError, setLookupError] = useState<string | null>(null);
   const [myReports, setMyReports] = useState<IpReportSummary[]>([]);
+  const [myReportsError, setMyReportsError] = useState<string | null>(null);
 
   useEffect(() => {
     setTab(initialTab);
   }, [initialTab]);
 
+  const loadMyReports = async () => {
+    if (!user) return;
+    setMyReportsError(null);
+    try {
+      const res = await apiFetch<{ reports: IpReportSummary[] }>('/api/ip-reports/mine');
+      setMyReports(res.reports || []);
+    } catch (err) {
+      setMyReportsError(
+        err instanceof Error && err.message ? err.message : 'Unable to load your submitted IP cases.',
+      );
+    }
+  };
+
   useEffect(() => {
     if (user) {
       setReporterName((prev) => prev || user.displayName);
       setReporterEmail((prev) => prev || user.email);
-      apiFetch<{ reports: IpReportSummary[] }>('/api/ip-reports/mine')
-        .then((res) => setMyReports(res.reports || []))
-        .catch(() => {});
+      void loadMyReports();
     }
   }, [user?.id]);
 
@@ -132,7 +144,7 @@ export const LegalIpHub: React.FC<{ initialTab?: PolicyTab }> = ({ initialTab = 
   return (
     <div className="space-y-6">
       {/* Header + Brand Ownership Identity */}
-      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-6 space-y-4">
+      <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-6 space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-2">
             <BrandMark size={30} />
@@ -150,7 +162,7 @@ export const LegalIpHub: React.FC<{ initialTab?: PolicyTab }> = ({ initialTab = 
         </div>
 
         {/* Navigation Tabs */}
-        <div className="flex flex-wrap gap-1.5 pt-2 border-t border-slate-200 dark:border-slate-800">
+        <div className="flex flex-wrap gap-1.5 pt-2 border-t border-slate-200 dark:border-kali-border">
           {[
             { id: 'copyright', label: 'Copyright & Provenance', icon: Copyright },
             { id: 'terms', label: 'Terms of Service', icon: FileText },
@@ -167,7 +179,7 @@ export const LegalIpHub: React.FC<{ initialTab?: PolicyTab }> = ({ initialTab = 
                 className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                   tab === item.id
                     ? 'bg-emerald-500 text-slate-950 font-semibold'
-                    : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+                    : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-kali-elevated'
                 }`}
               >
                 <Icon className="h-3.5 w-3.5" />
@@ -181,7 +193,7 @@ export const LegalIpHub: React.FC<{ initialTab?: PolicyTab }> = ({ initialTab = 
       {/* COPYRIGHT, PROVENANCE & BRAND PROTECTION */}
       {tab === 'copyright' && (
         <div className="grid gap-6 lg:grid-cols-2">
-          <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-6 space-y-3 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+          <section className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-6 space-y-3 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
             <div className="flex items-center gap-2">
               <Copyright className="h-4 w-4 text-emerald-500" />
               <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
@@ -206,7 +218,7 @@ export const LegalIpHub: React.FC<{ initialTab?: PolicyTab }> = ({ initialTab = 
             </p>
           </section>
 
-          <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-6 space-y-3 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+          <section className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-6 space-y-3 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
             <div className="flex items-center gap-2">
               <BookMarked className="h-4 w-4 text-cyan-500" />
               <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
@@ -233,7 +245,7 @@ export const LegalIpHub: React.FC<{ initialTab?: PolicyTab }> = ({ initialTab = 
 
       {/* TERMS OF SERVICE */}
       {tab === 'terms' && (
-        <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-6 space-y-3 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+        <section className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-6 space-y-3 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
           <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-slate-100">
             KALI3977 Terms of Service
           </h2>
@@ -258,7 +270,7 @@ export const LegalIpHub: React.FC<{ initialTab?: PolicyTab }> = ({ initialTab = 
 
       {/* PRIVACY POLICY */}
       {tab === 'privacy' && (
-        <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-6 space-y-3 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+        <section className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-6 space-y-3 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
           <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-slate-100">
             KALI3977 Privacy Policy
           </h2>
@@ -282,7 +294,7 @@ export const LegalIpHub: React.FC<{ initialTab?: PolicyTab }> = ({ initialTab = 
 
       {/* ACCEPTABLE USE POLICY */}
       {tab === 'aup' && (
-        <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-6 space-y-3 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+        <section className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-6 space-y-3 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
           <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-slate-100">
             Acceptable Use &amp; Anti-Abuse Policy
           </h2>
@@ -311,7 +323,7 @@ export const LegalIpHub: React.FC<{ initialTab?: PolicyTab }> = ({ initialTab = 
         <div className="grid gap-6 lg:grid-cols-12">
           <form
             onSubmit={handleSubmitReport}
-            className="lg:col-span-7 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-6 space-y-4"
+            className="lg:col-span-7 rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-6 space-y-4"
           >
             <div className="flex items-center gap-2">
               <ShieldAlert className="h-4 w-4 text-amber-500" />
@@ -333,7 +345,7 @@ export const LegalIpHub: React.FC<{ initialTab?: PolicyTab }> = ({ initialTab = 
                   id="ip-report-type"
                   value={reportType}
                   onChange={(e) => setReportType(e.target.value as typeof reportType)}
-                  className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2"
+                  className="w-full rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2"
                 >
                   <option value="copyright_takedown">Copyright Infringement / Takedown</option>
                   <option value="trademark_misuse">Brand / Impersonation Report</option>
@@ -349,7 +361,7 @@ export const LegalIpHub: React.FC<{ initialTab?: PolicyTab }> = ({ initialTab = 
                   id="ip-target-type"
                   value={targetType}
                   onChange={(e) => setTargetType(e.target.value as typeof targetType)}
-                  className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2"
+                  className="w-full rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2"
                 >
                   <option value="course">Academy Course / Lesson</option>
                   <option value="ctf_challenge">CTF Challenge / Artifact</option>
@@ -370,7 +382,7 @@ export const LegalIpHub: React.FC<{ initialTab?: PolicyTab }> = ({ initialTab = 
                   value={targetRef}
                   onChange={(e) => setTargetRef(e.target.value)}
                   placeholder="e.g. course/web-security-101 or https://mirror.example"
-                  className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2"
+                  className="w-full rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2"
                 />
               </div>
               <div>
@@ -383,7 +395,7 @@ export const LegalIpHub: React.FC<{ initialTab?: PolicyTab }> = ({ initialTab = 
                   required
                   value={reporterName}
                   onChange={(e) => setReporterName(e.target.value)}
-                  className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2"
+                  className="w-full rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2"
                 />
               </div>
               <div>
@@ -396,7 +408,7 @@ export const LegalIpHub: React.FC<{ initialTab?: PolicyTab }> = ({ initialTab = 
                   required
                   value={reporterEmail}
                   onChange={(e) => setReporterEmail(e.target.value)}
-                  className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2"
+                  className="w-full rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2"
                 />
               </div>
               <div>
@@ -408,7 +420,7 @@ export const LegalIpHub: React.FC<{ initialTab?: PolicyTab }> = ({ initialTab = 
                   type="text"
                   value={organization}
                   onChange={(e) => setOrganization(e.target.value)}
-                  className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2"
+                  className="w-full rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2"
                 />
               </div>
               <div>
@@ -421,7 +433,7 @@ export const LegalIpHub: React.FC<{ initialTab?: PolicyTab }> = ({ initialTab = 
                   value={evidenceUrl}
                   onChange={(e) => setEvidenceUrl(e.target.value)}
                   placeholder="https://..."
-                  className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2"
+                  className="w-full rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2"
                 />
               </div>
             </div>
@@ -438,7 +450,7 @@ export const LegalIpHub: React.FC<{ initialTab?: PolicyTab }> = ({ initialTab = 
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 placeholder="Identify the original work, specific disputed material, and good-faith statement..."
-                className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] p-3"
+                className="w-full rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg p-3"
               />
             </div>
 
@@ -453,7 +465,7 @@ export const LegalIpHub: React.FC<{ initialTab?: PolicyTab }> = ({ initialTab = 
                   value={counterNoticeText}
                   onChange={(e) => setCounterNoticeText(e.target.value)}
                   placeholder="Provide license grant, public domain basis, or mistake-of-fact explanation..."
-                  className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] p-3"
+                  className="w-full rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg p-3"
                 />
               </div>
             )}
@@ -493,7 +505,7 @@ export const LegalIpHub: React.FC<{ initialTab?: PolicyTab }> = ({ initialTab = 
           <div className="lg:col-span-5 space-y-6">
             <form
               onSubmit={handleLookup}
-              className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 space-y-3 text-xs"
+              className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-5 space-y-3 text-xs"
             >
               <div className="flex items-center gap-2">
                 <Search className="h-4 w-4 text-cyan-500" />
@@ -506,7 +518,7 @@ export const LegalIpHub: React.FC<{ initialTab?: PolicyTab }> = ({ initialTab = 
                 onChange={(e) => setLookupCode(e.target.value)}
                 placeholder="Reference ID (e.g. KALI-IP-...)"
                 aria-label="IP report reference code"
-                className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2 font-mono"
+                className="w-full rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2 font-mono"
               />
               <input
                 type="email"
@@ -515,7 +527,7 @@ export const LegalIpHub: React.FC<{ initialTab?: PolicyTab }> = ({ initialTab = 
                 onChange={(e) => setLookupEmail(e.target.value)}
                 placeholder="Reporter contact email"
                 aria-label="Reporter contact email for status lookup"
-                className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2"
+                className="w-full rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2"
               />
               <button
                 type="submit"
@@ -525,7 +537,7 @@ export const LegalIpHub: React.FC<{ initialTab?: PolicyTab }> = ({ initialTab = 
               </button>
               {lookupError && <p className="text-rose-500">{lookupError}</p>}
               {lookupResult && (
-                <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] p-3 space-y-1">
+                <div className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg p-3 space-y-1">
                   <p className="font-mono font-semibold text-cyan-500">{lookupResult.referenceCode}</p>
                   <p>
                     Status: <strong className="uppercase">{lookupResult.status}</strong> ·{' '}
@@ -539,10 +551,26 @@ export const LegalIpHub: React.FC<{ initialTab?: PolicyTab }> = ({ initialTab = 
               )}
             </form>
 
+            {user && myReportsError && (
+              <div
+                role="alert"
+                className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-xs text-rose-500 dark:text-rose-300 flex flex-wrap items-center justify-between gap-2"
+              >
+                <span>{myReportsError}</span>
+                <button
+                  type="button"
+                  onClick={() => void loadMyReports()}
+                  className="rounded-lg border border-rose-400/40 px-3 py-1 font-semibold hover:bg-rose-500/15"
+                >
+                  Retry
+                </button>
+              </div>
+            )}
+
             {user && myReports.length > 0 && (
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 space-y-3 text-xs">
+              <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-5 space-y-3 text-xs">
                 <h2 className="font-display text-base font-semibold">Your Submitted IP Cases</h2>
-                <div className="divide-y divide-slate-200 dark:divide-slate-800">
+                <div className="divide-y divide-slate-200 dark:divide-kali-border">
                   {myReports.map((r) => (
                     <div key={r.referenceCode} className="py-2.5 space-y-0.5">
                       <div className="flex justify-between font-mono">

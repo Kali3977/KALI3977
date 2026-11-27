@@ -6,7 +6,9 @@ import {
   Copy,
   LogOut,
   MessageSquare,
+  Pause,
   Play,
+  RefreshCw,
   Send,
   Shield,
   Trophy,
@@ -20,6 +22,7 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { GamePlayStage } from './GamePlayStage';
 import { playTacticalSound } from './sound';
+import { copyTextToClipboard } from '../../lib/clipboard';
 import type { RoomSnapshot } from './types';
 
 interface ChatMessage {
@@ -50,7 +53,9 @@ export const GameLobbyView: React.FC<Props> = ({
   const [inviteUsername, setInviteUsername] = useState('');
   const [inviteStatus, setInviteStatus] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [copyStatusText, setCopyStatusText] = useState<string | null>(null);
   const [muted, setMuted] = useState(false);
+  const [isPaused, setIsPaused] = useState(false);
   const [chatInput, setChatInput] = useState('');
   const [chatLog, setChatLog] = useState<ChatMessage[]>([]);
   const [remainingSeconds, setRemainingSeconds] = useState<number>(initialSnapshot.room.durationSeconds);
@@ -58,17 +63,42 @@ export const GameLobbyView: React.FC<Props> = ({
   const roomCode = snapshot.room.roomCode;
   const mutedRef = useRef(muted);
   mutedRef.current = muted;
+  const mountedRef = useRef(true);
+  const reloadInFlightRef = useRef(false);
+  const reloadQueuedRef = useRef(false);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const reloadRoom = useCallback(async () => {
+    if (reloadInFlightRef.current) {
+      reloadQueuedRef.current = true;
+      return;
+    }
+    reloadInFlightRef.current = true;
     try {
       const fresh = await apiFetch<RoomSnapshot>(`/api/games/rooms/${encodeURIComponent(roomCode)}`);
+      if (!mountedRef.current) return;
       setSnapshot(fresh);
+      setError(null);
       if (fresh.session?.status === 'completed') {
+        setIsPaused(false);
         onMatchSettled();
         void refreshProfile();
       }
     } catch (err) {
+      if (!mountedRef.current) return;
       setError(err instanceof Error ? err.message : 'Unable to refresh room state.');
+    } finally {
+      reloadInFlightRef.current = false;
+      if (reloadQueuedRef.current && mountedRef.current) {
+        reloadQueuedRef.current = false;
+        void reloadRoom();
+      }
     }
   }, [apiFetch, onMatchSettled, refreshProfile, roomCode]);
 
@@ -121,8 +151,9 @@ export const GameLobbyView: React.FC<Props> = ({
     }
   }, [lastWsEvent, reloadRoom, roomCode]);
 
-  // Match countdown timer
+  // Match countdown timer (pauses local countdown display when paused)
   useEffect(() => {
+    if (isPaused) return;
     const updateTimer = () => {
       if (snapshot.room.status !== 'active' || !snapshot.session?.startedAt) {
         setRemainingSeconds(snapshot.room.durationSeconds);
@@ -134,14 +165,21 @@ export const GameLobbyView: React.FC<Props> = ({
     updateTimer();
     const id = window.setInterval(updateTimer, 1000);
     return () => window.clearInterval(id);
-  }, [snapshot.room.durationSeconds, snapshot.room.status, snapshot.session?.startedAt]);
+  }, [isPaused, snapshot.room.durationSeconds, snapshot.room.status, snapshot.session?.startedAt]);
 
-  const copyText = (key: string, value: string) => {
-    if (navigator.clipboard) {
-      void navigator.clipboard.writeText(value);
-      setCopiedKey(key);
-      window.setTimeout(() => setCopiedKey(null), 1800);
-    }
+  const copyText = (key: string, label: string, value: string) => {
+    void copyTextToClipboard(value).then((ok) => {
+      if (ok) {
+        setCopiedKey(key);
+        setCopyStatusText(`${label} (${value}) copied to clipboard.`);
+        window.setTimeout(() => {
+          setCopiedKey((cur) => (cur === key ? null : cur));
+          setCopyStatusText((cur) => (cur?.includes(value) ? null : cur));
+        }, 1800);
+      } else {
+        setCopyStatusText(`Copy blocked by browser permissions. Select ${value} manually.`);
+      }
+    });
   };
 
   const handleToggleReady = async () => {
@@ -283,13 +321,13 @@ export const GameLobbyView: React.FC<Props> = ({
   return (
     <div className="space-y-6">
       {/* Top Control Header */}
-      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 flex flex-wrap items-center justify-between gap-4">
+      <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-5 flex flex-wrap items-center justify-between gap-4">
         <div className="space-y-1 min-w-0">
           <div className="flex flex-wrap items-center gap-3">
             <button
               type="button"
               onClick={onExitRoom}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-medium hover:bg-slate-100 dark:hover:bg-kali-elevated whitespace-nowrap shrink-0"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
               Back to Arena
@@ -307,25 +345,55 @@ export const GameLobbyView: React.FC<Props> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-3 shrink-0">
-          <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2 text-xs">
-            <span className="text-slate-500 mr-2">Room Code</span>
-            <strong className="font-mono text-cyan-500 mr-2">{roomCode}</strong>
+          <div className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2 text-xs flex items-center gap-2">
+            <span className="text-slate-500">Room Code</span>
+            <strong className="font-mono text-cyan-500">{roomCode}</strong>
             <button
               type="button"
-              onClick={() => copyText('room', roomCode)}
+              onClick={() => copyText('room', 'Room Code', roomCode)}
               aria-label="Copy room code"
-              className="text-slate-400 hover:text-emerald-500"
+              className={`inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-medium transition-colors ${
+                copiedKey === 'room'
+                  ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                  : 'text-slate-500 dark:text-slate-400 hover:text-emerald-500'
+              }`}
             >
-              {copiedKey === 'room' ? <Check className="h-3.5 w-3.5 inline text-emerald-500" /> : <Copy className="h-3.5 w-3.5 inline" />}
+              {copiedKey === 'room' ? (
+                <>
+                  <Check className="h-3.5 w-3.5 text-emerald-500" />
+                  <span>Copied!</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="h-3.5 w-3.5" />
+                  <span>Copy</span>
+                </>
+              )}
             </button>
           </div>
 
-          <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2 font-mono text-xs tabular-nums flex items-center gap-1.5">
+          <div className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2 font-mono text-xs tabular-nums flex items-center gap-1.5">
             <Clock className="h-3.5 w-3.5 text-amber-500" />
             <span>
               {mins}:{secs}
             </span>
           </div>
+
+          {snapshot.room.status === 'active' && !isCompleted && (
+            <button
+              type="button"
+              onClick={() => setIsPaused((p) => !p)}
+              aria-label={isPaused ? 'Resume match' : 'Pause match'}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                isPaused
+                  ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-600 dark:text-emerald-300'
+                  : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-kali-elevated'
+              }`}
+            >
+              {isPaused ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
+              {isPaused ? 'Resume' : 'Pause'}
+            </button>
+          )}
 
           <button
             type="button"
@@ -349,7 +417,7 @@ export const GameLobbyView: React.FC<Props> = ({
 
       {/* Team Codes Strip (only when Team Code mode enabled) */}
       {snapshot.teams.length > 0 && (
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+        <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
           <div className="flex items-center gap-2 text-slate-500">
             <Shield className="h-4 w-4 text-violet-500" />
             <span className="font-semibold text-slate-700 dark:text-slate-200">
@@ -360,20 +428,30 @@ export const GameLobbyView: React.FC<Props> = ({
             {snapshot.teams.map((tm) => (
               <div
                 key={tm.id}
-                className="flex items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-1.5"
+                className="flex items-center gap-2 rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-1.5"
               >
                 <span className="font-semibold">{tm.name}:</span>
                 <span className="font-mono text-violet-400">{tm.teamCode}</span>
                 <button
                   type="button"
-                  onClick={() => copyText(`team-${tm.id}`, tm.teamCode)}
+                  onClick={() => copyText(`team-${tm.id}`, `${tm.name} Team Code`, tm.teamCode)}
                   aria-label={`Copy team code for ${tm.name}`}
-                  className="text-slate-400 hover:text-emerald-500"
+                  className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium transition-colors ${
+                    copiedKey === `team-${tm.id}`
+                      ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-emerald-500'
+                  }`}
                 >
                   {copiedKey === `team-${tm.id}` ? (
-                    <Check className="h-3.5 w-3.5 text-emerald-500" />
+                    <>
+                      <Check className="h-3.5 w-3.5 text-emerald-500" />
+                      <span>Copied!</span>
+                    </>
                   ) : (
-                    <Copy className="h-3.5 w-3.5" />
+                    <>
+                      <Copy className="h-3.5 w-3.5" />
+                      <span>Copy</span>
+                    </>
                   )}
                 </button>
               </div>
@@ -382,9 +460,30 @@ export const GameLobbyView: React.FC<Props> = ({
         </div>
       )}
 
+      {copyStatusText && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-2.5 text-xs font-medium text-emerald-700 dark:text-emerald-300"
+        >
+          {copyStatusText}
+        </div>
+      )}
+
       {error && (
-        <div role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3.5 text-xs text-rose-400">
-          {error}
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3.5 text-xs text-rose-600 dark:text-rose-400"
+        >
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => void reloadRoom()}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/40 bg-white/70 dark:bg-slate-900/60 px-2.5 py-1 text-[11px] font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-500/15"
+          >
+            <RefreshCw className="h-3 w-3" />
+            Retry Sync
+          </button>
         </div>
       )}
 
@@ -399,7 +498,7 @@ export const GameLobbyView: React.FC<Props> = ({
         <div className="lg:col-span-2 space-y-6">
           {/* Waiting Lobby Controls */}
           {snapshot.room.status === 'waiting' && (
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-6 space-y-5">
+            <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-6 space-y-5">
               <div className="space-y-1">
                 <h3 className="font-display text-lg font-semibold">Pre-Match Briefing &amp; Ready Check</h3>
                 <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
@@ -438,7 +537,7 @@ export const GameLobbyView: React.FC<Props> = ({
 
               {/* Host Invite Player Form */}
               {snapshot.room.mode !== 'solo' && (
-                <form onSubmit={handleInvite} className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2">
+                <form onSubmit={handleInvite} className="pt-4 border-t border-slate-200 dark:border-kali-border space-y-2">
                   <label htmlFor="invite-player-input" className="block text-xs font-medium text-slate-500">
                     Invite Player by Username or Email
                   </label>
@@ -449,11 +548,11 @@ export const GameLobbyView: React.FC<Props> = ({
                       value={inviteUsername}
                       onChange={(e) => setInviteUsername(e.target.value)}
                       placeholder="username or email..."
-                      className="w-full sm:flex-1 min-w-0 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2 text-xs"
+                      className="w-full sm:flex-1 min-w-0 rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2 text-xs"
                     />
                     <button
                       type="submit"
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 px-4 py-2 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap shrink-0"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 px-4 py-2 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-kali-elevated whitespace-nowrap shrink-0"
                     >
                       <UserPlus className="h-3.5 w-3.5" />
                       Send Invite
@@ -468,12 +567,46 @@ export const GameLobbyView: React.FC<Props> = ({
           {/* Active or Completed Match Stage */}
           {snapshot.session && (
             <>
-              <GamePlayStage
-                snapshot={snapshot}
-                currentUserId={user?.id ?? null}
-                submitting={submitting}
-                onAction={handleGameplayAction}
-              />
+              {isPaused && !isCompleted ? (
+                <div className="rounded-xl border border-amber-500/35 bg-white dark:bg-kali-surface p-8 text-center space-y-4">
+                  <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-amber-500/15 text-amber-500">
+                    <Pause className="h-6 w-6" />
+                  </div>
+                  <div className="space-y-1">
+                    <h3 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
+                      Match Paused
+                    </h3>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
+                      Gameplay controls are paused on your view. Resume anytime to continue submitting actions.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setIsPaused(false)}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400"
+                    >
+                      <Play className="h-3.5 w-3.5" />
+                      Resume Match
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void reloadRoom()}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 px-4 py-2 text-xs font-medium hover:bg-slate-100 dark:hover:bg-kali-elevated"
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" />
+                      Sync State
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <GamePlayStage
+                  snapshot={snapshot}
+                  currentUserId={user?.id ?? null}
+                  submitting={submitting}
+                  onAction={handleGameplayAction}
+                />
+              )}
 
               {isHostOrAdmin && snapshot.room.status === 'active' && (
                 <div className="flex justify-end">
@@ -515,7 +648,7 @@ export const GameLobbyView: React.FC<Props> = ({
 
         {/* Right Column: Live Roster / Scoreboard + Room Chat */}
         <div className="space-y-6">
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 space-y-3">
+          <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-5 space-y-3">
             <div className="flex items-center justify-between">
               <h3 className="font-display text-sm font-semibold flex items-center gap-2">
                 <Users className="h-4 w-4 text-emerald-500" />
@@ -523,7 +656,7 @@ export const GameLobbyView: React.FC<Props> = ({
               </h3>
             </div>
 
-            <div className="divide-y divide-slate-200 dark:divide-slate-800 text-xs">
+            <div className="divide-y divide-slate-200 dark:divide-kali-border text-xs">
               {snapshot.players.map((p, idx) => (
                 <div key={p.id} className="flex items-center justify-between gap-2 py-2.5">
                   <div className="min-w-0">
@@ -555,13 +688,13 @@ export const GameLobbyView: React.FC<Props> = ({
           </div>
 
           {/* Real-Time Room Chat */}
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 flex flex-col space-y-3">
+          <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-5 flex flex-col space-y-3">
             <h3 className="font-display text-sm font-semibold flex items-center gap-2">
               <MessageSquare className="h-4 w-4 text-cyan-500" />
               Live Tactical Room Chat
             </h3>
 
-            <div className="h-56 overflow-y-auto rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] p-3 space-y-2 text-xs">
+            <div className="h-56 overflow-y-auto rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg p-3 space-y-2 text-xs">
               {chatLog.length === 0 ? (
                 <p className="text-slate-500">
                   No chat messages yet. Coordinate strategy or debate emergency meetings here.
@@ -583,7 +716,7 @@ export const GameLobbyView: React.FC<Props> = ({
                 onChange={(e) => setChatInput(e.target.value)}
                 placeholder="Send room message..."
                 aria-label="Room chat message"
-                className="flex-1 min-w-0 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2 text-xs"
+                className="flex-1 min-w-0 rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2 text-xs"
               />
               <button
                 type="submit"

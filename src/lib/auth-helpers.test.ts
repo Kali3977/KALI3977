@@ -13,7 +13,7 @@ import {
   serializePendingRedirectRecord,
 } from './auth-helpers.ts';
 
-test('selectGoogleAuthStrategy picks popup on desktop and inside iframes, redirect on top-level mobile', () => {
+test('selectGoogleAuthStrategy defaults to popup on desktop, mobile, and iframes unless same-origin proxy is active', () => {
   const desktopUa =
     'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
   const mobileUa =
@@ -27,11 +27,21 @@ test('selectGoogleAuthStrategy picks popup on desktop and inside iframes, redire
   assert.equal(isMobileUserAgent('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', 5), true);
 
   assert.equal(selectGoogleAuthStrategy({ userAgent: desktopUa, isInIframe: false }), 'popup');
-  assert.equal(selectGoogleAuthStrategy({ userAgent: mobileUa, isInIframe: false }), 'redirect');
-  assert.equal(selectGoogleAuthStrategy({ userAgent: androidUa, isInIframe: false }), 'redirect');
+  // Without same-origin proxy, mobile uses popup so firebaseapp.com OAuth completes without storage partitioning failures
+  assert.equal(selectGoogleAuthStrategy({ userAgent: mobileUa, isInIframe: false }), 'popup');
+  assert.equal(selectGoogleAuthStrategy({ userAgent: androidUa, isInIframe: false }), 'popup');
+
+  // When same-origin proxy is explicitly enabled on a custom domain, top-level mobile uses redirect
+  assert.equal(
+    selectGoogleAuthStrategy({ userAgent: mobileUa, isInIframe: false, sameOriginProxyActive: true }),
+    'redirect',
+  );
 
   // Inside an iframe (AI Studio preview), redirect is blocked by Google X-Frame-Options
-  assert.equal(selectGoogleAuthStrategy({ userAgent: mobileUa, isInIframe: true }), 'popup');
+  assert.equal(
+    selectGoogleAuthStrategy({ userAgent: mobileUa, isInIframe: true, sameOriginProxyActive: true }),
+    'popup',
+  );
   assert.equal(
     selectGoogleAuthStrategy({ userAgent: mobileUa, isInIframe: true, forceStrategy: 'redirect' }),
     'popup',
@@ -42,25 +52,25 @@ test('selectGoogleAuthStrategy picks popup on desktop and inside iframes, redire
   );
 });
 
-test('resolveFirebaseAuthDomain uses same-origin host on HTTPS non-localhost deployments', () => {
+test('resolveFirebaseAuthDomain preserves registered firebaseapp.com authDomain on Cloud Run unless same-origin proxy is explicitly enabled', () => {
   const fallback = 'pacific-quill-c83d0.firebaseapp.com';
 
   const devHost = 'ais-dev-yzrsbqxvfpod2bdrnylest-57074968653.asia-east1.run.app';
-  const resolvedDev = resolveFirebaseAuthDomain({
+  const resolvedDefaultDev = resolveFirebaseAuthDomain({
     protocol: 'https:',
     host: devHost,
     hostname: devHost,
     fallbackAuthDomain: fallback,
   });
-  assert.equal(resolvedDev, devHost);
+  assert.equal(resolvedDefaultDev, fallback);
   assert.equal(
     isSameOriginAuthProxyActive({
       protocol: 'https:',
       host: devHost,
       hostname: devHost,
-      resolvedAuthDomain: resolvedDev,
+      resolvedAuthDomain: resolvedDefaultDev,
     }),
-    true,
+    false,
   );
 
   const preHost = 'ais-pre-yzrsbqxvfpod2bdrnylest-57074968653.asia-east1.run.app';
@@ -71,7 +81,27 @@ test('resolveFirebaseAuthDomain uses same-origin host on HTTPS non-localhost dep
       hostname: preHost,
       fallbackAuthDomain: fallback,
     }),
-    preHost,
+    fallback,
+  );
+
+  // Custom domain opt-in with registered redirect URI
+  const customHost = 'app.kali3977.org';
+  const resolvedCustom = resolveFirebaseAuthDomain({
+    protocol: 'https:',
+    host: customHost,
+    hostname: customHost,
+    fallbackAuthDomain: fallback,
+    useSameOriginProxy: true,
+  });
+  assert.equal(resolvedCustom, customHost);
+  assert.equal(
+    isSameOriginAuthProxyActive({
+      protocol: 'https:',
+      host: customHost,
+      hostname: customHost,
+      resolvedAuthDomain: resolvedCustom,
+    }),
+    true,
   );
 
   const localResolved = resolveFirebaseAuthDomain({
@@ -79,27 +109,9 @@ test('resolveFirebaseAuthDomain uses same-origin host on HTTPS non-localhost dep
     host: 'localhost:3000',
     hostname: 'localhost',
     fallbackAuthDomain: fallback,
+    useSameOriginProxy: true,
   });
   assert.equal(localResolved, fallback);
-  assert.equal(
-    isSameOriginAuthProxyActive({
-      protocol: 'http:',
-      host: 'localhost:3000',
-      hostname: 'localhost',
-      resolvedAuthDomain: localResolved,
-    }),
-    false,
-  );
-
-  assert.equal(
-    resolveFirebaseAuthDomain({
-      protocol: 'https:',
-      host: fallback,
-      hostname: fallback,
-      fallbackAuthDomain: fallback,
-    }),
-    fallback,
-  );
 });
 
 test('parsePendingRedirectRecord handles JSON records, legacy timestamps, and TTL expiration', () => {
@@ -139,7 +151,7 @@ test('parseNavSectionFromHash extracts valid sections safely', () => {
   assert.equal(parseNavSectionFromHash(''), null);
 });
 
-test('formatFirebaseAuthError maps Firebase error codes accurately without collapsing to popup-closed-by-user', () => {
+test('formatFirebaseAuthError maps Firebase, offline, timeout, session, and DB errors accurately', () => {
   const unauthErr = Object.assign(new Error('Firebase: Error (auth/unauthorized-domain).'), {
     code: 'auth/unauthorized-domain',
   });
@@ -161,6 +173,30 @@ test('formatFirebaseAuthError maps Firebase error codes accurately without colla
 
   const opNotAllowed = { code: 'auth/operation-not-allowed' };
   assert.match(formatFirebaseAuthError(opNotAllowed).message, /Sign-in method/);
+
+  const offlineErr = formatFirebaseAuthError({ code: 'auth/offline' });
+  assert.equal(offlineErr.code, 'auth/offline');
+  assert.match(offlineErr.message, /offline/i);
+  assert.equal(offlineErr.canRetryWithPopup, true);
+
+  const timeoutErr = formatFirebaseAuthError(Object.assign(new Error('Request aborted'), { name: 'AbortError' }));
+  assert.equal(timeoutErr.code, 'auth/timeout');
+  assert.equal(timeoutErr.canRetryWithPopup, true);
+
+  const dbErr = formatFirebaseAuthError({ code: 'auth/database-unavailable' });
+  assert.equal(dbErr.code, 'auth/database-unavailable');
+  assert.equal(dbErr.canRetryWithPopup, true);
+
+  const suspendedErr = formatFirebaseAuthError({
+    code: 'auth/account-suspended',
+    message: 'This account is currently suspended.',
+  });
+  assert.equal(suspendedErr.code, 'auth/account-suspended');
+  assert.equal(suspendedErr.canRetryWithPopup, false);
+
+  const sessionExpired = formatFirebaseAuthError({ code: 'auth/session-expired' });
+  assert.equal(sessionExpired.code, 'auth/session-expired');
+  assert.equal(sessionExpired.canRetryWithPopup, true);
 
   const nonceErr = { code: 'auth/missing-or-invalid-nonce' };
   assert.equal(formatFirebaseAuthError(nonceErr, { isInIframe: false }).canRetryWithRedirect, true);

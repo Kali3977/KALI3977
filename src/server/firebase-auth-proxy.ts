@@ -1,5 +1,13 @@
 import { Router, type Request, type Response } from 'express';
 import firebaseConfig from '../../firebase-applet-config.json';
+import {
+  isTrustedProxyHost,
+  logStructuredError,
+  normalizeHostHeader,
+  patchRouterAsyncErrors,
+} from '../lib/domain/security-hardening.ts';
+
+const MAX_PROXY_BODY_BYTES = 64 * 1024;
 
 const HOP_BY_HOP_HEADERS = new Set([
   'connection',
@@ -24,6 +32,13 @@ const STRIPPED_RESPONSE_HEADERS = new Set([
   'alt-svc',
   'set-cookie',
 ]);
+
+class PayloadTooLargeError extends Error {
+  status = 413;
+  constructor() {
+    super('Proxy request body exceeds maximum allowed size (64 KB).');
+  }
+}
 
 export function sanitizeProxySetCookie(cookieHeader: string, isHttps: boolean): string {
   // Strip upstream Domain attribute so cookies become first-party host cookies for the proxy origin
@@ -51,14 +66,23 @@ async function readRawRequestBody(req: Request): Promise<Buffer | undefined> {
     return undefined;
   }
   if (Buffer.isBuffer(req.body)) {
+    if (req.body.length > MAX_PROXY_BODY_BYTES) throw new PayloadTooLargeError();
     return req.body;
   }
   if (typeof req.body === 'string') {
-    return Buffer.from(req.body, 'utf8');
+    const buf = Buffer.from(req.body, 'utf8');
+    if (buf.length > MAX_PROXY_BODY_BYTES) throw new PayloadTooLargeError();
+    return buf;
   }
   const chunks: Buffer[] = [];
+  let total = 0;
   for await (const chunk of req) {
-    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    total += buf.length;
+    if (total > MAX_PROXY_BODY_BYTES) {
+      throw new PayloadTooLargeError();
+    }
+    chunks.push(buf);
   }
   return chunks.length > 0 ? Buffer.concat(chunks) : undefined;
 }
@@ -66,6 +90,7 @@ async function readRawRequestBody(req: Request): Promise<Buffer | undefined> {
 export interface FirebaseAuthProxyOptions {
   upstreamHost?: string;
   fetchImpl?: typeof fetch;
+  allowedHosts?: string[];
 }
 
 function isLocalProxyHost(host: string | undefined): boolean {
@@ -80,29 +105,49 @@ function isLocalProxyHost(host: string | undefined): boolean {
   );
 }
 
-function resolveProxyOriginInfo(req: Request, upstreamHost: string) {
-  const forwardedHost = req.get('x-forwarded-host')?.split(',')[0]?.trim();
-  const requestHost = forwardedHost || req.get('host');
+function resolveProxyOriginInfo(
+  req: Request,
+  upstreamHost: string,
+  extraAllowedHosts?: string[],
+) {
+  const rawForwardedHost = req.get('x-forwarded-host')?.split(',')[0]?.trim();
+  const rawHost = req.get('host');
+  const candidateHost = normalizeHostHeader(rawForwardedHost || rawHost);
+  const allowedSet = extraAllowedHosts ? new Set(extraAllowedHosts.map((h) => h.toLowerCase())) : undefined;
+
+  const isTrusted =
+    candidateHost !== null &&
+    isTrustedProxyHost(candidateHost, {
+      upstreamAuthDomain: upstreamHost,
+      ...(allowedSet ? { allowedHosts: allowedSet } : {}),
+    });
+
+  // Never reflect an untrusted Host / X-Forwarded-Host header (prevents Host Header Injection & Open Redirect)
+  const trustedHost = isTrusted && candidateHost ? candidateHost : undefined;
   const forwardedProto = req.get('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase();
   const isHttps = req.protocol === 'https' || forwardedProto === 'https';
-  const proxyHost = requestHost || upstreamHost;
-  const proxyProto = isHttps ? 'https' : 'http';
+  const proxyHost = trustedHost || upstreamHost;
+  const proxyProto = trustedHost ? (isHttps ? 'https' : 'http') : 'https';
   return {
-    requestHost,
+    requestHost: trustedHost,
     isHttps,
-    isLocalhost: isLocalProxyHost(requestHost),
+    isLocalhost: isLocalProxyHost(trustedHost),
     proxyOrigin: `${proxyProto}://${proxyHost}`,
   };
 }
 
 export function createFirebaseAuthProxyRouter(options: FirebaseAuthProxyOptions = {}) {
-  const router = Router();
+  const router = patchRouterAsyncErrors(Router());
   const upstreamHost = options.upstreamHost ?? firebaseConfig.authDomain;
   const fetchFn = options.fetchImpl ?? fetch;
 
   // Serve Firebase Web client init.json locally for same-origin helper scripts (public config only)
   router.get('/__/firebase/init.json', (req: Request, res: Response) => {
-    const { requestHost, isHttps, isLocalhost } = resolveProxyOriginInfo(req, upstreamHost);
+    const { requestHost, isHttps, isLocalhost } = resolveProxyOriginInfo(
+      req,
+      upstreamHost,
+      options.allowedHosts,
+    );
 
     res.setHeader('Cache-Control', 'no-store');
     res.json({
@@ -120,13 +165,17 @@ export function createFirebaseAuthProxyRouter(options: FirebaseAuthProxyOptions 
       return res.status(404).json({ error: 'Not found' });
     }
 
-    const { requestHost, isHttps, proxyOrigin } = resolveProxyOriginInfo(req, upstreamHost);
+    const { requestHost, isHttps, proxyOrigin } = resolveProxyOriginInfo(
+      req,
+      upstreamHost,
+      options.allowedHosts,
+    );
     const targetUrl = `https://${upstreamHost}${req.originalUrl}`;
     const forwardedHeaders = new Headers();
 
     for (const [key, value] of Object.entries(req.headers)) {
       const lower = key.toLowerCase();
-      if (HOP_BY_HOP_HEADERS.has(lower) || lower === 'accept-encoding') continue;
+      if (HOP_BY_HOP_HEADERS.has(lower) || lower === 'accept-encoding' || lower === 'x-forwarded-host') continue;
       if (Array.isArray(value)) {
         for (const item of value) forwardedHeaders.append(key, item);
       } else if (typeof value === 'string') {
@@ -171,7 +220,10 @@ export function createFirebaseAuthProxyRouter(options: FirebaseAuthProxyOptions 
       const payload = Buffer.from(await upstreamRes.arrayBuffer());
       res.status(upstreamRes.status).send(payload);
     } catch (err) {
-      console.error('Firebase auth reverse proxy error:', err);
+      if (err instanceof PayloadTooLargeError) {
+        return res.status(413).json({ error: err.message });
+      }
+      logStructuredError('firebase_auth_proxy.upstream_error', err);
       res.status(502).json({
         error: 'Unable to reach Firebase Authentication upstream handler.',
       });

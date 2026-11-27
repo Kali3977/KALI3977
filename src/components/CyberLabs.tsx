@@ -180,7 +180,7 @@ export const CyberLabs: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Architecture & Security Boundary Banner */}
-      <div className="grid gap-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-4 sm:p-6 lg:grid-cols-12 items-stretch min-w-0">
+      <div className="grid gap-6 rounded-2xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-4 sm:p-6 lg:grid-cols-12 items-stretch min-w-0">
         <div className="lg:col-span-7 flex flex-col justify-between space-y-4 min-w-0">
           <div className="space-y-2">
             <p className="text-xs font-medium text-cyan-600 dark:text-cyan-400">
@@ -198,7 +198,7 @@ export const CyberLabs: React.FC = () => {
               microVM runners — never inside the production backend.
             </p>
           </div>
-          <div className="flex flex-wrap gap-6 border-t border-slate-200 dark:border-slate-800 pt-4 text-xs text-slate-500 dark:text-slate-400">
+          <div className="flex flex-wrap gap-6 border-t border-slate-200 dark:border-kali-border pt-4 text-xs text-slate-500 dark:text-slate-400">
             <span className="inline-flex items-center gap-1.5">
               <Terminal className="h-3.5 w-3.5 text-cyan-500" />
               Interactive Browser Labs Ready
@@ -217,7 +217,7 @@ export const CyberLabs: React.FC = () => {
             </span>
           </div>
         </div>
-        <div className="lg:col-span-5 relative min-h-[180px] overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800">
+        <div className="lg:col-span-5 relative min-h-[180px] overflow-hidden rounded-xl border border-slate-200 dark:border-kali-border">
           {!imgFailed ? (
             <img
               src={labDiagramImg}
@@ -259,7 +259,7 @@ export const CyberLabs: React.FC = () => {
             className={`rounded-lg px-3.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
               category === cat
                 ? 'bg-emerald-500 text-slate-950 font-semibold'
-                : 'border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] text-slate-600 dark:text-slate-300'
+                : 'border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface text-slate-600 dark:text-slate-300'
             }`}
           >
             {cat}
@@ -303,10 +303,10 @@ export const CyberLabs: React.FC = () => {
           return (
             <div
               key={lab.id}
-              className="flex flex-col justify-between rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-4 sm:p-5 space-y-4 min-w-0 max-w-full"
+              className="flex flex-col justify-between rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-4 sm:p-5 space-y-4 min-w-0 max-w-full"
             >
               <div className="space-y-3 min-w-0">
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-kali-muted">
                   <span>
                     {lab.category} · {lab.difficulty} · {lab.timeLimitMinutes} min · +{lab.xpReward} XP
                   </span>
@@ -319,18 +319,18 @@ export const CyberLabs: React.FC = () => {
                       aria-label={`Bookmark ${lab.title}`}
                       className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] font-medium transition-colors ${
                         hasBookmark('lab', lab.slug)
-                          ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
-                          : 'border-slate-200 dark:border-slate-700 text-slate-500'
+                          ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300'
+                          : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-kali-muted'
                       }`}
                     >
                       <Bookmark className="h-3 w-3" />
                       {hasBookmark('lab', lab.slug) ? 'Saved' : 'Save'}
                     </button>
                     {!lab.enabled && (
-                      <span className="font-medium text-rose-500">Admin Preview (Disabled)</span>
+                      <span className="font-medium text-rose-700 dark:text-rose-400">Admin Preview (Disabled)</span>
                     )}
                     {isCompleted && (
-                      <span className="inline-flex items-center gap-1 text-emerald-500 font-medium">
+                      <span className="inline-flex items-center gap-1 text-emerald-800 dark:text-emerald-400 font-medium">
                         <CheckCircle2 className="h-3.5 w-3.5" />
                         {hasAwardedXp ? 'Completed · XP Awarded' : 'Completed'}
                       </span>
@@ -342,13 +342,13 @@ export const CyberLabs: React.FC = () => {
                   <span
                     className={`rounded-md border px-2 py-0.5 font-medium ${
                       lab.runnerRequired
-                        ? 'border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-300'
-                        : 'border-cyan-500/40 bg-cyan-500/10 text-cyan-600 dark:text-cyan-300'
+                        ? 'border-amber-500/40 bg-amber-500/10 text-amber-900 dark:text-amber-300'
+                        : 'border-cyan-500/40 bg-cyan-500/10 text-cyan-800 dark:text-cyan-300'
                     }`}
                   >
                     {lab.runnerRequired ? 'External MicroVM Sandbox' : 'Interactive Guided Lab'}
                   </span>
-                  <span className="rounded-md border border-slate-200 dark:border-slate-700 px-2 py-0.5 text-slate-500 dark:text-slate-400">
+                  <span className="rounded-md border border-slate-200 dark:border-slate-700 px-2 py-0.5 text-slate-600 dark:text-kali-muted">
                     {lab.verificationRequired
                       ? 'Verification Required: YES'
                       : 'Verification Required: NO'}
@@ -370,7 +370,7 @@ export const CyberLabs: React.FC = () => {
                 </div>
 
                 {lab.walkthroughJson && lab.walkthroughJson.length > 0 && (
-                  <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12]">
+                  <div className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg">
                     <button
                       type="button"
                       onClick={() =>
@@ -386,7 +386,7 @@ export const CyberLabs: React.FC = () => {
                       )}
                     </button>
                     {walkthroughOpen && (
-                      <div className="space-y-2.5 border-t border-slate-200 dark:border-slate-800 p-3 text-xs min-w-0">
+                      <div className="space-y-2.5 border-t border-slate-200 dark:border-kali-border p-3 text-xs min-w-0">
                         {lab.walkthroughJson.map((step) => (
                           <div key={step.step} className="space-y-1.5 min-w-0">
                             <p className="font-semibold text-slate-800 dark:text-slate-200">
@@ -427,7 +427,7 @@ export const CyberLabs: React.FC = () => {
                             className={`flex cursor-pointer items-start gap-2 rounded-lg border px-2.5 py-2 text-xs transition-colors ${
                               selectedOptions[lab.id] === idx
                                 ? 'border-emerald-500 bg-emerald-500/10 text-slate-900 dark:text-slate-100'
-                                : 'border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300'
+                                : 'border-slate-200 dark:border-kali-border text-slate-600 dark:text-slate-300'
                             }`}
                           >
                             <input
@@ -452,7 +452,7 @@ export const CyberLabs: React.FC = () => {
                   )}
               </div>
 
-              <div className="space-y-3 border-t border-slate-200 dark:border-slate-800 pt-4">
+              <div className="space-y-3 border-t border-slate-200 dark:border-kali-border pt-4">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
                   <span className="font-mono">
                     Quota: {lab.cpuLimitMilli}m CPU / {lab.ramLimitMb}MB RAM
@@ -473,7 +473,7 @@ export const CyberLabs: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => void handleReset(lab.id)}
-                      className="inline-flex w-full sm:w-auto items-center justify-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors min-h-[38px]"
+                      className="inline-flex w-full sm:w-auto items-center justify-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-medium hover:bg-slate-100 dark:hover:bg-kali-elevated transition-colors min-h-[38px]"
                     >
                       <RotateCcw className="h-3.5 w-3.5 shrink-0" />
                       Reset
@@ -511,7 +511,7 @@ export const CyberLabs: React.FC = () => {
                       onChange={(e) => setProofInputs((p) => ({ ...p, [lab.id]: e.target.value }))}
                       placeholder="Enter lab verification token (e.g. LAB-PROOF-...)"
                       aria-label={`Verification token for ${lab.title}`}
-                      className="min-w-0 flex-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2 font-mono text-xs text-slate-900 dark:text-slate-100 focus:border-emerald-500 focus:outline-none min-h-[38px]"
+                      className="min-w-0 flex-1 rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2 font-mono text-xs text-slate-900 dark:text-slate-100 focus:border-emerald-500 focus:outline-none min-h-[38px]"
                     />
                     <button
                       type="button"

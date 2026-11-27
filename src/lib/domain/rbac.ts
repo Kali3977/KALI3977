@@ -97,6 +97,10 @@ export function isRegistrationRoleAllowed(requestedRole: string): boolean {
   return requestedRole === 'player';
 }
 
+export function isPrivilegedRole(role: string | null | undefined): boolean {
+  return role === 'owner' || role === 'event_admin' || role === 'moderator';
+}
+
 export function canAssignRole(actorRole: UserRole, targetRole: UserRole): boolean {
   if (actorRole !== 'owner') return false;
   return ['player', 'team_captain', 'moderator', 'event_admin'].includes(targetRole);
@@ -105,10 +109,16 @@ export function canAssignRole(actorRole: UserRole, targetRole: UserRole): boolea
 export function hasPermission(
   subject: RbacSubject | null | undefined,
   permission: Permission,
-  context?: { competitionId?: number; now?: Date },
+  context?: { competitionId?: number; now?: Date; enforceMfa?: boolean },
 ): boolean {
   if (!subject) return false;
   if (subject.isBanned || subject.isSuspended) return false;
+
+  const isPrivileged =
+    subject.role === 'owner' || subject.role === 'event_admin' || subject.role === 'moderator';
+  if (context?.enforceMfa && isPrivileged && subject.mfaEnabled && subject.mfaVerifiedForSession !== true) {
+    return false;
+  }
 
   if (subject.role === 'owner') {
     return true;

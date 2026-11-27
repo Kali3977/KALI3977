@@ -37,6 +37,7 @@ function makeFakeUser(overrides: Partial<DbUser> = {}): DbUser {
     lastActiveDate: null,
     mfaEnabled: false,
     mfaSecret: null,
+    mfaLastUsedStep: null,
     isSuspended: false,
     isBanned: false,
     suspensionReason: null,
@@ -103,6 +104,7 @@ test('Express requirePermission middleware blocks unauthenticated, standard play
           });
         } else if (hdr === 'owner') {
           req.dbUser = makeFakeUser({ role: 'owner', mfaEnabled: true });
+          req.sessionMfaVerified = true;
         }
         next();
       });
@@ -339,7 +341,10 @@ test('Anti-scraping HTTP middleware returns 429 with Retry-After, strips X-Power
         res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
         const hdr = req.headers['x-test-role'];
         if (hdr === 'player') req.dbUser = makeFakeUser({ role: 'player' });
-        if (hdr === 'owner') req.dbUser = makeFakeUser({ role: 'owner', mfaEnabled: true });
+        if (hdr === 'owner') {
+          req.dbUser = makeFakeUser({ role: 'owner', mfaEnabled: true });
+          req.sessionMfaVerified = true;
+        }
         next();
       });
       app.use((req, res, next) => {

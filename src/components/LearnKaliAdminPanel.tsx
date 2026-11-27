@@ -155,7 +155,7 @@ export const LearnKaliAdminPanel: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5">
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-5">
         <div>
           <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
             Learn KALI Catalog, Categories &amp; Mission Administration
@@ -188,7 +188,7 @@ export const LearnKaliAdminPanel: React.FC = () => {
       )}
 
       {/* Official Category Controls */}
-      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 space-y-3">
+      <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-5 space-y-3">
         <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
           Official Kali Categories ({categories.length})
         </h3>
@@ -218,7 +218,7 @@ export const LearnKaliAdminPanel: React.FC = () => {
       {/* Add Verified Kali Tool */}
       <form
         onSubmit={handleAddTool}
-        className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 space-y-3"
+        className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-5 space-y-3"
       >
         <div className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100">
           <Plus className="h-4 w-4 text-emerald-500" />
@@ -230,12 +230,12 @@ export const LearnKaliAdminPanel: React.FC = () => {
             placeholder="Tool Name (e.g. Nmap)"
             value={newTool.name}
             onChange={(e) => setNewTool((p) => ({ ...p, name: e.target.value }))}
-            className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2"
+            className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2"
           />
           <select
             value={newTool.categorySlug}
             onChange={(e) => setNewTool((p) => ({ ...p, categorySlug: e.target.value }))}
-            className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2"
+            className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2"
           >
             {categories.map((c) => (
               <option key={c.slug} value={c.slug}>
@@ -248,27 +248,27 @@ export const LearnKaliAdminPanel: React.FC = () => {
             placeholder="Install command (apt install ...)"
             value={newTool.installCommand}
             onChange={(e) => setNewTool((p) => ({ ...p, installCommand: e.target.value }))}
-            className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2"
+            className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2"
           />
           <input
             required
             placeholder="Official Documentation URL (https://...)"
             value={newTool.officialDocsUrl}
             onChange={(e) => setNewTool((p) => ({ ...p, officialDocsUrl: e.target.value }))}
-            className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2"
+            className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2"
           />
           <input
             placeholder="Verified GitHub URL (optional)"
             value={newTool.githubUrl}
             onChange={(e) => setNewTool((p) => ({ ...p, githubUrl: e.target.value }))}
-            className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2"
+            className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2"
           />
           <input
             required
             placeholder="Summary description"
             value={newTool.summary}
             onChange={(e) => setNewTool((p) => ({ ...p, summary: e.target.value }))}
-            className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2"
+            className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2"
           />
         </div>
         <button
@@ -281,7 +281,7 @@ export const LearnKaliAdminPanel: React.FC = () => {
       </form>
 
       {/* Tool Enable/Disable List */}
-      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 space-y-3">
+      <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-5 space-y-3">
         <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
           Catalog Tools ({tools.length}) &amp; Missions ({missions.length})
         </h3>
@@ -289,7 +289,7 @@ export const LearnKaliAdminPanel: React.FC = () => {
           {tools.map((t) => (
             <div
               key={t.id}
-              className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2 text-xs"
+              className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2 text-xs"
             >
               <div className="min-w-0">
                 <p className="font-semibold text-slate-900 dark:text-slate-100 truncate">
@@ -314,11 +314,11 @@ export const LearnKaliAdminPanel: React.FC = () => {
           ))}
         </div>
 
-        <div className="border-t border-slate-200 dark:border-slate-800 pt-3 grid gap-2 sm:grid-cols-2">
+        <div className="border-t border-slate-200 dark:border-kali-border pt-3 grid gap-2 sm:grid-cols-2">
           {missions.map((m) => (
             <div
               key={m.id}
-              className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2 text-xs"
+              className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2 text-xs"
             >
               <div className="min-w-0">
                 <p className="font-semibold text-slate-900 dark:text-slate-100 truncate">

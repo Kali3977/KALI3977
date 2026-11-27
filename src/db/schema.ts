@@ -49,6 +49,7 @@ export const users = pgTable(
     lastActiveDate: text('last_active_date'),
     mfaEnabled: boolean('mfa_enabled').notNull().default(false),
     mfaSecret: text('mfa_secret'),
+    mfaLastUsedStep: integer('mfa_last_used_step'),
     isSuspended: boolean('is_suspended').notNull().default(false),
     isBanned: boolean('is_banned').notNull().default(false),
     suspensionReason: text('suspension_reason'),
@@ -121,18 +122,97 @@ export const loginHistory = pgTable(
   (table) => [index('login_history_user_idx').on(table.userId)],
 );
 
+export interface CyberWarScoringConfig {
+  pointsMode: 'fixed' | 'dynamic';
+  partialCreditEnabled: boolean;
+  hintPenaltyMode: 'fixed' | 'percentage' | 'none';
+  wrongFlagPenalty: number;
+  bonusEnabled: boolean;
+  speedBonusDisabled: boolean;
+  tieBreakChallengeId: number | null;
+}
+
+export type RegistrationFieldPolicy = 'required' | 'optional' | 'disabled';
+
+export interface CyberWarCustomRegistrationField {
+  id: string;
+  label: string;
+  type: 'text' | 'select' | 'checkbox';
+  required: boolean;
+  placeholder?: string;
+  options?: string[];
+}
+
+export interface CyberWarRegistrationConfig {
+  fields: {
+    fullName: RegistrationFieldPolicy;
+    institution: RegistrationFieldPolicy;
+    studentId: RegistrationFieldPolicy;
+    academicCourseYear: RegistrationFieldPolicy;
+    email: RegistrationFieldPolicy;
+  };
+  requireRoomCode: boolean;
+  customFields: CyberWarCustomRegistrationField[];
+}
+
+export interface CyberWarRulesHistoryEntry {
+  version: number;
+  rulesText: string;
+  materialChange: boolean;
+  summary: string;
+  changedByEmail: string;
+  changedAt: string;
+}
+
+export const DEFAULT_CYBER_WAR_REGISTRATION_CONFIG: CyberWarRegistrationConfig = {
+  fields: {
+    fullName: 'required',
+    institution: 'required',
+    studentId: 'optional',
+    academicCourseYear: 'optional',
+    email: 'required',
+  },
+  requireRoomCode: true,
+  customFields: [],
+};
+
 export const competitions = pgTable(
   'competitions',
   {
     id: serial('id').primaryKey(),
     slug: text('slug').notNull().unique(),
+    eventCode: text('event_code'),
     name: text('name').notNull(),
     description: text('description').notNull(),
+    bannerUrl: text('banner_url'),
+    instructions: text('instructions').notNull().default(''),
     gameMode: text('game_mode').notNull().default('ctf_battle'),
+    participationMode: text('participation_mode').notNull().default('team'), // 'solo_only' | 'team'
     status: text('status').notNull().default('registration_open'),
+    lifecycleState: text('lifecycle_state').notNull().default('draft'), // Draft | Testing | Scheduled | Registration Open | Live | Paused | Emergency | Under Review | Completed | Archived
     visibility: text('visibility').notNull().default('public'),
     difficulty: text('difficulty').notNull().default('Medium'),
     scoringSystem: text('scoring_system').notNull().default('dynamic'),
+    scoringConfigJson: jsonb('scoring_config_json')
+      .$type<CyberWarScoringConfig>()
+      .notNull()
+      .default({
+        pointsMode: 'fixed',
+        partialCreditEnabled: true,
+        hintPenaltyMode: 'fixed',
+        wrongFlagPenalty: 0,
+        bonusEnabled: true,
+        speedBonusDisabled: true,
+        tieBreakChallengeId: null,
+      }),
+    governanceJson: jsonb('governance_json').$type<Record<string, unknown>>().notNull().default({}),
+    governanceVersion: integer('governance_version').notNull().default(1),
+    freezeLeaderboard: boolean('freeze_leaderboard').notNull().default(false),
+    submissionsDisabled: boolean('submissions_disabled').notNull().default(false),
+    approvalRequired: boolean('approval_required').notNull().default(false),
+    eligibilityNotes: text('eligibility_notes').notNull().default(''),
+    templateName: text('template_name'),
+    version: integer('version').notNull().default(1),
     enrollmentPolicy: text('enrollment_policy').notNull().default('shared_team_code'),
     totalCapacity: integer('total_capacity').notNull().default(150),
     perTeamCapacity: integer('per_team_capacity').notNull().default(30),
@@ -143,12 +223,33 @@ export const competitions = pgTable(
     allowReconnection: boolean('allow_reconnection').notNull().default(true),
     rulesLocked: boolean('rules_locked').notNull().default(false),
     rulesSnapshotJson: jsonb('rules_snapshot_json').$type<Record<string, unknown> | null>(),
+    timezone: text('timezone').notNull().default('Asia/Kolkata'),
+    registrationStatus: text('registration_status').notNull().default('hidden'), // hidden | scheduled | open | closed | reopened
+    registrationOpensAt: timestamp('registration_opens_at'),
+    registrationOpen: boolean('registration_open').notNull().default(true),
+    registrationConfigJson: jsonb('registration_config_json')
+      .$type<CyberWarRegistrationConfig>()
+      .notNull()
+      .default(DEFAULT_CYBER_WAR_REGISTRATION_CONFIG),
+    rulesHistoryJson: jsonb('rules_history_json')
+      .$type<CyberWarRulesHistoryEntry[]>()
+      .notNull()
+      .default([]),
+    manualRegOverride: boolean('manual_reg_override').notNull().default(false),
+    manualLifecycleOverride: boolean('manual_lifecycle_override').notNull().default(false),
+    manuallyEndedAt: timestamp('manually_ended_at'),
+    overrideReason: text('override_reason'),
+    overrideById: integer('override_by_id').references(() => users.id, { onDelete: 'set null' }),
+    overrideAt: timestamp('override_at'),
+    lastAutoTransitionKey: text('last_auto_transition_key'),
     startsAt: timestamp('starts_at').notNull(),
     endsAt: timestamp('ends_at').notNull(),
     registrationDeadline: timestamp('registration_deadline'),
     durationMinutes: integer('duration_minutes').notNull().default(180),
     rulesText: text('rules_text').notNull().default(''),
     resultsPublished: boolean('results_published').notNull().default(false),
+    scoresFrozenAt: timestamp('scores_frozen_at'),
+    archivedAt: timestamp('archived_at'),
     createdById: integer('created_by_id').references(() => users.id),
     createdAt: timestamp('created_at').notNull().defaultNow(),
   },
@@ -409,6 +510,17 @@ export const labSessions = pgTable(
   ],
 );
 
+export interface ChallengeObjectiveSpec {
+  id: string;
+  title: string;
+  description?: string;
+  points: number;
+  optional?: boolean;
+  hidden?: boolean;
+  stage?: number;
+  flagHash: string;
+}
+
 export const ctfChallenges = pgTable(
   'ctf_challenges',
   {
@@ -420,6 +532,26 @@ export const ctfChallenges = pgTable(
     title: text('title').notNull(),
     category: text('category').notNull(),
     difficulty: text('difficulty').notNull(),
+    cyberWarDifficulty: text('cyber_war_difficulty'), // Initiate | Operator | Specialist | Elite | Nightmare | Impossible
+    pool: text('pool').notNull().default('Standard'), // Standard | Expert | Research
+    lifecycleState: text('lifecycle_state').notNull().default('Published'), // Draft | Testing | Review | Approved | Scheduled | Published | Paused | Retired
+    creationMethod: text('creation_method').notNull().default('manual'), // manual | ai_assisted | package_import
+    aiAssistedDraft: boolean('ai_assisted_draft').notNull().default(false),
+    humanVerified: boolean('human_verified').notNull().default(true),
+    humanVerifiedById: integer('human_verified_by_id').references(() => users.id, { onDelete: 'set null' }),
+    humanVerifiedAt: timestamp('human_verified_at'),
+    randomizedPerParticipant: boolean('randomized_per_participant').notNull().default(false),
+    flagTemplate: text('flag_template'),
+    partialCreditEnabled: boolean('partial_credit_enabled').notNull().default(false),
+    isTieBreaker: boolean('is_tie_breaker').notNull().default(false),
+    isAdvanced: boolean('is_advanced').notNull().default(false),
+    objectivesJson: jsonb('objectives_json').$type<ChallengeObjectiveSpec[]>().notNull().default([]),
+    dependenciesJson: jsonb('dependencies_json').$type<string[]>().notNull().default([]),
+    hintPenaltiesJson: jsonb('hint_penalties_json').$type<number[]>().notNull().default([]),
+    referenceWalkthrough: text('reference_walkthrough').notNull().default(''),
+    testHarnessStatus: text('test_harness_status').notNull().default('untested'),
+    lastTestedAt: timestamp('last_tested_at'),
+    requiresIsolationInfra: boolean('requires_isolation_infra').notNull().default(false),
     description: text('description').notNull(),
     basePoints: integer('base_points').notNull().default(200),
     currentPoints: integer('current_points').notNull().default(200),
@@ -1550,3 +1682,631 @@ export const kaliUserMissionProgress = pgTable(
   (table) => [uniqueIndex('kali_user_mission_unique_idx').on(table.userId, table.missionId)],
 );
 
+// =========================================================================
+// CYBER WAR COMPETITION MANAGEMENT SYSTEM (Solo Competitions & Governance)
+// =========================================================================
+export const competitionCategories = pgTable('competition_categories', {
+  id: serial('id').primaryKey(),
+  slug: text('slug').notNull().unique(),
+  name: text('name').notNull(),
+  description: text('description').notNull().default(''),
+  isDefault: boolean('is_default').notNull().default(true),
+  isActive: boolean('is_active').notNull().default(true),
+  sortOrder: integer('sort_order').notNull().default(1),
+  createdById: integer('created_by_id').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+});
+
+export const competitionTemplates = pgTable('competition_templates', {
+  id: serial('id').primaryKey(),
+  slug: text('slug').notNull().unique(),
+  name: text('name').notNull(),
+  description: text('description').notNull().default(''),
+  participationMode: text('participation_mode').notNull().default('solo_only'),
+  configJson: jsonb('config_json').$type<Record<string, unknown>>().notNull().default({}),
+  createdById: integer('created_by_id').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+});
+
+export const competitionVersions = pgTable(
+  'competition_versions',
+  {
+    id: serial('id').primaryKey(),
+    competitionId: integer('competition_id')
+      .notNull()
+      .references(() => competitions.id, { onDelete: 'cascade' }),
+    versionNumber: integer('version_number').notNull(),
+    governanceVersion: integer('governance_version').notNull().default(1),
+    snapshotJson: jsonb('snapshot_json').$type<Record<string, unknown>>().notNull(),
+    changeSummary: text('change_summary').notNull().default(''),
+    emergencyJustification: text('emergency_justification'),
+    changedById: integer('changed_by_id').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+  },
+  (table) => [index('comp_versions_comp_idx').on(table.competitionId)],
+);
+
+export const competitionRegistrations = pgTable(
+  'competition_registrations',
+  {
+    id: serial('id').primaryKey(),
+    competitionId: integer('competition_id')
+      .notNull()
+      .references(() => competitions.id, { onDelete: 'cascade' }),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    roomId: integer('room_id').references(() => rooms.id, { onDelete: 'set null' }),
+    playerId: text('player_id').notNull().unique(),
+    status: text('status').notNull().default('registered'), // pending_approval | registered | checked_in | suspended | disqualified | withdrawn
+    fullName: text('full_name').notNull().default(''),
+    institution: text('institution').notNull().default(''),
+    studentId: text('student_id').notNull().default(''),
+    academicCourseYear: text('academic_course_year').notNull().default(''),
+    contactEmail: text('contact_email').notNull().default(''),
+    registrationDetailsJson: jsonb('registration_details_json')
+      .$type<Record<string, string | boolean>>()
+      .notNull()
+      .default({}),
+    rulesAcceptedAt: timestamp('rules_accepted_at').notNull().defaultNow(),
+    governanceVersionAccepted: integer('governance_version_accepted').notNull().default(1),
+    requiresRulesReacceptance: boolean('requires_rules_reacceptance').notNull().default(false),
+    dataCollectionNoticeAcceptedAt: timestamp('data_collection_notice_accepted_at').notNull().defaultNow(),
+    eligibilityChecked: boolean('eligibility_checked').notNull().default(true),
+    approvedById: integer('approved_by_id').references(() => users.id, { onDelete: 'set null' }),
+    totalMeasuredActiveMs: integer('total_measured_active_ms').notNull().default(0),
+    startedCompetingAt: timestamp('started_competing_at'),
+    lastActivityAt: timestamp('last_activity_at'),
+    lastSyncedAt: timestamp('last_synced_at'),
+    lastDeviceHint: text('last_device_hint'),
+    completedStageIdsJson: jsonb('completed_stage_ids_json').$type<string[]>().notNull().default([]),
+    earnedBadgesJson: jsonb('earned_badges_json').$type<string[]>().notNull().default([]),
+    removalReason: text('removal_reason'),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('comp_reg_comp_user_idx').on(table.competitionId, table.userId),
+    index('comp_reg_comp_status_idx').on(table.competitionId, table.status),
+  ],
+);
+
+export const participantChallengeInstances = pgTable(
+  'participant_challenge_instances',
+  {
+    id: serial('id').primaryKey(),
+    competitionId: integer('competition_id')
+      .notNull()
+      .references(() => competitions.id, { onDelete: 'cascade' }),
+    challengeId: integer('challenge_id')
+      .notNull()
+      .references(() => ctfChallenges.id, { onDelete: 'cascade' }),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    instanceSeed: text('instance_seed').notNull(),
+    dynamicFlagHash: text('dynamic_flag_hash').notNull(),
+    evidenceVariantJson: jsonb('evidence_variant_json').$type<Record<string, unknown>>().notNull().default({}),
+    unlockedObjectiveIdsJson: jsonb('unlocked_objective_ids_json').$type<string[]>().notNull().default([]),
+    draftAnswer: text('draft_answer').notNull().default(''),
+    checkpointNotes: text('checkpoint_notes').notNull().default(''),
+    checkpointJson: jsonb('checkpoint_json').$type<Record<string, unknown>>().notNull().default({}),
+    attemptCount: integer('attempt_count').notNull().default(0),
+    lastSavedAt: timestamp('last_saved_at').notNull().defaultNow(),
+    lastClientSeq: integer('last_client_seq').notNull().default(0),
+    expiresAt: timestamp('expires_at'),
+    environmentStatus: text('environment_status').notNull().default('active'), // active | expired | reset_preserved
+    openedAt: timestamp('opened_at').notNull().defaultNow(),
+    solvedAt: timestamp('solved_at'),
+    resetCount: integer('reset_count').notNull().default(0),
+    lastResetAt: timestamp('last_reset_at'),
+    status: text('status').notNull().default('active'), // active | reset | stopped
+  },
+  (table) => [
+    uniqueIndex('part_chall_inst_unique_idx').on(table.competitionId, table.challengeId, table.userId),
+  ],
+);
+
+export const competitionHintUnlocks = pgTable(
+  'competition_hint_unlocks',
+  {
+    id: serial('id').primaryKey(),
+    competitionId: integer('competition_id')
+      .notNull()
+      .references(() => competitions.id, { onDelete: 'cascade' }),
+    challengeId: integer('challenge_id')
+      .notNull()
+      .references(() => ctfChallenges.id, { onDelete: 'cascade' }),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    hintIndex: integer('hint_index').notNull(),
+    penaltyPoints: integer('penalty_points').notNull().default(0),
+    unlockedAt: timestamp('unlocked_at').notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('comp_hint_unlock_unique_idx').on(
+      table.competitionId,
+      table.challengeId,
+      table.userId,
+      table.hintIndex,
+    ),
+  ],
+);
+
+export const competitionScoreEvents = pgTable(
+  'competition_score_events',
+  {
+    id: serial('id').primaryKey(),
+    competitionId: integer('competition_id')
+      .notNull()
+      .references(() => competitions.id, { onDelete: 'cascade' }),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    challengeId: integer('challenge_id').references(() => ctfChallenges.id, { onDelete: 'set null' }),
+    objectiveId: text('objective_id'),
+    eventType: text('event_type').notNull(), // solve | partial_objective | hint_penalty | wrong_flag_penalty | bonus | manual_adjustment | tie_break_adjustment
+    pointsDelta: integer('points_delta').notNull(),
+    runningTotal: integer('running_total').notNull(),
+    reason: text('reason').notNull().default(''),
+    actorId: integer('actor_id').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+  },
+  (table) => [
+    index('comp_score_events_comp_user_idx').on(table.competitionId, table.userId),
+    index('comp_score_events_created_idx').on(table.createdAt),
+  ],
+);
+
+export const challengeVersions = pgTable(
+  'challenge_versions',
+  {
+    id: serial('id').primaryKey(),
+    challengeId: integer('challenge_id')
+      .notNull()
+      .references(() => ctfChallenges.id, { onDelete: 'cascade' }),
+    versionNumber: integer('version_number').notNull(),
+    snapshotJson: jsonb('snapshot_json').$type<Record<string, unknown>>().notNull(),
+    changeNote: text('change_note').notNull().default(''),
+    changedById: integer('changed_by_id').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+  },
+  (table) => [index('challenge_versions_chall_idx').on(table.challengeId)],
+);
+
+export const challengeTestRuns = pgTable(
+  'challenge_test_runs',
+  {
+    id: serial('id').primaryKey(),
+    challengeId: integer('challenge_id')
+      .notNull()
+      .references(() => ctfChallenges.id, { onDelete: 'cascade' }),
+    testerId: integer('tester_id').references(() => users.id, { onDelete: 'set null' }),
+    passed: boolean('passed').notNull().default(false),
+    summary: text('summary').notNull(),
+    detailsJson: jsonb('details_json').$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+  },
+  (table) => [index('challenge_test_runs_chall_idx').on(table.challengeId)],
+);
+
+export const staffMemberships = pgTable(
+  'staff_memberships',
+  {
+    id: serial('id').primaryKey(),
+    userId: integer('user_id')
+      .notNull()
+      .unique()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    staffCode: text('staff_code').notNull().unique(),
+    internalRole: text('internal_role').notNull(), // SUPER_ADMIN | EVENT_HEAD | EVENT_ASSOCIATE
+    status: text('status').notNull().default('Active'), // Active | Suspended | Revoked
+    hiredById: integer('hired_by_id').references(() => users.id, { onDelete: 'set null' }),
+    assignedEventIdsJson: jsonb('assigned_event_ids_json').$type<number[]>().notNull().default([]),
+    permissionsJson: jsonb('permissions_json').$type<string[]>().notNull().default([]),
+    notes: text('notes').notNull().default(''),
+    hiredAt: timestamp('hired_at').notNull().defaultNow(),
+    revokedAt: timestamp('revoked_at'),
+    updatedAt: timestamp('updated_at').notNull().defaultNow(),
+  },
+  (table) => [index('staff_memberships_role_idx').on(table.internalRole, table.status)],
+);
+
+export const staffHandovers = pgTable(
+  'staff_handovers',
+  {
+    id: serial('id').primaryKey(),
+    competitionId: integer('competition_id').references(() => competitions.id, { onDelete: 'cascade' }),
+    authorStaffId: integer('author_staff_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    messageType: text('message_type').notNull().default('chat'), // announcement | handover | issue | chat
+    shiftWindow: text('shift_window').notNull().default('General'),
+    subject: text('subject').notNull(),
+    body: text('body').notNull(),
+    status: text('status').notNull().default('open'), // open | acknowledged | resolved
+    resolvedById: integer('resolved_by_id').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+    updatedAt: timestamp('updated_at').notNull().defaultNow(),
+  },
+  (table) => [index('staff_handovers_comp_idx').on(table.competitionId)],
+);
+
+export const competitionIncidents = pgTable(
+  'competition_incidents',
+  {
+    id: serial('id').primaryKey(),
+    incidentCode: text('incident_code').notNull().unique(),
+    competitionId: integer('competition_id')
+      .notNull()
+      .references(() => competitions.id, { onDelete: 'cascade' }),
+    reporterUserId: integer('reporter_user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    accusedUserId: integer('accused_user_id').references(() => users.id, { onDelete: 'set null' }),
+    accusedStaffId: integer('accused_staff_id').references(() => users.id, { onDelete: 'set null' }),
+    category: text('category').notNull(), // scoring_dispute | challenge_defect | staff_misconduct | fairness_concern | appeal | technical
+    severity: text('severity').notNull().default('medium'), // low | medium | high | critical
+    title: text('title').notNull(),
+    description: text('description').notNull(),
+    evidenceSnapshotJson: jsonb('evidence_snapshot_json').$type<Record<string, unknown>>().notNull().default({}),
+    legalHold: boolean('legal_hold').notNull().default(false),
+    status: text('status').notNull().default('open'), // open | under_review | escalated | appealed | resolved | dismissed
+    assignedReviewerId: integer('assigned_reviewer_id').references(() => users.id, { onDelete: 'set null' }),
+    reviewNote: text('review_note'),
+    appealNote: text('appeal_note'),
+    resolvedAt: timestamp('resolved_at'),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+    updatedAt: timestamp('updated_at').notNull().defaultNow(),
+  },
+  (table) => [
+    index('comp_incidents_comp_status_idx').on(table.competitionId, table.status),
+    index('comp_incidents_reporter_idx').on(table.reporterUserId),
+  ],
+);
+
+export const competitionAnnouncements = pgTable(
+  'competition_announcements',
+  {
+    id: serial('id').primaryKey(),
+    competitionId: integer('competition_id')
+      .notNull()
+      .references(() => competitions.id, { onDelete: 'cascade' }),
+    authorId: integer('author_id').references(() => users.id, { onDelete: 'set null' }),
+    priority: text('priority').notNull().default('info'), // info | warning | emergency
+    title: text('title').notNull(),
+    body: text('body').notNull(),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+  },
+  (table) => [index('comp_announcements_comp_idx').on(table.competitionId)],
+);
+
+export const competitionReports = pgTable(
+  'competition_reports',
+  {
+    id: serial('id').primaryKey(),
+    competitionId: integer('competition_id')
+      .notNull()
+      .references(() => competitions.id, { onDelete: 'cascade' }),
+    reportType: text('report_type').notNull(), // full_competition | individual_player | challenge_analysis | submission_verification | security_integrity | staff_activity | skill_rating
+    title: text('title').notNull(),
+    status: text('status').notNull().default('draft'), // draft | reviewed | approved
+    generatedById: integer('generated_by_id').references(() => users.id, { onDelete: 'set null' }),
+    approvedById: integer('approved_by_id').references(() => users.id, { onDelete: 'set null' }),
+    approvedAt: timestamp('approved_at'),
+    summaryJson: jsonb('summary_json').$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+  },
+  (table) => [index('comp_reports_comp_idx').on(table.competitionId)],
+);
+
+export const dataCleanupAudits = pgTable(
+  'data_cleanup_audits',
+  {
+    id: serial('id').primaryKey(),
+    competitionId: integer('competition_id')
+      .notNull()
+      .references(() => competitions.id, { onDelete: 'cascade' }),
+    actorId: integer('actor_id').references(() => users.id, { onDelete: 'set null' }),
+    mode: text('mode').notNull().default('preview'), // preview | executed
+    eligibleRecordsCount: integer('eligible_records_count').notNull().default(0),
+    deletedRecordsJson: jsonb('deleted_records_json').$type<Record<string, unknown>>().notNull().default({}),
+    preservedSummaryJson: jsonb('preserved_summary_json').$type<Record<string, unknown>>().notNull().default({}),
+    checksJson: jsonb('checks_json').$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+  },
+  (table) => [index('data_cleanup_comp_idx').on(table.competitionId)],
+);
+
+export const systemBackupChecks = pgTable('system_backup_checks', {
+  id: serial('id').primaryKey(),
+  checkedById: integer('checked_by_id').references(() => users.id, { onDelete: 'set null' }),
+  checkType: text('check_type').notNull().default('readiness_verification'),
+  status: text('status').notNull().default('verified'),
+  detailsJson: jsonb('details_json').$type<Record<string, unknown>>().notNull().default({}),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+});
+
+export interface CompetitionScheduleSnapshot {
+  startsAt: string;
+  endsAt: string;
+  registrationOpensAt: string | null;
+  registrationDeadline: string | null;
+  timezone: string;
+  durationMinutes: number;
+}
+
+export const competitionScheduleHistory = pgTable(
+  'competition_schedule_history',
+  {
+    id: serial('id').primaryKey(),
+    competitionId: integer('competition_id')
+      .notNull()
+      .references(() => competitions.id, { onDelete: 'cascade' }),
+    previousScheduleJson: jsonb('previous_schedule_json').$type<CompetitionScheduleSnapshot>().notNull(),
+    newScheduleJson: jsonb('new_schedule_json').$type<CompetitionScheduleSnapshot>().notNull(),
+    warningsJson: jsonb('warnings_json').$type<string[]>().notNull().default([]),
+    reason: text('reason').notNull().default(''),
+    changedById: integer('changed_by_id').references(() => users.id, { onDelete: 'set null' }),
+    changedByEmail: text('changed_by_email').notNull(),
+    notificationsSentCount: integer('notifications_sent_count').notNull().default(0),
+    notificationStatus: text('notification_status').notNull().default('not_required'), // sent | not_required | deduplicated
+    notificationKey: text('notification_key').notNull().unique(),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+  },
+  (table) => [index('comp_sched_hist_comp_idx').on(table.competitionId)],
+);
+
+// =========================================================================
+// SECURITY HARDENING TABLES (Additive, Reversible)
+// =========================================================================
+
+export const rateLimitBuckets = pgTable(
+  'rate_limit_buckets',
+  {
+    bucketKey: text('bucket_key').primaryKey(),
+    windowStart: timestamp('window_start').notNull().defaultNow(),
+    count: integer('count').notNull().default(0),
+    lockedUntil: timestamp('locked_until'),
+    updatedAt: timestamp('updated_at').notNull().defaultNow(),
+  },
+  (table) => [index('rate_limit_buckets_updated_idx').on(table.updatedAt)],
+);
+
+export const wsAuthTickets = pgTable(
+  'ws_auth_tickets',
+  {
+    ticketHash: text('ticket_hash').primaryKey(),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    sessionId: text('session_id').notNull(),
+    expiresAt: timestamp('expires_at').notNull(),
+    used: boolean('used').notNull().default(false),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+  },
+  (table) => [
+    index('ws_auth_tickets_user_idx').on(table.userId),
+    index('ws_auth_tickets_expires_idx').on(table.expiresAt),
+  ],
+);
+
+export const communityPostUpvotes = pgTable(
+  'community_post_upvotes',
+  {
+    id: serial('id').primaryKey(),
+    postId: integer('post_id')
+      .notNull()
+      .references(() => communityPosts.id, { onDelete: 'cascade' }),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+  },
+  (table) => [uniqueIndex('community_post_upvotes_post_user_uniq').on(table.postId, table.userId)],
+);
+
+export const diagnosticAwardLog = pgTable(
+  'diagnostic_award_log',
+  {
+    id: serial('id').primaryKey(),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    assessmentId: integer('assessment_id')
+      .notNull()
+      .references(() => diagnosticAssessments.id, { onDelete: 'cascade' }),
+    xpAwarded: integer('xp_awarded').notNull().default(75),
+    awardedAt: timestamp('awarded_at').notNull().defaultNow(),
+  },
+  (table) => [uniqueIndex('diagnostic_award_user_assessment_uniq').on(table.userId, table.assessmentId)],
+);
+
+// =========================================================================
+// CTF PROGRESSIVE HINT UNLOCKS & RAW OPS VULNERABILITY REPORTING (CVSS 4.0)
+// =========================================================================
+
+export const ctfHintUnlocks = pgTable(
+  'ctf_hint_unlocks',
+  {
+    id: serial('id').primaryKey(),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    challengeId: integer('challenge_id')
+      .notNull()
+      .references(() => ctfChallenges.id, { onDelete: 'cascade' }),
+    hintIndex: integer('hint_index').notNull(),
+    penaltyPoints: integer('penalty_points').notNull().default(0),
+    unlockedAt: timestamp('unlocked_at').notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('ctf_hint_unlock_user_ch_idx').on(table.userId, table.challengeId, table.hintIndex),
+    index('ctf_hint_unlock_user_idx').on(table.userId),
+  ],
+);
+
+export interface VulnerabilityReviewHistoryEntry {
+  action: string;
+  actorId: number;
+  actorUsername: string;
+  actorRole: string;
+  previousStatus: string;
+  nextStatus: string;
+  severity: string;
+  cvssScore: number | null;
+  cvssVector: string | null;
+  pointsAwarded: number;
+  feedback: string;
+  timestamp: string;
+}
+
+export const vulnerabilityReports = pgTable(
+  'vulnerability_reports',
+  {
+    id: serial('id').primaryKey(),
+    reportCode: text('report_code').notNull().unique(),
+    competitionId: integer('competition_id').references(() => competitions.id, {
+      onDelete: 'set null',
+    }),
+    reporterId: integer('reporter_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    targetName: text('target_name').notNull(),
+    targetScope: text('target_scope').notNull().default('platform_lab'),
+    title: text('title').notNull(),
+    affectedEndpoints: text('affected_endpoints').notNull(),
+    reproductionSteps: text('reproduction_steps').notNull(),
+    securityImpact: text('security_impact').notNull(),
+    evidence: text('evidence').notNull().default(''),
+    remediation: text('remediation').notNull().default(''),
+    selfAssessedSeverity: text('self_assessed_severity').notNull().default('Medium'),
+    status: text('status').notNull().default('submitted'), // submitted | triage | valid | duplicate | invalid | resolved
+    duplicateOfReportId: integer('duplicate_of_report_id'),
+    assignedSeverity: text('assigned_severity'), // None | Low | Medium | High | Critical
+    cvss4Vector: text('cvss4_vector'),
+    cvss4Score: integer('cvss4_score_tenths'), // stored as score * 10 (0..100) for exact integer precision
+    pointsAwarded: integer('points_awarded').notNull().default(0),
+    judgeFeedback: text('judge_feedback').notNull().default(''),
+    reviewedById: integer('reviewed_by_id').references(() => users.id, { onDelete: 'set null' }),
+    reviewedAt: timestamp('reviewed_at'),
+    reviewHistoryJson: jsonb('review_history_json')
+      .$type<VulnerabilityReviewHistoryEntry[]>()
+      .notNull()
+      .default([]),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+    updatedAt: timestamp('updated_at').notNull().defaultNow(),
+  },
+  (table) => [
+    index('vuln_reports_reporter_idx').on(table.reporterId),
+    index('vuln_reports_comp_status_idx').on(table.competitionId, table.status),
+  ],
+);
+
+// =========================================================================
+// 3D PLAYER CHARACTER & SUPER ADMIN CHARACTER STUDIO (ADDITIVE TABLES)
+// =========================================================================
+
+export const characterStudioConfigs = pgTable(
+  'character_studio_configs',
+  {
+    id: serial('id').primaryKey(),
+    version: integer('version').notNull(),
+    label: text('label').notNull(),
+    status: text('status').notNull().default('draft'), // draft | published | archived
+    configJson: jsonb('config_json').notNull(),
+    notes: text('notes').notNull().default(''),
+    createdById: integer('created_by_id').references(() => users.id, { onDelete: 'set null' }),
+    publishedById: integer('published_by_id').references(() => users.id, { onDelete: 'set null' }),
+    publishedAt: timestamp('published_at'),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+    updatedAt: timestamp('updated_at').notNull().defaultNow(),
+  },
+  (table) => [
+    index('char_studio_status_idx').on(table.status),
+    index('char_studio_version_idx').on(table.version),
+  ],
+);
+
+export const userCharacterLoadouts = pgTable(
+  'user_character_loadouts',
+  {
+    id: serial('id').primaryKey(),
+    userId: integer('user_id')
+      .notNull()
+      .unique()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    equippedVisorKey: text('equipped_visor_key'),
+    equippedArmorFinishKey: text('equipped_armor_finish_key'),
+    equippedAccentKey: text('equipped_accent_key'),
+    equippedBackRigKey: text('equipped_back_rig_key'),
+    equippedDroneKey: text('equipped_drone_key'),
+    preferredAnimation: text('preferred_animation').notNull().default('idle'),
+    colorsJson: jsonb('colors_json'),
+    equipmentJson: jsonb('equipment_json'),
+    lastSeenStageOrder: integer('last_seen_stage_order').notNull().default(1),
+    updatedAt: timestamp('updated_at').notNull().defaultNow(),
+  },
+  (table) => [uniqueIndex('user_char_loadout_user_uniq').on(table.userId)],
+);
+
+export const dragonCustomAssets = pgTable(
+  'dragon_custom_assets',
+  {
+    id: serial('id').primaryKey(),
+    slug: text('slug').notNull().unique(),
+    name: text('name').notNull(),
+    stageKey: text('stage_key').notNull().default('any'),
+    fileName: text('file_name').notNull(),
+    mimeType: text('mime_type').notNull(),
+    byteSize: integer('byte_size').notNull(),
+    sha256: text('sha256').notNull(),
+    storagePath: text('storage_path').notNull(),
+    validationSummary: text('validation_summary').notNull().default(''),
+    uploadedById: integer('uploaded_by_id').references(() => users.id, { onDelete: 'set null' }),
+    enabled: boolean('enabled').notNull().default(true),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+  },
+  (table) => [index('dragon_custom_assets_stage_idx').on(table.stageKey)],
+);
+
+// =========================================================================
+// INTERACTIVE CYBERSECURITY GAME HUD & SUPER ADMIN DASHBOARD STUDIO (ADDITIVE)
+// =========================================================================
+
+export const dashboardStudioConfigs = pgTable(
+  'dashboard_studio_configs',
+  {
+    id: serial('id').primaryKey(),
+    version: integer('version').notNull(),
+    label: text('label').notNull(),
+    status: text('status').notNull().default('published'), // published | archived
+    configJson: jsonb('config_json').notNull(),
+    notes: text('notes').notNull().default(''),
+    updatedById: integer('updated_by_id').references(() => users.id, { onDelete: 'set null' }),
+    publishedAt: timestamp('published_at'),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+    updatedAt: timestamp('updated_at').notNull().defaultNow(),
+  },
+  (table) => [
+    index('dash_studio_status_idx').on(table.status),
+    index('dash_studio_version_idx').on(table.version),
+  ],
+);
+
+export const userDashboardPreferences = pgTable(
+  'user_dashboard_preferences',
+  {
+    id: serial('id').primaryKey(),
+    userId: integer('user_id')
+      .notNull()
+      .unique()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    themeId: text('theme_id').notNull().default('kali_white'),
+    layoutMode: text('layout_mode').notNull().default('default_lobby'),
+    widgetsJson: jsonb('widgets_json').notNull(),
+    cursorEnabled: boolean('cursor_enabled').notNull().default(true),
+    updatedAt: timestamp('updated_at').notNull().defaultNow(),
+  },
+  (table) => [uniqueIndex('user_dash_pref_user_uniq').on(table.userId)],
+);

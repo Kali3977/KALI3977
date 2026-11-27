@@ -1,5 +1,5 @@
 import express, { Router } from 'express';
-import { and, desc, eq, ilike, inArray, or, sql } from 'drizzle-orm';
+import { and, desc, eq, ilike, inArray, isNull, or, sql } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import {
   achievements,
@@ -9,14 +9,17 @@ import {
   campusVerificationRequests,
   campuses,
   certificates,
+  characterStudioConfigs,
   chatChannels,
   chatMessages,
   communityPosts,
   communityReplies,
+  competitionRegistrations,
   competitions,
   courses,
   ctfBookmarks,
   ctfChallenges,
+  ctfHintUnlocks,
   ctfSubmissions,
   diagnosticAssessments,
   disciplinaryAppeals,
@@ -45,11 +48,13 @@ import {
   userSessions,
   userSkillAssessments,
   users,
+  vulnerabilityReports,
 } from '../db/schema.ts';
 import { ensureSeeded } from '../db/seed.ts';
 import { EXTERNAL_CTF_PLATFORMS } from '../db/seed-ctf-books.ts';
 import {
   AuthRequest,
+  checkPrivilegedMfaEnforcement,
   optionalAuth,
   requireAuth,
   requirePermission,
@@ -69,6 +74,7 @@ import {
   isStaffAdminRole,
   normalizeSectionDisplayStatus,
 } from '../lib/domain/sections.ts';
+import { isEventVisibleToParticipant } from '../lib/domain/cyber-war-lifecycle.ts';
 import {
   evaluateLearningProgression,
   mergeLearningExperienceConfig,
@@ -77,6 +83,44 @@ import {
   normalizeProgressionMode,
 } from '../lib/domain/learning-experience.ts';
 import { normalizeLayoutPreference } from '../lib/domain/responsive-layout.ts';
+import {
+  normalizeApplyScope,
+  normalizeLandingPage,
+  normalizePlatformLanguage,
+  validatePlatformDefaultsInput,
+} from '../lib/domain/platform-defaults.ts';
+import {
+  getInitialPlatformDefaults,
+  getPlatformDefaults,
+  getPlatformDefaultsAuditLogs,
+  getUserPrefMeta,
+  markUserPreferencesCustomized,
+  saveAndPropagatePlatformDefaults,
+  syncPlatformDefaultLearningLevelFromSectionPanel,
+  upsertUserPrefMeta,
+} from './platform-defaults-store.ts';
+import {
+  canManageAdminPremium,
+  resolveEffectiveAdminPremium,
+  resolveItemAccessState,
+  type AdminPremiumCatalogSummary,
+} from '../lib/domain/admin-premium.ts';
+import {
+  getAdminPremiumConfig,
+  listAdminPremiumAuditHistory,
+  resetAdminPremiumConfig,
+  updateAdminPremiumConfig,
+} from './admin-premium-store.ts';
+import {
+  evaluateActivityStreak,
+  getEffectiveStreakInfo,
+} from '../lib/domain/streak.ts';
+import { createTerminalRouter } from './terminal-routes.ts';
+import {
+  getDefaultCharacterStudioConfig,
+  resolveEvolutionStageFromXp,
+  sanitizeCharacterStudioConfig,
+} from '../lib/domain/character-evolution.ts';
 import { CYBER_GLOSSARY, HELP_ARTICLES } from '../lib/domain/help-docs.ts';
 import { SUPPORTED_SIMULATOR_COMMANDS } from '../lib/kali/simulator.ts';
 import {
@@ -85,7 +129,6 @@ import {
   sanitizeLabAssessmentForStudent,
 } from '../lib/domain/labs.ts';
 import {
-  SlidingWindowRateLimiter,
   analyzeWeakSkills,
   calculateDynamicCtfPoints,
   calculateLevelFromXp,
@@ -100,6 +143,20 @@ import {
 } from '../lib/domain/arena.ts';
 import { canAssignRole, hasPermission, type UserRole } from '../lib/domain/rbac.ts';
 import {
+  CTF_CANONICAL_CATEGORIES,
+  computeNetCtfSolvePoints,
+  computePlayerSkillRating,
+  estimateChallengeMinutes,
+  getEventFormatCatalog,
+  getHintPenaltyPoints,
+  normalizeCtfCategory,
+  resolveFirstBloodMap,
+} from '../lib/domain/ctf-arena.ts';
+import {
+  evaluateCvss4Vector,
+  suggestRawOpsPointsFromCvss,
+} from '../lib/domain/cvss4.ts';
+import {
   buildTotpOtpAuthUri,
   detectSuspiciousInput,
   generateSecureCode,
@@ -109,14 +166,40 @@ import {
   sanitizeText,
   verifyFlagConstantTime,
   verifyTotpCode,
+  verifyTotpCodeDetailed,
 } from '../lib/domain/security.ts';
+import {
+  decryptMfaSecret,
+  encryptMfaSecret,
+  escapeSafeCsvCell,
+  logStructuredError,
+  parsePositiveIntId,
+  patchRouterAsyncErrors,
+  sanitizeHttpHeaderValue,
+  TtlResponseCache,
+} from '../lib/domain/security-hardening.ts';
 import { createAiMentorRouter } from './ai-mentor-routes.ts';
 import {
   broadcastChannelMessage,
+  broadcastMaintenanceStatusUpdate,
+  broadcastPresence,
   broadcastPublicEvent,
   broadcastUserNotification,
+  disconnectUserSockets,
+  enforceMaintenanceOnActiveSockets,
   getOnlineUserIds,
 } from './realtime.ts';
+import {
+  canBypassMaintenance,
+  isMaintenanceActiveNow,
+  isMaintenanceExemptApiPath,
+  toPublicMaintenanceStatus,
+} from '../lib/domain/maintenance.ts';
+import {
+  getMaintenanceConfig,
+  listMaintenanceAuditHistory,
+  updateMaintenanceConfig,
+} from './maintenance-store.ts';
 import {
   AntiScrapingMonitor,
   KALI3977_BRAND_NOTICE,
@@ -126,17 +209,36 @@ import {
 } from '../lib/domain/anti-abuse.ts';
 import { createGamesRouter } from './games-routes.ts';
 import { createLearnKaliAdminRouter, createLearnKaliRouter } from './learn-kali-routes.ts';
+import { createPresenceRouter } from './presence-routes.ts';
+import { createCyberWarAdminRouter, createCyberWarRouter } from './cyber-war-routes.ts';
+import { createFeatureControlsRouter } from './feature-controls-routes.ts';
+import {
+  createCharacterRouter,
+  createCharacterStudioAdminRouter,
+} from './character-routes.ts';
+import {
+  createDashboardRouter,
+  createDashboardStudioAdminRouter,
+} from './dashboard-routes.ts';
+import { getPublicPresenceState, handleUserSessionsRevoked } from './presence-store.ts';
 import {
   getExternalRunnerConfigStatus,
   getFutureRunnerArchitecturePlan,
 } from './lab-runner-client.ts';
+import { checkSharedRateLimit, resetSharedRateLimit } from './rate-limit-store.ts';
 import crypto from 'node:crypto';
 
-const flagRateLimiter = new SlidingWindowRateLimiter();
-const arenaJoinRateLimiter = new SlidingWindowRateLimiter();
-const chatRateLimiter = new SlidingWindowRateLimiter();
 const antiScrapingMonitor = new AntiScrapingMonitor();
 const abuseAuditCooldown = new Map<string, number>();
+
+interface CachedCtfArtifact {
+  safeFilename: string;
+  licenseHeader: string;
+  content: string;
+  etag: string;
+}
+const ctfArtifactCache = new TtlResponseCache<CachedCtfArtifact>(128, 60_000);
+const adminCsvExportCache = new TtlResponseCache<string>(8, 10_000);
 
 async function getPlatformControls(): Promise<Record<string, unknown>> {
   const [row] = await db
@@ -215,7 +317,7 @@ async function grantAchievementIfMissing(userId: number, code: string) {
 }
 
 export function createApiRouter(): Router {
-  const router = Router();
+  const router = patchRouterAsyncErrors(Router());
   router.use(express.json({ limit: '512kb' }));
 
   // Ensure initial reference curriculum/rooms are lazily seeded/repaired on first API hit
@@ -244,6 +346,421 @@ export function createApiRouter(): Router {
         statusMessage: s.statusMessage,
         sortOrder: s.sortOrder,
       })),
+    });
+  });
+
+  // Public platform defaults (non-sensitive initial appearance/experience/language/landing defaults)
+  router.get('/platform-defaults', async (_req, res) => {
+    const { defaults } = await getPlatformDefaults();
+    res.json({ defaults });
+  });
+
+  // Public platform-wide maintenance status (always accessible so frontend can render MaintenanceScreen or staff banner)
+  router.get('/maintenance/status', optionalAuth, async (req: AuthRequest, res) => {
+    const config = await getMaintenanceConfig();
+    const status = toPublicMaintenanceStatus(config);
+    const role = req.dbUser?.role ?? 'guest';
+    const canBypass = canBypassMaintenance(role, config);
+    res.json({
+      active: status.active,
+      canBypass,
+      role,
+      maintenance: status,
+    });
+  });
+
+  // Super Admin-only Maintenance Mode control endpoints
+  router.get('/admin/maintenance', requireAuth, async (req: AuthRequest, res) => {
+    const actor = req.dbUser!;
+    const mfaCheck = checkPrivilegedMfaEnforcement(req);
+    if (!mfaCheck.allowed) {
+      return res.status(403).json({ code: mfaCheck.code, error: mfaCheck.error });
+    }
+    if (actor.role !== 'owner') {
+      return res.status(403).json({
+        error: 'Forbidden: Platform Maintenance Mode is restricted to Super Admin (owner) accounts.',
+      });
+    }
+    const [config, auditHistory] = await Promise.all([
+      getMaintenanceConfig(true),
+      listMaintenanceAuditHistory(30),
+    ]);
+    return res.json({
+      config,
+      status: toPublicMaintenanceStatus(config),
+      auditHistory,
+    });
+  });
+
+  router.put('/admin/maintenance', requireAuth, async (req: AuthRequest, res) => {
+    const actor = req.dbUser!;
+    const mfaCheck = checkPrivilegedMfaEnforcement(req);
+    if (!mfaCheck.allowed) {
+      return res.status(403).json({ code: mfaCheck.code, error: mfaCheck.error });
+    }
+    if (actor.role !== 'owner') {
+      return res.status(403).json({
+        error: 'Forbidden: Platform Maintenance Mode is restricted to Super Admin (owner) accounts.',
+      });
+    }
+    const { previous, current, action } = await updateMaintenanceConfig(
+      { id: actor.id, email: actor.email, role: actor.role },
+      req.body ?? {},
+      req.ip || null,
+    );
+    const publicStatus = toPublicMaintenanceStatus(current);
+    let socketImpact: { disconnected: number; keptAuthorized: number } | null = null;
+    if (publicStatus.active) {
+      socketImpact = enforceMaintenanceOnActiveSockets(current, publicStatus);
+    } else {
+      broadcastMaintenanceStatusUpdate(publicStatus);
+    }
+    const auditHistory = await listMaintenanceAuditHistory(30);
+    return res.json({
+      action,
+      previous,
+      config: current,
+      status: publicStatus,
+      socketImpact,
+      auditHistory,
+    });
+  });
+
+  // Super Admin-only Admin Premium Mode control endpoints (strictly owner-verified + MFA-checked)
+  async function buildAdminPremiumCatalogSummary(
+    actor: { id: number; xp: number; role: string },
+    config: Awaited<ReturnType<typeof getAdminPremiumConfig>>,
+  ): Promise<AdminPremiumCatalogSummary> {
+    const effective = resolveEffectiveAdminPremium(actor.role, config);
+    const [charRows, ctfRows, courseRows, achRows, userAchRows, userSolvedRows] = await Promise.all([
+      db
+        .select()
+        .from(characterStudioConfigs)
+        .where(eq(characterStudioConfigs.status, 'published'))
+        .orderBy(desc(characterStudioConfigs.version))
+        .limit(1),
+      db
+        .select({
+          id: ctfChallenges.id,
+          slug: ctfChallenges.slug,
+          title: ctfChallenges.title,
+          category: ctfChallenges.category,
+          difficulty: ctfChallenges.difficulty,
+          unlockAfterSlug: ctfChallenges.unlockAfterSlug,
+        })
+        .from(ctfChallenges)
+        .where(eq(ctfChallenges.published, true))
+        .orderBy(ctfChallenges.id),
+      db
+        .select({
+          id: courses.id,
+          slug: courses.slug,
+          titleEn: courses.titleEn,
+          stage: courses.stage,
+          prerequisiteSlug: courses.prerequisiteSlug,
+          prerequisitesJson: courses.prerequisitesJson,
+        })
+        .from(courses)
+        .where(eq(courses.published, true))
+        .orderBy(courses.stage, courses.orderIndex),
+      db
+        .select({
+          id: achievements.id,
+          code: achievements.code,
+          title: achievements.title,
+          category: achievements.category,
+          xpBonus: achievements.xpBonus,
+        })
+        .from(achievements)
+        .orderBy(achievements.id),
+      db
+        .select({ achievementId: userAchievements.achievementId })
+        .from(userAchievements)
+        .where(eq(userAchievements.userId, actor.id)),
+      db
+        .select({ challengeId: ctfSubmissions.challengeId })
+        .from(ctfSubmissions)
+        .where(and(eq(ctfSubmissions.userId, actor.id), eq(ctfSubmissions.isCorrect, true))),
+    ]);
+
+    const charCfg = charRows[0]
+      ? sanitizeCharacterStudioConfig(charRows[0].configJson)
+      : getDefaultCharacterStudioConfig();
+    const ownerEvolution = resolveEvolutionStageFromXp(actor.xp, charCfg);
+    const earnedAchIds = new Set(userAchRows.map((a) => a.achievementId));
+    const solvedCtfIds = new Set(userSolvedRows.map((s) => s.challengeId));
+    const solvedCtfSlugs = new Set(ctfRows.filter((c) => solvedCtfIds.has(c.id)).map((c) => c.slug));
+
+    const dragonStages = charCfg.stages.map((st) => {
+      const earnedViaXp = st.order <= ownerEvolution.stageNumber;
+      const accessState = resolveItemAccessState({
+        earnedViaXp,
+        adminUnlocked: effective.unlockDragonStages,
+      });
+      return {
+        id: `stage:${st.key}`,
+        category: 'dragon_stage' as const,
+        name: `Stage ${st.order}: ${st.name}`,
+        requirementLabel: st.minXp === 0 ? 'Starter Stage (0 XP)' : `${st.minXp.toLocaleString()} XP`,
+        minXp: st.minXp,
+        minStageOrder: st.order,
+        playerLockedByDefault: st.minXp > 0,
+        adminUnlockedNow: accessState === 'admin_unlocked',
+        ownerEarnedViaXp: earnedViaXp,
+        accessState,
+      };
+    });
+
+    const dragonPalettes = charCfg.colorPresets
+      .filter((p) => p.enabled)
+      .map((p) => {
+        const earnedViaXp = p.minStageOrder <= ownerEvolution.stageNumber && actor.xp >= p.minXp;
+        const accessState = resolveItemAccessState({
+          earnedViaXp,
+          adminUnlocked: effective.unlockDragonCosmetics,
+        });
+        return {
+          id: `palette:${p.key}`,
+          category: 'dragon_palette' as const,
+          name: p.name,
+          requirementLabel:
+            p.minXp === 0
+              ? 'Stage 1 Starter'
+              : `Stage ${p.minStageOrder} · ${p.minXp.toLocaleString()} XP`,
+          minXp: p.minXp,
+          minStageOrder: p.minStageOrder,
+          playerLockedByDefault: p.minXp > 0 || p.minStageOrder > 1,
+          adminUnlockedNow: accessState === 'admin_unlocked',
+          ownerEarnedViaXp: earnedViaXp,
+          accessState,
+        };
+      });
+
+    const dragonCosmetics = charCfg.assets
+      .filter((a) => a.enabled)
+      .map((a) => {
+        const earnedViaXp = a.minStageOrder <= ownerEvolution.stageNumber && actor.xp >= a.minXp;
+        const accessState = resolveItemAccessState({
+          earnedViaXp,
+          adminUnlocked: effective.unlockDragonCosmetics,
+        });
+        return {
+          id: `cosmetic:${a.key}`,
+          category: 'dragon_cosmetic' as const,
+          name: a.name,
+          requirementLabel:
+            a.minXp === 0 && a.minStageOrder <= 1
+              ? `Stage 1 (${a.slot})`
+              : `Stage ${a.minStageOrder} · ${a.minXp.toLocaleString()} XP (${a.slot})`,
+          minXp: a.minXp,
+          minStageOrder: a.minStageOrder,
+          playerLockedByDefault: a.minXp > 0 || a.minStageOrder > 1,
+          adminUnlockedNow: accessState === 'admin_unlocked',
+          ownerEarnedViaXp: earnedViaXp,
+          accessState,
+        };
+      });
+
+    const ctfItems = ctfRows.map((c) => {
+      const hasPrereq = Boolean(c.unlockAfterSlug);
+      const earnedViaXp = !hasPrereq || solvedCtfSlugs.has(c.unlockAfterSlug!);
+      const accessState = resolveItemAccessState({
+        earnedViaXp,
+        adminUnlocked: effective.unlockAllContent,
+      });
+      return {
+        id: `ctf:${c.slug}`,
+        category: 'ctf_challenge' as const,
+        name: c.title,
+        requirementLabel: hasPrereq
+          ? `Prerequisite: ${c.unlockAfterSlug}`
+          : `${c.difficulty} · Open Access`,
+        prerequisiteSlug: c.unlockAfterSlug,
+        playerLockedByDefault: hasPrereq,
+        adminUnlockedNow: accessState === 'admin_unlocked',
+        ownerEarnedViaXp: earnedViaXp,
+        accessState,
+      };
+    });
+
+    const academyItems = courseRows.map((c) => {
+      const prereqs = [
+        ...(c.prerequisiteSlug ? [c.prerequisiteSlug] : []),
+        ...(Array.isArray(c.prerequisitesJson) ? c.prerequisitesJson : []),
+      ];
+      const hasPrereq = prereqs.length > 0;
+      const earnedViaXp = !hasPrereq;
+      const accessState = resolveItemAccessState({
+        earnedViaXp,
+        adminUnlocked: effective.unlockAllContent,
+      });
+      return {
+        id: `course:${c.slug}`,
+        category: 'academy_course' as const,
+        name: `Stage ${c.stage}: ${c.titleEn}`,
+        requirementLabel: hasPrereq
+          ? `Prerequisite: ${prereqs[0]}`
+          : `Stage ${c.stage} · Open Access`,
+        prerequisiteSlug: prereqs[0] ?? null,
+        playerLockedByDefault: hasPrereq,
+        adminUnlockedNow: accessState === 'admin_unlocked',
+        ownerEarnedViaXp: earnedViaXp,
+        accessState,
+      };
+    });
+
+    const rewardItems = achRows.map((a) => {
+      const earnedViaXp = earnedAchIds.has(a.id);
+      const accessState = resolveItemAccessState({
+        earnedViaXp,
+        adminUnlocked: effective.unlockPlatformRewards,
+      });
+      return {
+        id: `reward:${a.code}`,
+        category: 'platform_reward' as const,
+        name: a.title,
+        requirementLabel: `${a.category} · +${a.xpBonus} XP milestone`,
+        playerLockedByDefault: true,
+        adminUnlockedNow: accessState === 'admin_unlocked',
+        ownerEarnedViaXp: earnedViaXp,
+        accessState,
+      };
+    });
+
+    const all = [
+      ...dragonStages,
+      ...dragonPalettes,
+      ...dragonCosmetics,
+      ...ctfItems,
+      ...academyItems,
+      ...rewardItems,
+    ];
+
+    return {
+      totals: {
+        totalItems: all.length,
+        playerLockedItems: all.filter((i) => i.playerLockedByDefault).length,
+        adminUnlockedNow: all.filter((i) => i.adminUnlockedNow).length,
+        ownerEarnedViaXp: all.filter((i) => i.ownerEarnedViaXp).length,
+      },
+      categories: {
+        dragonStages,
+        dragonPalettes,
+        dragonCosmetics,
+        ctfChallenges: ctfItems,
+        academyCourses: academyItems,
+        platformRewards: rewardItems,
+      },
+    };
+  }
+
+  router.get('/admin/premium-mode', requireAuth, async (req: AuthRequest, res) => {
+    const actor = req.dbUser!;
+    const mfaCheck = checkPrivilegedMfaEnforcement(req);
+    if (!mfaCheck.allowed) {
+      return res.status(403).json({ code: mfaCheck.code, error: mfaCheck.error });
+    }
+    if (!canManageAdminPremium(actor.role)) {
+      return res.status(403).json({
+        error: 'Forbidden: Super Admin Premium Mode is strictly restricted to the Super Admin (owner).',
+      });
+    }
+    const [config, auditHistory] = await Promise.all([
+      getAdminPremiumConfig(true),
+      listAdminPremiumAuditHistory(30),
+    ]);
+    const effective = resolveEffectiveAdminPremium(actor.role, config);
+    const catalogSummary = await buildAdminPremiumCatalogSummary(actor, config);
+    return res.json({
+      config,
+      effective,
+      catalogSummary,
+      auditHistory,
+    });
+  });
+
+  router.put('/admin/premium-mode', requireAuth, async (req: AuthRequest, res) => {
+    const actor = req.dbUser!;
+    const mfaCheck = checkPrivilegedMfaEnforcement(req);
+    if (!mfaCheck.allowed) {
+      return res.status(403).json({ code: mfaCheck.code, error: mfaCheck.error });
+    }
+    if (!canManageAdminPremium(actor.role)) {
+      return res.status(403).json({
+        error: 'Forbidden: Super Admin Premium Mode is strictly restricted to the Super Admin (owner).',
+      });
+    }
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const { previous, current, action } = await updateAdminPremiumConfig(
+      { id: actor.id, email: actor.email, role: actor.role },
+      body,
+      req.ip || null,
+    );
+    const [auditHistory, catalogSummary] = await Promise.all([
+      listAdminPremiumAuditHistory(30),
+      buildAdminPremiumCatalogSummary(actor, current),
+    ]);
+    return res.json({
+      action,
+      previous,
+      config: current,
+      effective: resolveEffectiveAdminPremium(actor.role, current),
+      catalogSummary,
+      auditHistory,
+    });
+  });
+
+  router.post('/admin/premium-mode/reset', requireAuth, async (req: AuthRequest, res) => {
+    const actor = req.dbUser!;
+    const mfaCheck = checkPrivilegedMfaEnforcement(req);
+    if (!mfaCheck.allowed) {
+      return res.status(403).json({ code: mfaCheck.code, error: mfaCheck.error });
+    }
+    if (!canManageAdminPremium(actor.role)) {
+      return res.status(403).json({
+        error: 'Forbidden: Super Admin Premium Mode is strictly restricted to the Super Admin (owner).',
+      });
+    }
+    const { previous, current, action } = await resetAdminPremiumConfig(
+      { id: actor.id, email: actor.email, role: actor.role },
+      req.ip || null,
+    );
+    const [auditHistory, catalogSummary] = await Promise.all([
+      listAdminPremiumAuditHistory(30),
+      buildAdminPremiumCatalogSummary(actor, current),
+    ]);
+    return res.json({
+      action,
+      previous,
+      config: current,
+      effective: resolveEffectiveAdminPremium(actor.role, current),
+      catalogSummary,
+      auditHistory,
+    });
+  });
+
+  // Global Platform-Wide Maintenance Mode API Enforcement Guard (HTTP 503 for blocked player/public endpoints)
+  router.use(async (req: AuthRequest, res, next) => {
+    if (isMaintenanceExemptApiPath(req.path)) {
+      return next();
+    }
+    const config = await getMaintenanceConfig();
+    if (!isMaintenanceActiveNow(config)) {
+      return next();
+    }
+    optionalAuth(req, res, () => {
+      const role = req.dbUser?.role ?? 'guest';
+      if (canBypassMaintenance(role, config)) {
+        return next();
+      }
+      const maintenance = toPublicMaintenanceStatus(config);
+      res.setHeader('Retry-After', '300');
+      return res.status(503).json({
+        code: 'PLATFORM_MAINTENANCE',
+        error: maintenance.title,
+        message: maintenance.message,
+        maintenance,
+      });
     });
   });
 
@@ -294,17 +811,38 @@ export function createApiRouter(): Router {
   // 1. AUTHENTICATION, PROFILE, CAMPUS VERIFICATION, MFA, SESSIONS
   // =========================================================================
   router.get('/auth/me', optionalAuth, async (req: AuthRequest, res) => {
-    const learningExperienceConfig = await getLearningExperienceConfig();
-    if (!req.dbUser) {
-      return res.json({
-        authenticated: false,
-        user: null,
-        role: 'guest',
-        learningExperienceConfig,
-      });
-    }
-    const u = req.dbUser;
-    const levelInfo = calculateLevelFromXp(u.xp);
+    try {
+      if (req.authError) {
+        return res.status(req.authError.status).json({
+          authenticated: false,
+          user: null,
+          code: req.authError.code,
+          error: req.authError.message,
+        });
+      }
+
+      const [{ defaults: platformDefaults }, rawLeConfig] = await Promise.all([
+        getPlatformDefaults(),
+        getLearningExperienceConfig(),
+      ]);
+      const learningExperienceConfig = {
+        ...rawLeConfig,
+        defaultLearningExperience: platformDefaults.defaultLearningLevel,
+      };
+      if (!req.dbUser) {
+        const presence = await getPublicPresenceState('guest');
+        return res.json({
+          authenticated: false,
+          user: null,
+          role: 'guest',
+          learningExperienceConfig,
+          platformDefaults,
+          presence,
+        });
+      }
+      const u = req.dbUser;
+      const levelInfo = calculateLevelFromXp(u.xp);
+      const userPrefMeta = await getUserPrefMeta(u.id);
 
     const [
       sessions,
@@ -408,9 +946,17 @@ export function createApiRouter(): Router {
         .where(eq(users.id, u.id));
     }
 
+    const [presence, adminPremiumCfg] = await Promise.all([
+      getPublicPresenceState(u.role),
+      getAdminPremiumConfig(),
+    ]);
+    const adminPremium = resolveEffectiveAdminPremium(u.role, adminPremiumCfg);
+
     return res.json({
       authenticated: true,
       learningExperienceConfig,
+      platformDefaults,
+      presence,
       progressionSummary: {
         ...progressionEval,
         completedLessonsCount: completedLessonsRow[0]?.count ?? 0,
@@ -437,28 +983,48 @@ export function createApiRouter(): Router {
         level: levelInfo.level,
         levelProgress: levelInfo,
         ctfPoints: u.ctfPoints,
-        dailyStreak: u.dailyStreak,
+        dailyStreak: getEffectiveStreakInfo({
+          dailyStreak: u.dailyStreak,
+          lastActiveDate: u.lastActiveDate,
+        }).currentStreak,
+        streakInfo: getEffectiveStreakInfo({
+          dailyStreak: u.dailyStreak,
+          lastActiveDate: u.lastActiveDate,
+        }),
         mfaEnabled: u.mfaEnabled,
+        mfaSessionVerified: Boolean(req.sessionMfaVerified),
         policyAcknowledgedAt: u.policyAcknowledgedAt ? u.policyAcknowledgedAt.toISOString() : null,
         profileVisibility: u.profileVisibility,
-        preferredLang: u.preferredLang,
-        appearanceTheme: normalizeAppearanceTheme(u.appearanceTheme, 'dark'),
+        preferredLang: normalizePlatformLanguage(u.preferredLang, platformDefaults.defaultLanguage),
+        appearanceTheme: normalizeAppearanceTheme(u.appearanceTheme, platformDefaults.defaultTheme),
         learningExperience: currentLearningExperience,
         progressionMode,
-        layoutPreference: normalizeLayoutPreference(u.layoutPreference, 'automatic'),
+        layoutPreference: normalizeLayoutPreference(u.layoutPreference, platformDefaults.defaultLayoutPreference),
+        landingPage: userPrefMeta.landingPage ?? platformDefaults.defaultLandingPage,
+        customizedPreferences: userPrefMeta.customized,
         onboardingCompleted: Boolean(u.onboardingCompleted),
         onboardingGoal: u.onboardingGoal || '',
         pendingThemeUpgrade: nextPendingUpgrade,
         dismissedThemeUpgrade: dismissedUpgrade,
         bookmarks: Array.isArray(u.bookmarksJson) ? u.bookmarksJson : [],
         notificationPrefs: u.notificationPrefsJson,
+        adminPremium,
       },
       sessions,
       loginHistory: logins,
       memberships: memberships.filter((m) => m.removalStatus === 'active'),
-      removedMemberships: memberships.filter((m) => m.removalStatus !== 'active'),
-      unreadNotifications: unreadNotifs[0]?.count ?? 0,
-    });
+        removedMemberships: memberships.filter((m) => m.removalStatus !== 'active'),
+        unreadNotifications: unreadNotifs[0]?.count ?? 0,
+      });
+    } catch (err) {
+      console.error('GET /api/auth/me failed:', err);
+      return res.status(503).json({
+        authenticated: false,
+        user: null,
+        code: 'auth/backend-unavailable',
+        error: 'Unable to load your account right now due to a temporary backend or database issue. Please retry.',
+      });
+    }
   });
 
   router.post('/policies/acknowledge', requireAuth, async (req: AuthRequest, res) => {
@@ -484,24 +1050,62 @@ export function createApiRouter(): Router {
     const displayName = sanitizeText(req.body.displayName ?? u.displayName, 60);
     const bio = sanitizeText(req.body.bio ?? u.bio, 400);
     const country = sanitizeText(req.body.country ?? u.country, 60);
-    const preferredLang = req.body.preferredLang === 'hi' ? 'hi' : 'en';
-    const profileVisibility = req.body.profileVisibility === 'private' ? 'private' : 'public';
+    const customizedFields: Array<
+      | 'theme'
+      | 'learningLevel'
+      | 'language'
+      | 'landingPage'
+      | 'layoutPreference'
+      | 'progressionMode'
+      | 'profileVisibility'
+      | 'notificationPrefs'
+    > = [];
+
+    const preferredLang =
+      req.body.preferredLang !== undefined
+        ? normalizePlatformLanguage(req.body.preferredLang, normalizePlatformLanguage(u.preferredLang))
+        : normalizePlatformLanguage(u.preferredLang);
+    if (req.body.preferredLang !== undefined) customizedFields.push('language');
+
+    const profileVisibility =
+      req.body.profileVisibility !== undefined
+        ? req.body.profileVisibility === 'private'
+          ? 'private'
+          : 'public'
+        : u.profileVisibility === 'private'
+          ? 'private'
+          : 'public';
+    if (req.body.profileVisibility !== undefined && req.body.profileVisibility !== u.profileVisibility) {
+      customizedFields.push('profileVisibility');
+    }
+
     const appearanceTheme =
       req.body.appearanceTheme !== undefined
         ? normalizeAppearanceTheme(req.body.appearanceTheme, normalizeAppearanceTheme(u.appearanceTheme))
         : normalizeAppearanceTheme(u.appearanceTheme);
+    if (req.body.appearanceTheme !== undefined) customizedFields.push('theme');
+
     const learningExperience =
       req.body.learningExperience !== undefined
         ? normalizeLearningExperience(req.body.learningExperience, normalizeLearningExperience(u.learningExperience))
         : normalizeLearningExperience(u.learningExperience);
+    if (req.body.learningExperience !== undefined) customizedFields.push('learningLevel');
+
     const progressionMode =
       req.body.progressionMode !== undefined
         ? normalizeProgressionMode(req.body.progressionMode, normalizeProgressionMode(u.progressionMode))
         : normalizeProgressionMode(u.progressionMode);
+    if (req.body.progressionMode !== undefined) customizedFields.push('progressionMode');
+
     const layoutPreference =
       req.body.layoutPreference !== undefined
         ? normalizeLayoutPreference(req.body.layoutPreference, normalizeLayoutPreference(u.layoutPreference))
         : normalizeLayoutPreference(u.layoutPreference);
+    if (req.body.layoutPreference !== undefined) customizedFields.push('layoutPreference');
+
+    const landingPageUpdate =
+      req.body.landingPage !== undefined ? normalizeLandingPage(req.body.landingPage) : undefined;
+    if (landingPageUpdate !== undefined) customizedFields.push('landingPage');
 
     const notifPrefs =
       req.body.notificationPrefs && typeof req.body.notificationPrefs === 'object'
@@ -512,6 +1116,7 @@ export function createApiRouter(): Router {
             achievements: Boolean(req.body.notificationPrefs.achievements),
           }
         : u.notificationPrefsJson;
+    if (req.body.notificationPrefs !== undefined) customizedFields.push('notificationPrefs');
 
     // Never allow client-side role or campusId escalation via /api/profile
     const [updated] = await db
@@ -532,18 +1137,35 @@ export function createApiRouter(): Router {
       .where(eq(users.id, u.id))
       .returning();
 
+    if (customizedFields.length > 0) {
+      await markUserPreferencesCustomized(u.id, {
+        landingPage: landingPageUpdate,
+        customizedFields,
+      });
+    }
+
     res.json({ ok: true, user: updated });
   });
 
-  // Update appearance theme, learning experience, progression mode, layout preference, onboarding, or auto-upgrade response
+  // Update appearance theme, learning experience, progression mode, layout preference, language, landing page, onboarding, or auto-upgrade response
   router.post('/profile/experience', requireAuth, async (req: AuthRequest, res) => {
     const u = req.dbUser!;
     const patch: Partial<typeof users.$inferInsert> = {
       updatedAt: new Date(),
     };
+    const customizedFields: Array<
+      | 'theme'
+      | 'learningLevel'
+      | 'language'
+      | 'landingPage'
+      | 'layoutPreference'
+      | 'progressionMode'
+    > = [];
+    let landingPageUpdate: ReturnType<typeof normalizeLandingPage> | undefined;
 
     if (req.body.appearanceTheme !== undefined) {
       patch.appearanceTheme = normalizeAppearanceTheme(req.body.appearanceTheme, normalizeAppearanceTheme(u.appearanceTheme));
+      customizedFields.push('theme');
     }
     if (req.body.learningExperience !== undefined) {
       patch.learningExperience = normalizeLearningExperience(
@@ -551,15 +1173,29 @@ export function createApiRouter(): Router {
         normalizeLearningExperience(u.learningExperience),
       );
       patch.pendingThemeUpgrade = null;
+      customizedFields.push('learningLevel');
+    }
+    if (req.body.preferredLang !== undefined) {
+      patch.preferredLang = normalizePlatformLanguage(
+        req.body.preferredLang,
+        normalizePlatformLanguage(u.preferredLang),
+      );
+      customizedFields.push('language');
+    }
+    if (req.body.landingPage !== undefined) {
+      landingPageUpdate = normalizeLandingPage(req.body.landingPage);
+      customizedFields.push('landingPage');
     }
     if (req.body.progressionMode !== undefined) {
       patch.progressionMode = normalizeProgressionMode(req.body.progressionMode, normalizeProgressionMode(u.progressionMode));
+      customizedFields.push('progressionMode');
     }
     if (req.body.layoutPreference !== undefined) {
       patch.layoutPreference = normalizeLayoutPreference(
         req.body.layoutPreference,
         normalizeLayoutPreference(u.layoutPreference),
       );
+      customizedFields.push('layoutPreference');
     }
     if (typeof req.body.onboardingCompleted === 'boolean') {
       patch.onboardingCompleted = req.body.onboardingCompleted;
@@ -572,23 +1208,59 @@ export function createApiRouter(): Router {
       patch.learningExperience = normalizeLearningExperience(u.pendingThemeUpgrade);
       patch.pendingThemeUpgrade = null;
       patch.dismissedThemeUpgrade = null;
+      customizedFields.push('learningLevel');
     } else if (req.body.upgradeDecision === 'decline' && u.pendingThemeUpgrade) {
       patch.dismissedThemeUpgrade = u.pendingThemeUpgrade;
       patch.pendingThemeUpgrade = null;
     }
 
     const [updated] = await db.update(users).set(patch).where(eq(users.id, u.id)).returning();
+    const meta =
+      customizedFields.length > 0
+        ? await markUserPreferencesCustomized(u.id, {
+            landingPage: landingPageUpdate,
+            customizedFields,
+          })
+        : await getUserPrefMeta(u.id);
+
     res.json({
       ok: true,
       appearanceTheme: updated.appearanceTheme,
       learningExperience: updated.learningExperience,
+      preferredLang: normalizePlatformLanguage(updated.preferredLang),
       progressionMode: updated.progressionMode,
       layoutPreference: normalizeLayoutPreference(updated.layoutPreference, 'automatic'),
+      landingPage: meta.landingPage ?? null,
+      customizedPreferences: meta.customized,
       onboardingCompleted: updated.onboardingCompleted,
       onboardingGoal: updated.onboardingGoal,
       pendingThemeUpgrade: updated.pendingThemeUpgrade,
       dismissedThemeUpgrade: updated.dismissedThemeUpgrade,
     });
+  });
+
+  // Allow any authenticated user to reset their personal preferences back to current admin Platform Defaults
+  router.post('/profile/reset-defaults', requireAuth, async (req: AuthRequest, res) => {
+    const u = req.dbUser!;
+    const { defaults } = await getPlatformDefaults();
+    await db
+      .update(users)
+      .set({
+        appearanceTheme: defaults.defaultTheme,
+        learningExperience: defaults.defaultLearningLevel,
+        preferredLang: defaults.defaultLanguage,
+        layoutPreference: defaults.defaultLayoutPreference,
+        progressionMode: defaults.defaultProgressionMode,
+        profileVisibility: defaults.defaultProfileVisibility,
+        notificationPrefsJson: defaults.defaultNotificationPrefs,
+        updatedAt: new Date(),
+      })
+      .where(eq(users.id, u.id));
+    await upsertUserPrefMeta(u.id, {
+      landingPage: defaults.defaultLandingPage,
+      customized: {},
+    });
+    res.json({ ok: true, defaults });
   });
 
   // Toggle bookmarks across courses, tools, labs, and CTF challenges
@@ -904,31 +1576,79 @@ export function createApiRouter(): Router {
   router.post('/auth/mfa/enroll', requireAuth, async (req: AuthRequest, res) => {
     const u = req.dbUser!;
     const secret = generateTotpSecret();
-    await db.update(users).set({ mfaSecret: secret }).where(eq(users.id, u.id));
+    const encryptedSecret = encryptMfaSecret(secret);
+    await db
+      .update(users)
+      .set({ mfaSecret: encryptedSecret, updatedAt: new Date() })
+      .where(eq(users.id, u.id));
     const otpauthUri = buildTotpOtpAuthUri(u.email, secret);
     res.json({ secret, otpauthUri });
   });
 
   router.post('/auth/mfa/verify', requireAuth, async (req: AuthRequest, res) => {
     const u = req.dbUser!;
-    const token = String(req.body.token || '');
-    if (!u.mfaSecret) {
+    const mfaBucket = `mfa:verify:${u.id}`;
+    const mfaRate = await checkSharedRateLimit({
+      bucketKey: mfaBucket,
+      maxAttempts: 5,
+      windowMs: 5 * 60_000,
+      lockoutMs: 15 * 60_000,
+    });
+    if (!mfaRate.allowed) {
+      res.setHeader('Retry-After', String(mfaRate.retryAfterSeconds));
+      return res.status(429).json({
+        error: `Too many MFA verification attempts. Try again in ${mfaRate.retryAfterSeconds}s.`,
+      });
+    }
+    const token = String(req.body?.token || '').trim();
+    const decryptedSecret = decryptMfaSecret(u.mfaSecret);
+    if (!decryptedSecret) {
       return res.status(400).json({ error: 'MFA enrollment has not been initiated.' });
     }
-    if (!verifyTotpCode(u.mfaSecret, token)) {
-      return res.status(400).json({ error: 'Invalid 6-digit TOTP verification code.' });
+    const verification = verifyTotpCodeDetailed(decryptedSecret, token, {
+      lastUsedStep: u.mfaLastUsedStep,
+    });
+    if (!verification.valid) {
+      return res.status(400).json({
+        error: verification.replayed
+          ? 'This 6-digit code was already used. Wait for the next 30-second code and retry.'
+          : 'Invalid 6-digit TOTP verification code.',
+      });
     }
-    await db.update(users).set({ mfaEnabled: true, updatedAt: new Date() }).where(eq(users.id, u.id));
-    await grantAchievementIfMissing(u.id, 'MFA_GUARDIAN');
+    await resetSharedRateLimit(mfaBucket);
+    const wasAlreadyEnabled = Boolean(u.mfaEnabled);
+    // Upgrade legacy plaintext secrets to AEAD ciphertext on verification and record lastUsedStep
+    const encryptedSecret = encryptMfaSecret(decryptedSecret);
+    await db
+      .update(users)
+      .set({
+        mfaEnabled: true,
+        mfaSecret: encryptedSecret,
+        mfaLastUsedStep: verification.matchedStep ?? u.mfaLastUsedStep,
+        updatedAt: new Date(),
+      })
+      .where(eq(users.id, u.id));
+
+    // Mark the active device session as MFA-verified so privileged endpoints unlock immediately
+    if (req.sessionId) {
+      await db
+        .update(userSessions)
+        .set({ mfaVerified: true })
+        .where(and(eq(userSessions.sessionId, req.sessionId), eq(userSessions.userId, u.id)));
+    }
+
+    if (!wasAlreadyEnabled) {
+      await grantAchievementIfMissing(u.id, 'MFA_GUARDIAN');
+    }
     await recordAuditLog({
       actorId: u.id,
       actorEmail: u.email,
-      action: 'MFA_ENABLED',
+      action: wasAlreadyEnabled ? 'MFA_SESSION_VERIFIED' : 'MFA_ENABLED',
       resourceType: 'user',
       resourceId: String(u.id),
       ipAddress: req.ip,
     });
-    res.json({ ok: true, mfaEnabled: true });
+    res.json({ ok: true, mfaEnabled: true, mfaSessionVerified: true });
   });
 
   router.post('/auth/sessions/:sessionId/revoke', requireAuth, async (req: AuthRequest, res) => {
@@ -938,7 +1658,44 @@ export function createApiRouter(): Router {
       .update(userSessions)
       .set({ revoked: true })
       .where(and(eq(userSessions.sessionId, sessionId), eq(userSessions.userId, u.id)));
+    handleUserSessionsRevoked(u.id, sessionId);
+    disconnectUserSockets(u.id, sessionId);
+    await broadcastPresence();
     res.json({ ok: true });
+  });
+
+  router.post('/auth/logout', requireAuth, async (req: AuthRequest, res) => {
+    const u = req.dbUser!;
+    const headerSession = typeof req.headers['x-kali-session-id'] === 'string' ? req.headers['x-kali-session-id'] : '';
+    const bodySession = typeof req.body?.sessionId === 'string' ? req.body.sessionId : '';
+    const sessionId = (bodySession || headerSession).trim();
+
+    if (sessionId) {
+      await db
+        .update(userSessions)
+        .set({ revoked: true })
+        .where(and(eq(userSessions.sessionId, sessionId), eq(userSessions.userId, u.id)));
+      handleUserSessionsRevoked(u.id, sessionId);
+      disconnectUserSockets(u.id, sessionId);
+    } else {
+      await db
+        .update(userSessions)
+        .set({ revoked: true })
+        .where(eq(userSessions.userId, u.id));
+      handleUserSessionsRevoked(u.id);
+      disconnectUserSockets(u.id);
+    }
+
+    await recordAuditLog({
+      actorId: u.id,
+      actorEmail: u.email,
+      action: 'USER_LOGOUT',
+      resourceType: 'session',
+      resourceId: sessionId || `user:${u.id}`,
+      ipAddress: req.ip,
+    });
+    await broadcastPresence();
+    res.json({ ok: true, revokedSessionId: sessionId || null });
   });
 
   // =========================================================================
@@ -952,9 +1709,8 @@ export function createApiRouter(): Router {
         bookCount,
         labCount,
         challengeCount,
-        compCount,
+        allComps,
         campusList,
-        upcomingComps,
         settingsRow,
       ] = await Promise.all([
         db.select({ count: sql<number>`count(*)::int` }).from(users),
@@ -965,11 +1721,52 @@ export function createApiRouter(): Router {
           .select({ count: sql<number>`count(*)::int` })
           .from(ctfChallenges)
           .where(eq(ctfChallenges.published, true)),
-        db.select({ count: sql<number>`count(*)::int` }).from(competitions),
+        db.select().from(competitions).orderBy(desc(competitions.startsAt)),
         db.select().from(campuses).orderBy(campuses.name),
-        db.select().from(competitions).orderBy(desc(competitions.startsAt)).limit(5),
         db.select().from(platformSettings).where(eq(platformSettings.key, 'platform_controls')).limit(1),
       ]);
+
+      const viewerIsStaff = Boolean(req.dbUser && isStaffAdminRole(req.dbUser.role));
+      let registeredSoloCompIds = new Set<number>();
+      if (req.dbUser && !viewerIsStaff) {
+        const regRows = await db
+          .select({ competitionId: competitionRegistrations.competitionId })
+          .from(competitionRegistrations)
+          .where(eq(competitionRegistrations.userId, req.dbUser.id));
+        registeredSoloCompIds = new Set(regRows.map((r) => r.competitionId));
+      }
+
+      const visibleComps = allComps.filter((c) => {
+        if (c.participationMode === 'solo_only') {
+          return isEventVisibleToParticipant({
+            registrationStatus: c.registrationStatus,
+            registrationOpen: c.registrationOpen,
+            lifecycleState: c.lifecycleState,
+            isRegisteredParticipant: registeredSoloCompIds.has(c.id),
+            isStaff: viewerIsStaff,
+          });
+        }
+        return c.visibility === 'public' || viewerIsStaff;
+      });
+
+      const visibleUpcomingEvents = visibleComps.slice(0, 5).map((c) => ({
+        id: c.id,
+        slug: c.slug,
+        eventCode: c.eventCode,
+        name: c.name,
+        description: c.description,
+        gameMode: c.gameMode,
+        participationMode: c.participationMode,
+        status: c.status,
+        lifecycleState: c.lifecycleState,
+        registrationStatus: c.registrationStatus,
+        registrationOpen: c.registrationOpen,
+        difficulty: c.difficulty,
+        totalCapacity: c.totalCapacity,
+        startsAt: c.startsAt,
+        endsAt: c.endsAt,
+        timezone: c.timezone,
+      }));
 
       let playerDashboard = null;
       if (req.dbUser) {
@@ -1082,6 +1879,64 @@ export function createApiRouter(): Router {
             .where(eq(userSkillAssessments.userId, u.id)),
         ]);
 
+        const [allCorrectForFirstBlood, recentUserCtfSubs, recentLessonActivity, recentLabActivity] = await Promise.all([
+          db
+            .select({
+              challengeId: ctfSubmissions.challengeId,
+              userId: ctfSubmissions.userId,
+              username: users.username,
+              createdAt: ctfSubmissions.createdAt,
+            })
+            .from(ctfSubmissions)
+            .innerJoin(users, eq(ctfSubmissions.userId, users.id))
+            .where(eq(ctfSubmissions.isCorrect, true))
+            .orderBy(ctfSubmissions.createdAt),
+          db
+            .select({
+              id: ctfSubmissions.id,
+              challengeId: ctfSubmissions.challengeId,
+              challengeTitle: ctfChallenges.title,
+              category: ctfChallenges.category,
+              isCorrect: ctfSubmissions.isCorrect,
+              pointsAwarded: ctfSubmissions.pointsAwarded,
+              createdAt: ctfSubmissions.createdAt,
+            })
+            .from(ctfSubmissions)
+            .innerJoin(ctfChallenges, eq(ctfSubmissions.challengeId, ctfChallenges.id))
+            .where(eq(ctfSubmissions.userId, u.id))
+            .orderBy(desc(ctfSubmissions.createdAt))
+            .limit(8),
+          db
+            .select({
+              lessonId: userLessonProgress.lessonId,
+              lessonTitle: lessons.titleEn,
+              completedAt: userLessonProgress.updatedAt,
+            })
+            .from(userLessonProgress)
+            .innerJoin(lessons, eq(userLessonProgress.lessonId, lessons.id))
+            .where(and(eq(userLessonProgress.userId, u.id), eq(userLessonProgress.completed, true)))
+            .orderBy(desc(userLessonProgress.updatedAt))
+            .limit(5),
+          db
+            .select({
+              id: labSessions.id,
+              labTitle: labs.title,
+              status: labSessions.status,
+              startedAt: labSessions.startedAt,
+            })
+            .from(labSessions)
+            .innerJoin(labs, eq(labSessions.labId, labs.id))
+            .where(eq(labSessions.userId, u.id))
+            .orderBy(desc(labSessions.startedAt))
+            .limit(5),
+        ]);
+
+        const firstBloodMap = resolveFirstBloodMap(allCorrectForFirstBlood);
+        let firstBloodCount = 0;
+        for (const fb of firstBloodMap.values()) {
+          if (fb.userId === u.id) firstBloodCount += 1;
+        }
+
         const catMap = new Map<string, { solved: number; attempts: number }>();
         for (const s of allUserSubmissions) {
           const cur = catMap.get(s.category) || { solved: 0, attempts: 0 };
@@ -1093,20 +1948,114 @@ export function createApiRouter(): Router {
           Array.from(catMap.entries()).map(([category, v]) => ({ category, ...v })),
         );
 
+        const solvedChallengesCount = new Set(solvedSubmissions.map((s) => s.challengeId)).size;
+        const verifiedAssessmentAvgPct =
+          skillAssessments.length > 0
+            ? Math.round(
+                skillAssessments.reduce((acc, a) => acc + a.scorePct, 0) / skillAssessments.length,
+              )
+            : 0;
+        const skillRating = computePlayerSkillRating({
+          xp: u.xp,
+          ctfPoints: u.ctfPoints,
+          solvedChallengesCount,
+          completedLabsCount: completedLabs[0]?.count ?? 0,
+          verifiedAssessmentAvgPct,
+          firstBloodCount,
+        });
+
+        const recentActivity = [
+          ...recentUserCtfSubs.map((s) => ({
+            id: `ctf-${s.id}`,
+            type: s.isCorrect ? 'ctf_solve' : 'ctf_attempt',
+            title: s.isCorrect ? `Solved ${s.challengeTitle}` : `Attempted ${s.challengeTitle}`,
+            subtitle: s.isCorrect ? `+${s.pointsAwarded} pts · ${normalizeCtfCategory(s.category)}` : normalizeCtfCategory(s.category),
+            timestamp: s.createdAt,
+          })),
+          ...recentLessonActivity
+            .filter((l) => l.completedAt)
+            .map((l) => ({
+              id: `lesson-${l.lessonId}`,
+              type: 'lesson',
+              title: `Completed ${l.lessonTitle}`,
+              subtitle: 'Learning Academy',
+              timestamp: l.completedAt!,
+            })),
+          ...recentLabActivity.map((lab) => ({
+            id: `lab-${lab.id}`,
+            type: 'lab',
+            title: `${lab.status === 'completed' ? 'Completed' : 'Launched'} ${lab.labTitle}`,
+            subtitle: 'Interactive Labs',
+            timestamp: lab.startedAt,
+          })),
+          ...earnedAchievements.slice(0, 4).map((a) => ({
+            id: `ach-${a.id}`,
+            type: 'achievement',
+            title: `Unlocked ${a.title}`,
+            subtitle: a.category,
+            timestamp: a.earnedAt,
+          })),
+        ]
+          .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
+          .slice(0, 10);
+
+        const solvedIdSet = new Set(solvedSubmissions.map((s) => s.challengeId));
+        const recommendedFiltered = recommendedChallenges.filter((ch) => !solvedIdSet.has(ch.id));
+        const overviewAdminPremium = resolveEffectiveAdminPremium(
+          u.role,
+          await getAdminPremiumConfig(),
+        );
+        let adminUnlockedRewards: Array<{
+          id: number;
+          code: string;
+          title: string;
+          description: string;
+          category: string;
+          xpBonus: number;
+          accessState: 'xp_unlocked' | 'admin_unlocked';
+        }> = [];
+        if (overviewAdminPremium.unlockPlatformRewards) {
+          const allPlatformAchs = await db.select().from(achievements).orderBy(achievements.id);
+          const earnedCodes = new Set(earnedAchievements.map((a) => a.code));
+          adminUnlockedRewards = allPlatformAchs.map((a) => ({
+            id: a.id,
+            code: a.code,
+            title: a.title,
+            description: a.description,
+            category: a.category,
+            xpBonus: a.xpBonus,
+            accessState: earnedCodes.has(a.code) ? 'xp_unlocked' : 'admin_unlocked',
+          }));
+        }
+
         playerDashboard = {
           xp: u.xp,
           level: calculateLevelFromXp(u.xp),
+          skillRating,
           globalRank: rankRow[0]?.rank ?? 1,
           completedLessonsCount: completedLessons[0]?.count ?? 0,
           completedLabsCount: completedLabs[0]?.count ?? 0,
-          solvedChallengesCount: new Set(solvedSubmissions.map((s) => s.challengeId)).size,
+          solvedChallengesCount,
+          totalChallengesCount: challengeCount[0]?.count ?? 0,
+          firstBloodCount,
           ctfPoints: u.ctfPoints,
-          dailyStreak: u.dailyStreak,
+          dailyStreak: getEffectiveStreakInfo({
+            dailyStreak: u.dailyStreak,
+            lastActiveDate: u.lastActiveDate,
+          }).currentStreak,
+          streakInfo: getEffectiveStreakInfo({
+            dailyStreak: u.dailyStreak,
+            lastActiveDate: u.lastActiveDate,
+          }),
           achievements: earnedAchievements,
+          adminUnlockedRewards,
+          adminPremium: overviewAdminPremium,
           certificates: userCerts,
-          recommendedChallenges,
+          recommendedChallenges: recommendedFiltered.length > 0 ? recommendedFiltered : recommendedChallenges,
           weakSkills,
           competitionHistory,
+          currentEvents: visibleUpcomingEvents.slice(0, 4),
+          recentActivity,
           bookStats: {
             inReadingListCount: bookProgressRows.filter((b) => b.inReadingList).length,
             bookmarkedCount: bookProgressRows.filter((b) => b.bookmarked).length,
@@ -1127,11 +2076,11 @@ export function createApiRouter(): Router {
           totalBooks: bookCount[0]?.count ?? 0,
           totalLabs: labCount[0]?.count ?? 0,
           totalChallenges: challengeCount[0]?.count ?? 0,
-          totalCompetitions: compCount[0]?.count ?? 0,
+          totalCompetitions: visibleComps.length,
           totalCampuses: campusList.length,
         },
         campuses: campusList,
-        upcomingEvents: upcomingComps,
+        upcomingEvents: visibleUpcomingEvents,
         globalAnnouncement:
           (settingsRow[0]?.valueJson?.globalAnnouncement as string) ||
           'Welcome to KALI3977 Worldwide Cybersecurity Platform.',
@@ -1181,15 +2130,38 @@ export function createApiRouter(): Router {
       skillAssessments = skillRows;
     }
 
-    const enriched = courseList.map((course) => ({
-      ...course,
-      lessons: lessonList
-        .filter((l) => l.courseId === course.id)
-        .map((l) => ({
-          ...l,
-          progress: progressByLesson.get(l.id) || null,
-        })),
-    }));
+    const academyAdminPremium = resolveEffectiveAdminPremium(
+      req.dbUser?.role,
+      await getAdminPremiumConfig(),
+    );
+
+    const enriched = courseList.map((course) => {
+      const hasPrereq = Boolean(
+        course.prerequisiteSlug ||
+          (Array.isArray(course.prerequisitesJson) && course.prerequisitesJson.length > 0),
+      );
+      return {
+        ...course,
+        adminUnlocked: Boolean(academyAdminPremium.unlockAllContent && hasPrereq),
+        lessons: lessonList
+          .filter((l) => l.courseId === course.id)
+          .map((l) => {
+            const lessonProg = progressByLesson.get(l.id) || null;
+            const completed = Boolean(lessonProg?.completed);
+            return {
+              ...l,
+              quizJson: l.quizJson
+                ? {
+                    question: l.quizJson.question,
+                    options: l.quizJson.options,
+                    ...(completed ? { explanation: l.quizJson.explanation } : {}),
+                  }
+                : l.quizJson,
+              progress: lessonProg,
+            };
+          }),
+      };
+    });
 
     const safeDiagnostics = diagList.map((d) => ({
       id: d.id,
@@ -1206,11 +2178,28 @@ export function createApiRouter(): Router {
     }));
 
     res.setHeader('X-Content-License', KALI3977_COPYRIGHT_NOTICE);
-    res.json({ courses: enriched, diagnostics: safeDiagnostics, userSkills: skillAssessments });
+    res.json({
+      courses: enriched,
+      diagnostics: safeDiagnostics,
+      userSkills: skillAssessments,
+      adminPremium: academyAdminPremium,
+    });
   });
 
   router.post('/academy/diagnostics/:slug/submit', requireAuth, requireSectionEnabled('academy'), async (req: AuthRequest, res) => {
     const u = req.dbUser!;
+    const diagRate = await checkSharedRateLimit({
+      bucketKey: `academy:diag:${u.id}`,
+      maxAttempts: 8,
+      windowMs: 10 * 60_000,
+    });
+    if (!diagRate.allowed) {
+      res.setHeader('Retry-After', String(diagRate.retryAfterSeconds));
+      return res.status(429).json({
+        error: `Too many diagnostic attempts. Wait ${diagRate.retryAfterSeconds}s before retrying.`,
+      });
+    }
+
     const slug = sanitizeText(String(req.params.slug || ''), 80);
     const [diag] = await db
       .select()
@@ -1246,33 +2235,53 @@ export function createApiRouter(): Router {
 
     const placement = evaluateDiagnosticPlacement(correctCount, diag.questionsJson.length, skipCandidates);
 
-    const [saved] = await db
-      .insert(userSkillAssessments)
-      .values({
-        userId: u.id,
-        subjectArea: diag.subjectArea,
-        verifiedLevel: placement.verifiedLevel,
-        scorePct: placement.scorePct,
-        skippedCourseSlugsJson: placement.skippedCourseSlugs,
-        completedAt: new Date(),
-      })
-      .onConflictDoUpdate({
-        target: [userSkillAssessments.userId, userSkillAssessments.subjectArea],
-        set: {
+    const { saved, xpAwarded } = await db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT id FROM users WHERE id = ${u.id} FOR UPDATE`);
+
+      const [existing] = await tx
+        .select({ id: userSkillAssessments.id })
+        .from(userSkillAssessments)
+        .where(
+          and(
+            eq(userSkillAssessments.userId, u.id),
+            eq(userSkillAssessments.subjectArea, diag.subjectArea),
+          ),
+        )
+        .limit(1);
+
+      const [upserted] = await tx
+        .insert(userSkillAssessments)
+        .values({
+          userId: u.id,
+          subjectArea: diag.subjectArea,
           verifiedLevel: placement.verifiedLevel,
           scorePct: placement.scorePct,
           skippedCourseSlugsJson: placement.skippedCourseSlugs,
           completedAt: new Date(),
-        },
-      })
-      .returning();
+        })
+        .onConflictDoUpdate({
+          target: [userSkillAssessments.userId, userSkillAssessments.subjectArea],
+          set: {
+            verifiedLevel: placement.verifiedLevel,
+            scorePct: placement.scorePct,
+            skippedCourseSlugsJson: placement.skippedCourseSlugs,
+            completedAt: new Date(),
+          },
+        })
+        .returning();
 
-    await db
-      .update(users)
-      .set({ xp: sql`${users.xp} + 75`, updatedAt: new Date() })
-      .where(eq(users.id, u.id));
+      // Award one-time diagnostic XP only on first completion with at least one verified answer
+      const award = !existing && correctCount > 0 ? 75 : 0;
+      if (award > 0) {
+        await tx
+          .update(users)
+          .set({ xp: sql`${users.xp} + ${award}`, updatedAt: new Date() })
+          .where(eq(users.id, u.id));
+      }
+      return { saved: upserted, xpAwarded: award };
+    });
 
-    res.json({ ok: true, assessment: saved, placement, review });
+    res.json({ ok: true, assessment: saved, placement, review, xpAwarded });
   });
 
   // =========================================================================
@@ -1305,7 +2314,8 @@ export function createApiRouter(): Router {
 
   router.post('/books/:bookId/progress', requireAuth, requireSectionEnabled('books'), async (req: AuthRequest, res) => {
     const u = req.dbUser!;
-    const bookId = Number(req.params.bookId);
+    const bookId = parsePositiveIntId(req.params.bookId);
+    if (!bookId) return res.status(400).json({ error: 'Invalid book ID.' });
     const [book] = await db.select().from(books).where(eq(books.id, bookId)).limit(1);
     if (!book) return res.status(404).json({ error: 'Book record not found.' });
 
@@ -1355,101 +2365,139 @@ export function createApiRouter(): Router {
 
   router.post('/academy/lessons/:lessonId/progress', requireAuth, requireSectionEnabled('academy'), async (req: AuthRequest, res) => {
     const u = req.dbUser!;
-    const lessonId = Number(req.params.lessonId);
+    const lessonId = parsePositiveIntId(req.params.lessonId);
+    if (!lessonId) {
+      return res.status(400).json({ error: 'Invalid lesson ID.' });
+    }
     const [lesson] = await db.select().from(lessons).where(eq(lessons.id, lessonId)).limit(1);
     if (!lesson) {
       return res.status(404).json({ error: 'Lesson not found.' });
     }
 
-    const selectedOption = typeof req.body.selectedOption === 'number' ? req.body.selectedOption : null;
+    const selectedOption =
+      typeof req.body.selectedOption === 'number' && Number.isInteger(req.body.selectedOption)
+        ? req.body.selectedOption
+        : null;
     const bookmarked = typeof req.body.bookmarked === 'boolean' ? req.body.bookmarked : undefined;
     const notes = typeof req.body.notes === 'string' ? sanitizeText(req.body.notes, 3000) : undefined;
 
+    const hasQuiz = Boolean(
+      lesson.quizJson && Array.isArray(lesson.quizJson.options) && lesson.quizJson.options.length > 0,
+    );
+
+    if (selectedOption !== null) {
+      const quizRate = await checkSharedRateLimit({
+        bucketKey: `academy:quiz:${u.id}:${lessonId}`,
+        maxAttempts: 15,
+        windowMs: 60_000,
+      });
+      if (!quizRate.allowed) {
+        res.setHeader('Retry-After', String(quizRate.retryAfterSeconds));
+        return res.status(429).json({
+          error: `Too many quiz attempts. Wait ${quizRate.retryAfterSeconds}s before retrying.`,
+        });
+      }
+    }
+
     let quizPassed = false;
     let quizScore = 0;
-    if (selectedOption !== null) {
+    if (selectedOption !== null && hasQuiz) {
       quizPassed = selectedOption === lesson.quizJson.correctIndex;
       quizScore = quizPassed ? 100 : 0;
     }
 
-    const existing = await db
-      .select()
-      .from(userLessonProgress)
-      .where(and(eq(userLessonProgress.userId, u.id), eq(userLessonProgress.lessonId, lessonId)))
-      .limit(1);
+    const saved = await db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT id FROM users WHERE id = ${u.id} FOR UPDATE`);
 
-    const prevCompleted = existing[0]?.completed ?? false;
-    const nowCompleted = prevCompleted || quizPassed || Boolean(req.body.markCompleted);
+      const existing = await tx
+        .select()
+        .from(userLessonProgress)
+        .where(and(eq(userLessonProgress.userId, u.id), eq(userLessonProgress.lessonId, lessonId)))
+        .limit(1);
 
-    const [saved] = await db
-      .insert(userLessonProgress)
-      .values({
-        userId: u.id,
-        lessonId,
-        completed: nowCompleted,
-        quizScore: Math.max(existing[0]?.quizScore ?? 0, quizScore),
-        bookmarked: bookmarked ?? existing[0]?.bookmarked ?? false,
-        notes: notes ?? existing[0]?.notes ?? '',
-        updatedAt: new Date(),
-      })
-      .onConflictDoUpdate({
-        target: [userLessonProgress.userId, userLessonProgress.lessonId],
-        set: {
+      const prevCompleted = existing[0]?.completed ?? false;
+      // Lessons with a quiz require passing the server-verified quiz; client markCompleted cannot bypass it
+      const nowCompleted = prevCompleted || quizPassed || (!hasQuiz && Boolean(req.body.markCompleted));
+
+      const [upserted] = await tx
+        .insert(userLessonProgress)
+        .values({
+          userId: u.id,
+          lessonId,
           completed: nowCompleted,
           quizScore: Math.max(existing[0]?.quizScore ?? 0, quizScore),
           bookmarked: bookmarked ?? existing[0]?.bookmarked ?? false,
           notes: notes ?? existing[0]?.notes ?? '',
           updatedAt: new Date(),
-        },
-      })
-      .returning();
-
-    const today = new Date().toISOString().slice(0, 10);
-    if (!prevCompleted && nowCompleted) {
-      const newStreak = u.lastActiveDate === today ? u.dailyStreak : u.dailyStreak + 1;
-      await db
-        .update(users)
-        .set({
-          xp: sql`${users.xp} + 50`,
-          dailyStreak: newStreak,
-          lastActiveDate: today,
-          updatedAt: new Date(),
         })
-        .where(eq(users.id, u.id));
+        .onConflictDoUpdate({
+          target: [userLessonProgress.userId, userLessonProgress.lessonId],
+          set: {
+            completed: nowCompleted,
+            quizScore: Math.max(existing[0]?.quizScore ?? 0, quizScore),
+            bookmarked: bookmarked ?? existing[0]?.bookmarked ?? false,
+            notes: notes ?? existing[0]?.notes ?? '',
+            updatedAt: new Date(),
+          },
+        })
+        .returning();
 
-      // Issue verified completion certificate when a Stage >= 3 course lesson is completed
-      const [course] = await db.select().from(courses).where(eq(courses.id, lesson.courseId)).limit(1);
-      if (course) {
-        const existingCert = await db
-          .select()
-          .from(certificates)
-          .where(
-            and(
-              eq(certificates.userId, u.id),
-              eq(certificates.sourceType, 'course'),
-              eq(certificates.sourceId, course.id),
-            ),
-          )
+      if (!prevCompleted && nowCompleted) {
+        const [curUser] = await tx
+          .select({ dailyStreak: users.dailyStreak, lastActiveDate: users.lastActiveDate })
+          .from(users)
+          .where(eq(users.id, u.id))
           .limit(1);
+        const streakNext = evaluateActivityStreak({
+          currentStreak: curUser?.dailyStreak,
+          lastActiveDate: curUser?.lastActiveDate,
+        });
+        await tx
+          .update(users)
+          .set({
+            xp: sql`${users.xp} + 50`,
+            dailyStreak: streakNext.dailyStreak,
+            lastActiveDate: streakNext.lastActiveDate,
+            updatedAt: new Date(),
+          })
+          .where(eq(users.id, u.id));
 
-        if (existingCert.length === 0) {
-          const verificationId = `KALI3977-ACAD-${course.stage}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
-          await db.insert(certificates).values({
-            verificationId,
-            userId: u.id,
-            title: `${course.stageTitle} — ${course.titleEn}`,
-            category: 'Learning Academy',
-            sourceType: 'course',
-            sourceId: course.id,
-          });
+        // Issue verified completion certificate when a Stage >= 3 course lesson is completed
+        const [course] = await tx.select().from(courses).where(eq(courses.id, lesson.courseId)).limit(1);
+        if (course) {
+          const existingCert = await tx
+            .select()
+            .from(certificates)
+            .where(
+              and(
+                eq(certificates.userId, u.id),
+                eq(certificates.sourceType, 'course'),
+                eq(certificates.sourceId, course.id),
+              ),
+            )
+            .limit(1);
+
+          if (existingCert.length === 0) {
+            const verificationId = `KALI3977-ACAD-${course.stage}-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+            await tx.insert(certificates).values({
+              verificationId,
+              userId: u.id,
+              title: `${course.stageTitle} — ${course.titleEn}`,
+              category: 'Learning Academy',
+              sourceType: 'course',
+              sourceId: course.id,
+            });
+          }
         }
       }
-    }
+
+      return upserted;
+    });
 
     res.json({
       progress: saved,
       quizPassed,
-      explanation: selectedOption !== null ? lesson.quizJson.explanation : null,
+      explanation: selectedOption !== null && quizPassed ? lesson.quizJson.explanation : null,
     });
   });
 
@@ -1607,9 +2655,20 @@ export function createApiRouter(): Router {
 
   router.post('/labs/:labId/verify', requireAuth, requireSectionEnabled('labs'), async (req: AuthRequest, res) => {
     const u = req.dbUser!;
-    const labId = Number(req.params.labId);
-    if (!Number.isInteger(labId) || labId <= 0) {
+    const labId = parsePositiveIntId(req.params.labId);
+    if (!labId) {
       return res.status(400).json({ error: 'Invalid lab identifier.' });
+    }
+    const labRate = await checkSharedRateLimit({
+      bucketKey: `lab:verify:${u.id}:${labId}`,
+      maxAttempts: 10,
+      windowMs: 60_000,
+    });
+    if (!labRate.allowed) {
+      res.setHeader('Retry-After', String(labRate.retryAfterSeconds));
+      return res.status(429).json({
+        error: `Too many lab verification attempts. Wait ${labRate.retryAfterSeconds}s.`,
+      });
     }
     const token = sanitizeText(String(req.body.token || ''), 120);
     const rawSelected = req.body.selectedOption;
@@ -1670,22 +2729,22 @@ export function createApiRouter(): Router {
       }
 
       if (decision.xpToAward > 0) {
-        const today = now.toISOString().slice(0, 10);
         const [currentUser] = await tx
           .select({ lastActiveDate: users.lastActiveDate, dailyStreak: users.dailyStreak })
           .from(users)
           .where(eq(users.id, u.id))
           .limit(1);
-        const newStreak =
-          currentUser?.lastActiveDate === today
-            ? currentUser.dailyStreak
-            : (currentUser?.dailyStreak ?? 0) + 1;
+        const streakNext = evaluateActivityStreak({
+          currentStreak: currentUser?.dailyStreak,
+          lastActiveDate: currentUser?.lastActiveDate,
+          now,
+        });
         await tx
           .update(users)
           .set({
             xp: sql`${users.xp} + ${decision.xpToAward}`,
-            dailyStreak: newStreak,
-            lastActiveDate: today,
+            dailyStreak: streakNext.dailyStreak,
+            lastActiveDate: streakNext.lastActiveDate,
             updatedAt: now,
           })
           .where(eq(users.id, u.id));
@@ -1721,7 +2780,291 @@ export function createApiRouter(): Router {
   // 5. CTF ARENA (Server-Side Flag Verification, Dynamic Scoring, Anti-Cheat)
   // =========================================================================
   router.get('/ctf', optionalAuth, requireSectionEnabled('ctf'), async (req: AuthRequest, res) => {
-    const rows = await db
+    const [rows, correctSolves] = await Promise.all([
+      db
+        .select({
+          id: ctfChallenges.id,
+          competitionId: ctfChallenges.competitionId,
+          slug: ctfChallenges.slug,
+          title: ctfChallenges.title,
+          category: ctfChallenges.category,
+          difficulty: ctfChallenges.difficulty,
+          description: ctfChallenges.description,
+          basePoints: ctfChallenges.basePoints,
+          currentPoints: ctfChallenges.currentPoints,
+          scoringMode: ctfChallenges.scoringMode,
+          hintsJson: ctfChallenges.hintsJson,
+          learningObjectivesJson: ctfChallenges.learningObjectivesJson,
+          relatedCourseSlug: ctfChallenges.relatedCourseSlug,
+          relatedBookTitle: ctfChallenges.relatedBookTitle,
+          referenceUrl: ctfChallenges.referenceUrl,
+          flagFormat: ctfChallenges.flagFormat,
+          unlockAfterSlug: ctfChallenges.unlockAfterSlug,
+          explanationAfterSolve: ctfChallenges.explanationAfterSolve,
+          attachmentName: ctfChallenges.attachmentName,
+          requiresIsolationInfra: ctfChallenges.requiresIsolationInfra,
+          solveCount: ctfChallenges.solveCount,
+          licenseType: ctfChallenges.licenseType,
+          contentVersion: ctfChallenges.contentVersion,
+          provenanceAuthor: ctfChallenges.provenanceAuthor,
+          createdAt: ctfChallenges.createdAt,
+          updatedAt: ctfChallenges.updatedAt,
+        })
+        .from(ctfChallenges)
+        .where(and(eq(ctfChallenges.published, true), isNull(ctfChallenges.cyberWarDifficulty)))
+        .orderBy(ctfChallenges.basePoints),
+      db
+        .select({
+          challengeId: ctfSubmissions.challengeId,
+          userId: ctfSubmissions.userId,
+          username: users.username,
+          createdAt: ctfSubmissions.createdAt,
+        })
+        .from(ctfSubmissions)
+        .innerJoin(users, eq(ctfSubmissions.userId, users.id))
+        .where(eq(ctfSubmissions.isCorrect, true))
+        .orderBy(ctfSubmissions.createdAt),
+    ]);
+
+    const firstBloodMap = resolveFirstBloodMap(correctSolves);
+    const runnerStatus = getExternalRunnerConfigStatus();
+
+    let solvedChallengeIds = new Set<number>();
+    let bookmarkedIds = new Set<number>();
+    let submissions: Array<typeof ctfSubmissions.$inferSelect> = [];
+    const unlockedHintsByChallenge = new Map<number, Map<number, number>>();
+    if (req.dbUser) {
+      const [subRows, bmkRows, hintRows] = await Promise.all([
+        db
+          .select()
+          .from(ctfSubmissions)
+          .where(eq(ctfSubmissions.userId, req.dbUser.id))
+          .orderBy(desc(ctfSubmissions.createdAt))
+          .limit(60),
+        db
+          .select({ challengeId: ctfBookmarks.challengeId })
+          .from(ctfBookmarks)
+          .where(eq(ctfBookmarks.userId, req.dbUser.id)),
+        db
+          .select()
+          .from(ctfHintUnlocks)
+          .where(eq(ctfHintUnlocks.userId, req.dbUser.id)),
+      ]);
+      submissions = subRows;
+      for (const s of submissions) {
+        if (s.isCorrect) solvedChallengeIds.add(s.challengeId);
+      }
+      bookmarkedIds = new Set(bmkRows.map((b) => b.challengeId));
+      for (const h of hintRows) {
+        if (!unlockedHintsByChallenge.has(h.challengeId)) {
+          unlockedHintsByChallenge.set(h.challengeId, new Map());
+        }
+        unlockedHintsByChallenge.get(h.challengeId)!.set(h.hintIndex, h.penaltyPoints);
+      }
+    }
+
+    const ctfAdminPremium = resolveEffectiveAdminPremium(
+      req.dbUser?.role,
+      await getAdminPremiumConfig(),
+    );
+    const solvedSlugs = new Set(rows.filter((r) => solvedChallengeIds.has(r.id)).map((r) => r.slug));
+    const slugTitleMap = new Map(rows.map((r) => [r.slug, r.title]));
+
+    const challenges = rows.map((c) => {
+      const solved = solvedChallengeIds.has(c.id);
+      const normallyUnlocked = !c.unlockAfterSlug || solvedSlugs.has(c.unlockAfterSlug);
+      const unlockedByAdmin = !normallyUnlocked && ctfAdminPremium.unlockAllContent;
+      const unlocked = normallyUnlocked || unlockedByAdmin;
+      const rawHints = Array.isArray(c.hintsJson) ? c.hintsJson : [];
+      const userHintMap = unlockedHintsByChallenge.get(c.id);
+      let myUnlockedHintPenalty = 0;
+      const progressiveHints = rawHints.map((text, idx) => {
+        const penaltyPoints = getHintPenaltyPoints(c.basePoints, idx);
+        const normallyHintUnlocked = solved || Boolean(userHintMap?.has(idx));
+        const hintUnlockedByAdmin = !normallyHintUnlocked && ctfAdminPremium.unlockAllContent;
+        const isHintUnlocked = normallyHintUnlocked || hintUnlockedByAdmin;
+        if (userHintMap?.has(idx)) {
+          myUnlockedHintPenalty += userHintMap.get(idx) || 0;
+        }
+        return {
+          index: idx,
+          penaltyPoints,
+          unlocked: isHintUnlocked,
+          unlockedByAdmin: hintUnlockedByAdmin,
+          text: isHintUnlocked ? text : null,
+        };
+      });
+      const fb = firstBloodMap.get(c.id) || null;
+      return {
+        id: c.id,
+        competitionId: c.competitionId,
+        slug: c.slug,
+        title: c.title,
+        category: c.category,
+        normalizedCategory: normalizeCtfCategory(c.category),
+        difficulty: c.difficulty,
+        estimatedMinutes: estimateChallengeMinutes(c.difficulty),
+        description: unlocked ? c.description : `Locked: solve "${slugTitleMap.get(c.unlockAfterSlug || '') || c.unlockAfterSlug}" first to unlock.`,
+        basePoints: c.basePoints,
+        currentPoints: c.currentPoints,
+        netPotentialPoints: computeNetCtfSolvePoints(c.currentPoints, myUnlockedHintPenalty),
+        myUnlockedHintPenalty,
+        scoringMode: c.scoringMode,
+        hints: progressiveHints.filter((h) => h.unlocked && h.text).map((h) => h.text as string),
+        progressiveHints,
+        hintsCount: rawHints.length,
+        learningObjectives: c.learningObjectivesJson,
+        relatedCourseSlug: c.relatedCourseSlug,
+        relatedBookTitle: c.relatedBookTitle,
+        referenceUrl: c.referenceUrl,
+        flagFormat: c.flagFormat,
+        unlockAfterSlug: c.unlockAfterSlug,
+        prerequisiteTitle: c.unlockAfterSlug ? slugTitleMap.get(c.unlockAfterSlug) || c.unlockAfterSlug : null,
+        attachmentName: unlocked ? c.attachmentName : null,
+        requiresIsolationInfra: Boolean(c.requiresIsolationInfra),
+        hostedTargetAvailable: Boolean(c.requiresIsolationInfra && runnerStatus.configured),
+        solveCount: c.solveCount,
+        firstBlood: fb,
+        solved,
+        bookmarked: bookmarkedIds.has(c.id),
+        unlocked,
+        unlockedByAdmin,
+        explanationAfterSolve:
+          solved || ctfAdminPremium.unlockAllContent ? c.explanationAfterSolve : null,
+        licenseType: c.licenseType,
+        contentVersion: c.contentVersion,
+        provenanceAuthor: c.provenanceAuthor,
+        createdAt: c.createdAt,
+        updatedAt: c.updatedAt,
+      };
+    });
+
+    res.setHeader('X-Content-License', KALI3977_COPYRIGHT_NOTICE);
+    res.json({
+      challenges,
+      submissions,
+      categories: CTF_CANONICAL_CATEGORIES,
+      externalRunner: runnerStatus,
+      externalPlatforms: EXTERNAL_CTF_PLATFORMS,
+      adminPremium: ctfAdminPremium,
+    });
+  });
+
+  router.get('/ctf/scoreboard', optionalAuth, requireSectionEnabled('ctf'), async (_req: AuthRequest, res) => {
+    const [allUsersRows, correctSolves, allPublishedChallenges] = await Promise.all([
+      db
+        .select({
+          id: users.id,
+          username: users.username,
+          displayName: users.displayName,
+          country: users.country,
+          ctfPoints: users.ctfPoints,
+          xp: users.xp,
+          dailyStreak: users.dailyStreak,
+        })
+        .from(users)
+        .where(eq(users.isBanned, false))
+        .orderBy(desc(users.ctfPoints), desc(users.xp))
+        .limit(100),
+      db
+        .select({
+          id: ctfSubmissions.id,
+          challengeId: ctfSubmissions.challengeId,
+          challengeTitle: ctfChallenges.title,
+          category: ctfChallenges.category,
+          userId: ctfSubmissions.userId,
+          username: users.username,
+          pointsAwarded: ctfSubmissions.pointsAwarded,
+          createdAt: ctfSubmissions.createdAt,
+        })
+        .from(ctfSubmissions)
+        .innerJoin(users, eq(ctfSubmissions.userId, users.id))
+        .innerJoin(ctfChallenges, eq(ctfSubmissions.challengeId, ctfChallenges.id))
+        .where(eq(ctfSubmissions.isCorrect, true))
+        .orderBy(ctfSubmissions.createdAt),
+      db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(ctfChallenges)
+        .where(and(eq(ctfChallenges.published, true), isNull(ctfChallenges.cyberWarDifficulty))),
+    ]);
+
+    const firstBloodMap = resolveFirstBloodMap(correctSolves);
+    const firstBloodCountByUser = new Map<number, number>();
+    for (const fb of firstBloodMap.values()) {
+      firstBloodCountByUser.set(fb.userId, (firstBloodCountByUser.get(fb.userId) || 0) + 1);
+    }
+
+    const solvesByUser = new Map<number, Array<{ challengeId: number; challengeTitle: string; category: string; solvedAt: Date; isFirstBlood: boolean }>>();
+    for (const s of correctSolves) {
+      const fb = firstBloodMap.get(s.challengeId);
+      const isFb = Boolean(fb && fb.userId === s.userId && fb.solvedAt === s.createdAt.toISOString());
+      if (!solvesByUser.has(s.userId)) solvesByUser.set(s.userId, []);
+      solvesByUser.get(s.userId)!.push({
+        challengeId: s.challengeId,
+        challengeTitle: s.challengeTitle,
+        category: normalizeCtfCategory(s.category),
+        solvedAt: s.createdAt,
+        isFirstBlood: isFb,
+      });
+    }
+
+    const entries = allUsersRows
+      .filter((u) => u.ctfPoints > 0 || (solvesByUser.get(u.id)?.length || 0) > 0 || u.xp > 0)
+      .map((u, idx) => {
+        const userSolves = solvesByUser.get(u.id) || [];
+        const uniqueSolved = new Set(userSolves.map((x) => x.challengeId)).size;
+        const recentSolves = [...userSolves]
+          .sort((a, b) => b.solvedAt.getTime() - a.solvedAt.getTime())
+          .slice(0, 4);
+        const lastSolveAt = recentSolves[0]?.solvedAt || null;
+        return {
+          rank: idx + 1,
+          userId: u.id,
+          username: u.username,
+          displayName: u.displayName,
+          country: u.country || 'Global',
+          ctfPoints: u.ctfPoints,
+          xp: u.xp,
+          solvedCount: uniqueSolved,
+          firstBloodCount: firstBloodCountByUser.get(u.id) || 0,
+          lastSolveAt,
+          recentSolves,
+        };
+      })
+      .sort((a, b) => b.ctfPoints - a.ctfPoints || b.solvedCount - a.solvedCount || b.xp - a.xp)
+      .map((e, i) => ({ ...e, rank: i + 1 }));
+
+    const recentFeed = [...correctSolves]
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+      .slice(0, 15)
+      .map((s) => {
+        const fb = firstBloodMap.get(s.challengeId);
+        return {
+          id: s.id,
+          challengeId: s.challengeId,
+          challengeTitle: s.challengeTitle,
+          category: normalizeCtfCategory(s.category),
+          username: s.username,
+          pointsAwarded: s.pointsAwarded,
+          isFirstBlood: Boolean(fb && fb.userId === s.userId && fb.solvedAt === s.createdAt.toISOString()),
+          solvedAt: s.createdAt,
+        };
+      });
+
+    res.json({
+      totalChallenges: allPublishedChallenges[0]?.count ?? 0,
+      topThree: entries.slice(0, 3),
+      entries,
+      recentFeed,
+      updatedAt: new Date().toISOString(),
+    });
+  });
+
+  router.get('/ctf/:challengeId', optionalAuth, requireSectionEnabled('ctf'), async (req: AuthRequest, res) => {
+    const challengeId = parsePositiveIntId(req.params.challengeId);
+    if (!challengeId) return res.status(400).json({ error: 'Invalid challenge ID.' });
+
+    const [c] = await db
       .select({
         id: ctfChallenges.id,
         competitionId: ctfChallenges.competitionId,
@@ -1742,6 +3085,7 @@ export function createApiRouter(): Router {
         unlockAfterSlug: ctfChallenges.unlockAfterSlug,
         explanationAfterSolve: ctfChallenges.explanationAfterSolve,
         attachmentName: ctfChallenges.attachmentName,
+        requiresIsolationInfra: ctfChallenges.requiresIsolationInfra,
         solveCount: ctfChallenges.solveCount,
         licenseType: ctfChallenges.licenseType,
         contentVersion: ctfChallenges.contentVersion,
@@ -1750,76 +3094,203 @@ export function createApiRouter(): Router {
         updatedAt: ctfChallenges.updatedAt,
       })
       .from(ctfChallenges)
-      .where(eq(ctfChallenges.published, true))
-      .orderBy(ctfChallenges.basePoints);
+      .where(and(eq(ctfChallenges.id, challengeId), eq(ctfChallenges.published, true)))
+      .limit(1);
+    if (!c) return res.status(404).json({ error: 'Challenge not found.' });
 
-    let solvedChallengeIds = new Set<number>();
-    let bookmarkedIds = new Set<number>();
-    let submissions: Array<typeof ctfSubmissions.$inferSelect> = [];
-    if (req.dbUser) {
-      const [subRows, bmkRows] = await Promise.all([
-        db
-          .select()
-          .from(ctfSubmissions)
-          .where(eq(ctfSubmissions.userId, req.dbUser.id))
-          .orderBy(desc(ctfSubmissions.createdAt))
-          .limit(50),
-        db
-          .select({ challengeId: ctfBookmarks.challengeId })
-          .from(ctfBookmarks)
-          .where(eq(ctfBookmarks.userId, req.dbUser.id)),
-      ]);
-      submissions = subRows;
-      for (const s of submissions) {
-        if (s.isCorrect) solvedChallengeIds.add(s.challengeId);
-      }
-      bookmarkedIds = new Set(bmkRows.map((b) => b.challengeId));
-    }
+    const [solversRows, userSubs, userHints] = await Promise.all([
+      db
+        .select({
+          userId: ctfSubmissions.userId,
+          username: users.username,
+          displayName: users.displayName,
+          pointsAwarded: ctfSubmissions.pointsAwarded,
+          createdAt: ctfSubmissions.createdAt,
+        })
+        .from(ctfSubmissions)
+        .innerJoin(users, eq(ctfSubmissions.userId, users.id))
+        .where(and(eq(ctfSubmissions.challengeId, challengeId), eq(ctfSubmissions.isCorrect, true)))
+        .orderBy(ctfSubmissions.createdAt)
+        .limit(20),
+      req.dbUser
+        ? db
+            .select({
+              id: ctfSubmissions.id,
+              submittedFlagMasked: ctfSubmissions.submittedFlagMasked,
+              isCorrect: ctfSubmissions.isCorrect,
+              pointsAwarded: ctfSubmissions.pointsAwarded,
+              createdAt: ctfSubmissions.createdAt,
+            })
+            .from(ctfSubmissions)
+            .where(and(eq(ctfSubmissions.challengeId, challengeId), eq(ctfSubmissions.userId, req.dbUser.id)))
+            .orderBy(desc(ctfSubmissions.createdAt))
+            .limit(15)
+        : Promise.resolve([]),
+      req.dbUser
+        ? db
+            .select()
+            .from(ctfHintUnlocks)
+            .where(and(eq(ctfHintUnlocks.challengeId, challengeId), eq(ctfHintUnlocks.userId, req.dbUser.id)))
+        : Promise.resolve([]),
+    ]);
 
-    const solvedSlugs = new Set(rows.filter((r) => solvedChallengeIds.has(r.id)).map((r) => r.slug));
-
-    const challenges = rows.map((c) => {
-      const solved = solvedChallengeIds.has(c.id);
-      const unlocked = !c.unlockAfterSlug || solvedSlugs.has(c.unlockAfterSlug);
+    const detailAdminPremium = resolveEffectiveAdminPremium(
+      req.dbUser?.role,
+      await getAdminPremiumConfig(),
+    );
+    const solved = userSubs.some((s) => s.isCorrect);
+    const unlockedMap = new Map(userHints.map((h) => [h.hintIndex, h.penaltyPoints]));
+    let myUnlockedHintPenalty = 0;
+    const rawHints = Array.isArray(c.hintsJson) ? c.hintsJson : [];
+    const progressiveHints = rawHints.map((text, idx) => {
+      const penaltyPoints = getHintPenaltyPoints(c.basePoints, idx);
+      const normallyHintUnlocked = solved || unlockedMap.has(idx);
+      const hintUnlockedByAdmin = !normallyHintUnlocked && detailAdminPremium.unlockAllContent;
+      const isHintUnlocked = normallyHintUnlocked || hintUnlockedByAdmin;
+      if (unlockedMap.has(idx)) myUnlockedHintPenalty += unlockedMap.get(idx) || 0;
       return {
-        id: c.id,
-        competitionId: c.competitionId,
-        slug: c.slug,
-        title: c.title,
-        category: c.category,
-        difficulty: c.difficulty,
-        description: unlocked ? c.description : `Locked: solve "${c.unlockAfterSlug}" first to unlock.`,
-        basePoints: c.basePoints,
-        currentPoints: c.currentPoints,
-        scoringMode: c.scoringMode,
-        hints: c.hintsJson,
-        learningObjectives: c.learningObjectivesJson,
-        relatedCourseSlug: c.relatedCourseSlug,
-        relatedBookTitle: c.relatedBookTitle,
-        referenceUrl: c.referenceUrl,
-        flagFormat: c.flagFormat,
-        unlockAfterSlug: c.unlockAfterSlug,
-        attachmentName: unlocked ? c.attachmentName : null,
-        solveCount: c.solveCount,
-        solved,
-        bookmarked: bookmarkedIds.has(c.id),
-        unlocked,
-        explanationAfterSolve: solved ? c.explanationAfterSolve : null,
-        licenseType: c.licenseType,
-        contentVersion: c.contentVersion,
-        provenanceAuthor: c.provenanceAuthor,
-        createdAt: c.createdAt,
-        updatedAt: c.updatedAt,
+        index: idx,
+        penaltyPoints,
+        unlocked: isHintUnlocked,
+        unlockedByAdmin: hintUnlockedByAdmin,
+        text: isHintUnlocked ? text : null,
       };
     });
 
-    res.setHeader('X-Content-License', KALI3977_COPYRIGHT_NOTICE);
-    res.json({ challenges, submissions, externalPlatforms: EXTERNAL_CTF_PLATFORMS });
+    const runnerStatus = getExternalRunnerConfigStatus();
+    const recentSolvers = solversRows.map((s, idx) => ({
+      rank: idx + 1,
+      userId: s.userId,
+      username: s.username,
+      displayName: s.displayName,
+      pointsAwarded: s.pointsAwarded,
+      solvedAt: s.createdAt,
+      isFirstBlood: idx === 0,
+    }));
+
+    res.json({
+      challenge: {
+        ...c,
+        normalizedCategory: normalizeCtfCategory(c.category),
+        estimatedMinutes: estimateChallengeMinutes(c.difficulty),
+        progressiveHints,
+        myUnlockedHintPenalty,
+        netPotentialPoints: computeNetCtfSolvePoints(c.currentPoints, myUnlockedHintPenalty),
+        solved,
+        explanationAfterSolve:
+          solved || detailAdminPremium.unlockAllContent ? c.explanationAfterSolve : null,
+        firstBlood: recentSolvers[0] || null,
+        recentSolvers,
+        submissionHistory: userSubs,
+        scoringPreview: {
+          basePoints: c.basePoints,
+          currentPoints: c.currentPoints,
+          nextSolvePoints:
+            c.scoringMode === 'dynamic'
+              ? calculateDynamicCtfPoints(c.basePoints, c.solveCount + 1)
+              : c.basePoints,
+          scoringMode: c.scoringMode,
+        },
+        targetEnvironment: {
+          mode: c.requiresIsolationInfra ? 'hosted_container' : c.attachmentName ? 'artifact_analysis' : 'analytical',
+          runnerConfigured: runnerStatus.configured,
+          statusMessage: c.requiresIsolationInfra
+            ? runnerStatus.configured
+              ? 'Isolated target runner is configured for this challenge.'
+              : 'Dynamic target container requires external isolated runner infrastructure (not yet configured on this deployment).'
+            : c.attachmentName
+              ? `Downloadable challenge artifact (${c.attachmentName}) ready for offline/local analysis.`
+              : 'Self-contained analytical challenge. Inspect the prompt and verify your flag directly.',
+        },
+      },
+    });
   });
+
+  router.post(
+    '/ctf/:challengeId/hints/:hintIndex/unlock',
+    requireAuth,
+    requireSectionEnabled('ctf'),
+    async (req: AuthRequest, res) => {
+      const u = req.dbUser!;
+      const challengeId = parsePositiveIntId(req.params.challengeId);
+      const hintIndex = Number(req.params.hintIndex);
+      if (!challengeId || !Number.isInteger(hintIndex) || hintIndex < 0) {
+        return res.status(400).json({ error: 'Invalid challenge or hint index.' });
+      }
+
+      const [challenge] = await db
+        .select({
+          id: ctfChallenges.id,
+          basePoints: ctfChallenges.basePoints,
+          currentPoints: ctfChallenges.currentPoints,
+          hintsJson: ctfChallenges.hintsJson,
+          unlockAfterSlug: ctfChallenges.unlockAfterSlug,
+        })
+        .from(ctfChallenges)
+        .where(and(eq(ctfChallenges.id, challengeId), eq(ctfChallenges.published, true)))
+        .limit(1);
+      if (!challenge) return res.status(404).json({ error: 'Challenge not found.' });
+
+      const hints = Array.isArray(challenge.hintsJson) ? challenge.hintsJson : [];
+      if (hintIndex >= hints.length) {
+        return res.status(404).json({ error: 'Hint not found for this challenge.' });
+      }
+
+      const hintAdminPremium = resolveEffectiveAdminPremium(
+        u.role,
+        await getAdminPremiumConfig(),
+      );
+      const penaltyPoints = getHintPenaltyPoints(challenge.basePoints, hintIndex);
+
+      if (hintAdminPremium.unlockAllContent) {
+        return res.json({
+          ok: true,
+          hint: {
+            index: hintIndex,
+            penaltyPoints: 0,
+            unlocked: true,
+            unlockedByAdmin: true,
+            text: hints[hintIndex],
+          },
+          totalHintPenalty: 0,
+          netPotentialPoints: challenge.currentPoints,
+        });
+      }
+
+      await db
+        .insert(ctfHintUnlocks)
+        .values({
+          userId: u.id,
+          challengeId,
+          hintIndex,
+          penaltyPoints,
+        })
+        .onConflictDoNothing();
+
+      const allUserHints = await db
+        .select()
+        .from(ctfHintUnlocks)
+        .where(and(eq(ctfHintUnlocks.userId, u.id), eq(ctfHintUnlocks.challengeId, challengeId)));
+      const totalPenalty = allUserHints.reduce((acc, h) => acc + h.penaltyPoints, 0);
+
+      res.json({
+        ok: true,
+        hint: {
+          index: hintIndex,
+          penaltyPoints,
+          unlocked: true,
+          text: hints[hintIndex],
+        },
+        totalHintPenalty: totalPenalty,
+        netPotentialPoints: computeNetCtfSolvePoints(challenge.currentPoints, totalPenalty),
+      });
+    },
+  );
 
   router.post('/ctf/:challengeId/bookmark', requireAuth, requireSectionEnabled('ctf'), async (req: AuthRequest, res) => {
     const u = req.dbUser!;
-    const challengeId = Number(req.params.challengeId);
+    const challengeId = parsePositiveIntId(req.params.challengeId);
+    if (!challengeId) return res.status(400).json({ error: 'Invalid challenge ID.' });
     const [existing] = await db
       .select()
       .from(ctfBookmarks)
@@ -1835,7 +3306,19 @@ export function createApiRouter(): Router {
 
   router.post('/ctf/:challengeId/report', requireAuth, requireSectionEnabled('ctf'), async (req: AuthRequest, res) => {
     const u = req.dbUser!;
-    const challengeId = Number(req.params.challengeId);
+    const challengeId = parsePositiveIntId(req.params.challengeId);
+    if (!challengeId) return res.status(400).json({ error: 'Invalid challenge ID.' });
+    const reportRate = await checkSharedRateLimit({
+      bucketKey: `ctf:report:${u.id}`,
+      maxAttempts: 6,
+      windowMs: 10 * 60_000,
+    });
+    if (!reportRate.allowed) {
+      res.setHeader('Retry-After', String(reportRate.retryAfterSeconds));
+      return res.status(429).json({
+        error: `Report rate limit reached. Wait ${reportRate.retryAfterSeconds}s.`,
+      });
+    }
     const reason = sanitizeText(String(req.body.reason || 'Challenge issue reported by player'), 300);
     const [report] = await db
       .insert(securityReports)
@@ -1850,9 +3333,33 @@ export function createApiRouter(): Router {
   });
 
   router.get('/ctf/:challengeId/artifact', optionalAuth, requireSectionEnabled('ctf'), async (req: AuthRequest, res) => {
-    const challengeId = Number(req.params.challengeId);
+    const challengeId = parsePositiveIntId(req.params.challengeId);
+    if (!challengeId) {
+      return res.status(400).json({ error: 'Invalid challenge ID.' });
+    }
+
+    const cacheKey = `ctf:${challengeId}`;
+    const cachedPublic = ctfArtifactCache.get(cacheKey);
+    if (cachedPublic) {
+      if (req.headers['if-none-match'] === cachedPublic.etag) {
+        return res.status(304).end();
+      }
+      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="${cachedPublic.safeFilename}"`);
+      res.setHeader('X-Content-License', cachedPublic.licenseHeader);
+      res.setHeader('ETag', cachedPublic.etag);
+      res.setHeader('Cache-Control', 'private, max-age=60');
+      return res.send(cachedPublic.content);
+    }
+
     const [ch] = await db
-      .select()
+      .select({
+        id: ctfChallenges.id,
+        attachmentName: ctfChallenges.attachmentName,
+        attachmentContent: ctfChallenges.attachmentContent,
+        licenseType: ctfChallenges.licenseType,
+        unlockAfterSlug: ctfChallenges.unlockAfterSlug,
+      })
       .from(ctfChallenges)
       .where(and(eq(ctfChallenges.id, challengeId), eq(ctfChallenges.published, true)))
       .limit(1);
@@ -1860,136 +3367,254 @@ export function createApiRouter(): Router {
       return res.status(404).json({ error: 'Challenge artifact not found.' });
     }
     if (ch.unlockAfterSlug) {
-      if (!req.dbUser) {
-        return res.status(403).json({ error: 'Sign in and solve prerequisite challenge to download artifact.' });
-      }
-      const [prereq] = await db
-        .select()
-        .from(ctfChallenges)
-        .where(eq(ctfChallenges.slug, ch.unlockAfterSlug))
-        .limit(1);
-      if (prereq) {
-        const solved = await db
-          .select({ id: ctfSubmissions.id })
-          .from(ctfSubmissions)
-          .where(
-            and(
-              eq(ctfSubmissions.userId, req.dbUser.id),
-              eq(ctfSubmissions.challengeId, prereq.id),
-              eq(ctfSubmissions.isCorrect, true),
-            ),
-          )
+      const artifactAdminPremium = resolveEffectiveAdminPremium(
+        req.dbUser?.role,
+        await getAdminPremiumConfig(),
+      );
+      if (!artifactAdminPremium.unlockAllContent) {
+        if (!req.dbUser) {
+          return res.status(403).json({ error: 'Sign in and solve prerequisite challenge to download artifact.' });
+        }
+        const [prereq] = await db
+          .select({ id: ctfChallenges.id, title: ctfChallenges.title })
+          .from(ctfChallenges)
+          .where(eq(ctfChallenges.slug, ch.unlockAfterSlug))
           .limit(1);
-        if (solved.length === 0) {
-          return res.status(403).json({ error: `Solve "${prereq.title}" first to unlock this artifact.` });
+        if (prereq) {
+          const solved = await db
+            .select({ id: ctfSubmissions.id })
+            .from(ctfSubmissions)
+            .where(
+              and(
+                eq(ctfSubmissions.userId, req.dbUser.id),
+                eq(ctfSubmissions.challengeId, prereq.id),
+                eq(ctfSubmissions.isCorrect, true),
+              ),
+            )
+            .limit(1);
+          if (solved.length === 0) {
+            return res.status(403).json({ error: `Solve "${prereq.title}" first to unlock this artifact.` });
+          }
         }
       }
     }
     const safeFilename = ch.attachmentName.replace(/[^a-zA-Z0-9._-]/g, '_');
+    const licenseHeader = sanitizeHttpHeaderValue(ch.licenseType || KALI3977_COPYRIGHT_NOTICE);
+    const etag = `"ctf-${ch.id}-${crypto.createHash('sha1').update(ch.attachmentContent).digest('hex').slice(0, 12)}"`;
+
+    if (!ch.unlockAfterSlug) {
+      ctfArtifactCache.set(cacheKey, {
+        safeFilename,
+        licenseHeader,
+        content: ch.attachmentContent,
+        etag,
+      });
+      res.setHeader('ETag', etag);
+      res.setHeader('Cache-Control', 'private, max-age=60');
+    } else {
+      res.setHeader('Cache-Control', 'no-store');
+    }
+
     res.setHeader('Content-Type', 'text/plain; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="${safeFilename}"`);
-    res.setHeader('X-Content-License', ch.licenseType || KALI3977_COPYRIGHT_NOTICE);
+    res.setHeader('X-Content-License', licenseHeader);
     res.send(ch.attachmentContent);
   });
 
   router.post('/ctf/:challengeId/submit', requireAuth, requireSectionEnabled('ctf'), async (req: AuthRequest, res) => {
     const u = req.dbUser!;
-    const challengeId = Number(req.params.challengeId);
+    const challengeId = parsePositiveIntId(req.params.challengeId);
+    if (!challengeId) {
+      return res.status(400).json({ error: 'Invalid challenge ID.' });
+    }
     const rawFlag = sanitizeText(String(req.body.flag || ''), 160);
     if (!rawFlag) {
       return res.status(400).json({ error: 'Flag submission cannot be empty.' });
     }
 
-    const rate = flagRateLimiter.check(`ctf:${u.id}:${challengeId}`, 8, 60_000);
+    const rate = await checkSharedRateLimit({
+      bucketKey: `ctf:submit:${u.id}:${challengeId}`,
+      maxAttempts: 8,
+      windowMs: 60_000,
+      lockoutMs: 2 * 60_000,
+    });
     if (!rate.allowed) {
+      res.setHeader('Retry-After', String(rate.retryAfterSeconds));
       return res.status(429).json({
         error: `Rate limit reached. Wait ${rate.retryAfterSeconds}s before submitting again.`,
       });
     }
 
-    const [challenge] = await db
+    const [challengePre] = await db
       .select()
       .from(ctfChallenges)
       .where(and(eq(ctfChallenges.id, challengeId), eq(ctfChallenges.published, true)))
       .limit(1);
-    if (!challenge) {
+    if (!challengePre) {
       return res.status(404).json({ error: 'Challenge not found.' });
     }
 
-    if (challenge.unlockAfterSlug) {
-      const [prereq] = await db
-        .select()
-        .from(ctfChallenges)
-        .where(eq(ctfChallenges.slug, challenge.unlockAfterSlug))
-        .limit(1);
-      if (prereq) {
-        const prereqSolve = await db
+    if (challengePre.unlockAfterSlug) {
+      const submitAdminPremium = resolveEffectiveAdminPremium(
+        u.role,
+        await getAdminPremiumConfig(),
+      );
+      if (!submitAdminPremium.unlockAllContent) {
+        const [prereq] = await db
           .select()
-          .from(ctfSubmissions)
-          .where(
-            and(
-              eq(ctfSubmissions.userId, u.id),
-              eq(ctfSubmissions.challengeId, prereq.id),
-              eq(ctfSubmissions.isCorrect, true),
-            ),
-          )
+          .from(ctfChallenges)
+          .where(eq(ctfChallenges.slug, challengePre.unlockAfterSlug))
           .limit(1);
-        if (prereqSolve.length === 0) {
-          return res.status(403).json({ error: `Unlock condition not met: solve ${prereq.title} first.` });
+        if (prereq) {
+          const prereqSolve = await db
+            .select()
+            .from(ctfSubmissions)
+            .where(
+              and(
+                eq(ctfSubmissions.userId, u.id),
+                eq(ctfSubmissions.challengeId, prereq.id),
+                eq(ctfSubmissions.isCorrect, true),
+              ),
+            )
+            .limit(1);
+          if (prereqSolve.length === 0) {
+            return res.status(403).json({ error: `Unlock condition not met: solve ${prereq.title} first.` });
+          }
         }
       }
     }
 
-    const alreadySolved = await db
-      .select()
-      .from(ctfSubmissions)
-      .where(
-        and(
-          eq(ctfSubmissions.userId, u.id),
-          eq(ctfSubmissions.challengeId, challengeId),
-          eq(ctfSubmissions.isCorrect, true),
-        ),
-      )
-      .limit(1);
-    if (alreadySolved.length > 0) {
-      return res.status(409).json({ error: 'You have already solved this challenge.' });
-    }
-
-    const isCorrect = verifyFlagConstantTime(rawFlag, challenge.flagHash);
+    const isCorrect = verifyFlagConstantTime(rawFlag, challengePre.flagHash);
     const suspicion = detectSuspiciousInput(rawFlag);
     const suspicionScore = suspicion.isSuspicious ? 65 : rate.remaining <= 1 ? 30 : 0;
 
-    // Look up active team for this competition if applicable
-    let teamId: number | null = null;
-    if (challenge.competitionId) {
-      const [part] = await db
+    // Serialize concurrent submissions per (challenge, user) and lock user row to eliminate double-solve XP races
+    const txResult = await db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(${challengeId}, ${u.id})`);
+      await tx.execute(sql`SELECT id FROM users WHERE id = ${u.id} FOR UPDATE`);
+
+      const [challenge] = await tx
         .select()
-        .from(roomParticipations)
+        .from(ctfChallenges)
+        .where(and(eq(ctfChallenges.id, challengeId), eq(ctfChallenges.published, true)))
+        .limit(1);
+      if (!challenge) {
+        return { kind: 'not_found' as const };
+      }
+
+      const alreadySolved = await tx
+        .select({ id: ctfSubmissions.id })
+        .from(ctfSubmissions)
         .where(
           and(
-            eq(roomParticipations.competitionId, challenge.competitionId),
-            eq(roomParticipations.userId, u.id),
+            eq(ctfSubmissions.userId, u.id),
+            eq(ctfSubmissions.challengeId, challengeId),
+            eq(ctfSubmissions.isCorrect, true),
           ),
         )
         .limit(1);
-      teamId = part?.teamId ?? null;
-    }
+      if (alreadySolved.length > 0) {
+        return { kind: 'already_solved' as const };
+      }
 
-    const pointsAwarded = isCorrect ? challenge.currentPoints : 0;
+      let teamId: number | null = null;
+      if (challenge.competitionId) {
+        const [part] = await tx
+          .select()
+          .from(roomParticipations)
+          .where(
+            and(
+              eq(roomParticipations.competitionId, challenge.competitionId),
+              eq(roomParticipations.userId, u.id),
+            ),
+          )
+          .limit(1);
+        teamId = part?.teamId ?? null;
+      }
 
-    await db.insert(ctfSubmissions).values({
-      challengeId,
-      userId: u.id,
-      teamId,
-      competitionId: challenge.competitionId,
-      submittedFlagMasked: maskFlag(rawFlag),
-      isCorrect,
-      pointsAwarded,
-      ipAddress: req.ip || '0.0.0.0',
-      suspicionScore,
+      const unlockedHints = await tx
+        .select({ penaltyPoints: ctfHintUnlocks.penaltyPoints })
+        .from(ctfHintUnlocks)
+        .where(and(eq(ctfHintUnlocks.userId, u.id), eq(ctfHintUnlocks.challengeId, challengeId)));
+      const hintPenaltyDeducted = unlockedHints.reduce((acc, h) => acc + h.penaltyPoints, 0);
+      const isFirstBlood = isCorrect && challenge.solveCount === 0;
+      const pointsAwarded = isCorrect
+        ? computeNetCtfSolvePoints(challenge.currentPoints, hintPenaltyDeducted)
+        : 0;
+
+      await tx.insert(ctfSubmissions).values({
+        challengeId,
+        userId: u.id,
+        teamId,
+        competitionId: challenge.competitionId,
+        submittedFlagMasked: maskFlag(rawFlag),
+        isCorrect,
+        pointsAwarded,
+        ipAddress: req.ip || '0.0.0.0',
+        suspicionScore,
+      });
+
+      if (!isCorrect) {
+        return { kind: 'incorrect' as const };
+      }
+
+      const newSolveCount = challenge.solveCount + 1;
+      const nextPoints =
+        challenge.scoringMode === 'dynamic'
+          ? calculateDynamicCtfPoints(challenge.basePoints, newSolveCount)
+          : challenge.basePoints;
+
+      await tx
+        .update(ctfChallenges)
+        .set({ solveCount: newSolveCount, currentPoints: nextPoints })
+        .where(eq(ctfChallenges.id, challengeId));
+
+      const [curUser] = await tx
+        .select({ dailyStreak: users.dailyStreak, lastActiveDate: users.lastActiveDate })
+        .from(users)
+        .where(eq(users.id, u.id))
+        .limit(1);
+      const ctfStreakNext = evaluateActivityStreak({
+        currentStreak: curUser?.dailyStreak,
+        lastActiveDate: curUser?.lastActiveDate,
+      });
+      await tx
+        .update(users)
+        .set({
+          xp: sql`${users.xp} + ${pointsAwarded}`,
+          ctfPoints: sql`${users.ctfPoints} + ${pointsAwarded}`,
+          dailyStreak: ctfStreakNext.dailyStreak,
+          lastActiveDate: ctfStreakNext.lastActiveDate,
+          updatedAt: new Date(),
+        })
+        .where(eq(users.id, u.id));
+
+      if (teamId) {
+        await tx
+          .update(teams)
+          .set({ score: sql`${teams.score} + ${pointsAwarded}` })
+          .where(eq(teams.id, teamId));
+      }
+
+      return {
+        kind: 'solved' as const,
+        challengeTitle: challenge.title,
+        challengeCategory: challenge.category,
+        explanationAfterSolve: challenge.explanationAfterSolve,
+        pointsAwarded,
+        hintPenaltyDeducted,
+        isFirstBlood,
+        newSolveCount,
+      };
     });
 
-    if (!isCorrect) {
+    if (txResult.kind === 'not_found') {
+      return res.status(404).json({ error: 'Challenge not found.' });
+    }
+    if (txResult.kind === 'already_solved') {
+      return res.status(409).json({ error: 'You have already solved this challenge.' });
+    }
+    if (txResult.kind === 'incorrect') {
       return res.status(400).json({
         correct: false,
         error: 'Incorrect flag. Check your analysis and try again.',
@@ -1997,54 +3622,402 @@ export function createApiRouter(): Router {
       });
     }
 
-    const newSolveCount = challenge.solveCount + 1;
-    const nextPoints =
-      challenge.scoringMode === 'dynamic'
-        ? calculateDynamicCtfPoints(challenge.basePoints, newSolveCount)
-        : challenge.basePoints;
-
-    await db
-      .update(ctfChallenges)
-      .set({ solveCount: newSolveCount, currentPoints: nextPoints })
-      .where(eq(ctfChallenges.id, challengeId));
-
-    await db
-      .update(users)
-      .set({
-        xp: sql`${users.xp} + ${pointsAwarded}`,
-        ctfPoints: sql`${users.ctfPoints} + ${pointsAwarded}`,
-        updatedAt: new Date(),
-      })
-      .where(eq(users.id, u.id));
-
-    if (teamId) {
-      await db
-        .update(teams)
-        .set({ score: sql`${teams.score} + ${pointsAwarded}` })
-        .where(eq(teams.id, teamId));
-    }
-
     await grantAchievementIfMissing(u.id, 'FIRST_BLOOD_CTF');
 
     broadcastPublicEvent('leaderboard:updated', {
       challengeId,
+      challengeTitle: txResult.challengeTitle,
+      category: normalizeCtfCategory(txResult.challengeCategory),
       solver: u.username,
-      pointsAwarded,
+      pointsAwarded: txResult.pointsAwarded,
+      isFirstBlood: txResult.isFirstBlood,
     });
 
     res.json({
       correct: true,
-      pointsAwarded,
-      explanation: challenge.explanationAfterSolve,
+      pointsAwarded: txResult.pointsAwarded,
+      hintPenaltyDeducted: txResult.hintPenaltyDeducted,
+      isFirstBlood: txResult.isFirstBlood,
+      newSolveCount: txResult.newSolveCount,
+      explanation: txResult.explanationAfterSolve,
     });
   });
+
+  // =========================================================================
+  // 5B. RAW OPS / VULNERABILITY REPORTING & CVSS 4.0 JUDGE CONSOLE
+  // =========================================================================
+  router.get('/raw-ops/targets', optionalAuth, requireSectionEnabled('ctf'), async (_req: AuthRequest, res) => {
+    const [compRows, labRows] = await Promise.all([
+      db
+        .select({
+          id: competitions.id,
+          name: competitions.name,
+          eventCode: competitions.eventCode,
+          gameMode: competitions.gameMode,
+          status: competitions.status,
+          lifecycleState: competitions.lifecycleState,
+        })
+        .from(competitions)
+        .orderBy(desc(competitions.startsAt))
+        .limit(20),
+      db
+        .select({
+          id: labs.id,
+          title: labs.title,
+          category: labs.category,
+          difficulty: labs.difficulty,
+        })
+        .from(labs)
+        .where(eq(labs.published, true))
+        .limit(12),
+    ]);
+
+    const targets = [
+      ...compRows.map((c) => ({
+        id: `comp-${c.id}`,
+        competitionId: c.id,
+        name: c.name,
+        scope: `${c.eventCode || `EVT-${c.id}`} · ${c.gameMode}`,
+        type: 'competition' as const,
+      })),
+      ...labRows.map((l) => ({
+        id: `lab-${l.id}`,
+        competitionId: null,
+        name: l.title,
+        scope: `Lab Scope · ${l.category} (${l.difficulty})`,
+        type: 'lab' as const,
+      })),
+    ];
+
+    res.json({ targets });
+  });
+
+  router.get('/raw-ops/reports', requireAuth, requireSectionEnabled('ctf'), async (req: AuthRequest, res) => {
+    const u = req.dbUser!;
+    const canJudge = hasPermission(
+      {
+        id: u.id,
+        role: u.role as UserRole,
+        permissionsJson: u.permissionsJson,
+        isSuspended: u.isSuspended,
+        isBanned: u.isBanned,
+        mfaEnabled: u.mfaEnabled,
+      },
+      'mod:review_reports',
+    );
+    const assignedEventIds =
+      u.role !== 'owner' && Array.isArray(u.permissionsJson?.eventIds)
+        ? u.permissionsJson!.eventIds!.map(Number).filter(Number.isFinite)
+        : [];
+
+    const allRows = await db
+      .select({
+        id: vulnerabilityReports.id,
+        reportCode: vulnerabilityReports.reportCode,
+        competitionId: vulnerabilityReports.competitionId,
+        reporterId: vulnerabilityReports.reporterId,
+        reporterUsername: users.username,
+        reporterDisplayName: users.displayName,
+        targetName: vulnerabilityReports.targetName,
+        targetScope: vulnerabilityReports.targetScope,
+        title: vulnerabilityReports.title,
+        affectedEndpoints: vulnerabilityReports.affectedEndpoints,
+        reproductionSteps: vulnerabilityReports.reproductionSteps,
+        securityImpact: vulnerabilityReports.securityImpact,
+        evidence: vulnerabilityReports.evidence,
+        remediation: vulnerabilityReports.remediation,
+        selfAssessedSeverity: vulnerabilityReports.selfAssessedSeverity,
+        status: vulnerabilityReports.status,
+        duplicateOfReportId: vulnerabilityReports.duplicateOfReportId,
+        assignedSeverity: vulnerabilityReports.assignedSeverity,
+        cvss4Vector: vulnerabilityReports.cvss4Vector,
+        cvss4ScoreTenths: vulnerabilityReports.cvss4Score,
+        pointsAwarded: vulnerabilityReports.pointsAwarded,
+        judgeFeedback: vulnerabilityReports.judgeFeedback,
+        reviewedById: vulnerabilityReports.reviewedById,
+        reviewedAt: vulnerabilityReports.reviewedAt,
+        reviewHistoryJson: vulnerabilityReports.reviewHistoryJson,
+        createdAt: vulnerabilityReports.createdAt,
+        updatedAt: vulnerabilityReports.updatedAt,
+      })
+      .from(vulnerabilityReports)
+      .innerJoin(users, eq(vulnerabilityReports.reporterId, users.id))
+      .where(canJudge ? undefined : eq(vulnerabilityReports.reporterId, u.id))
+      .orderBy(desc(vulnerabilityReports.createdAt))
+      .limit(100);
+
+    const scopedRows =
+      canJudge && assignedEventIds.length > 0
+        ? allRows.filter(
+            (r) =>
+              r.reporterId === u.id ||
+              (r.competitionId !== null && assignedEventIds.includes(r.competitionId)),
+          )
+        : allRows;
+
+    res.json({
+      canJudge,
+      reports: scopedRows.map((r) => ({
+        ...r,
+        cvss4Score: r.cvss4ScoreTenths !== null ? Number((r.cvss4ScoreTenths / 10).toFixed(1)) : null,
+      })),
+    });
+  });
+
+  router.post('/raw-ops/reports', requireAuth, requireSectionEnabled('ctf'), async (req: AuthRequest, res) => {
+    const u = req.dbUser!;
+    const rate = await checkSharedRateLimit({
+      bucketKey: `rawops:submit:${u.id}`,
+      maxAttempts: 6,
+      windowMs: 300_000,
+    });
+    if (!rate.allowed) {
+      res.setHeader('Retry-After', String(rate.retryAfterSeconds));
+      return res.status(429).json({
+        error: `Submission rate limit reached. Wait ${rate.retryAfterSeconds}s before submitting another report.`,
+      });
+    }
+
+    const targetName = sanitizeText(String(req.body?.targetName || ''), 160);
+    const targetScope = sanitizeText(String(req.body?.targetScope || 'Authorized Engagement Scope'), 200);
+    const title = sanitizeText(String(req.body?.title || ''), 200);
+    const affectedEndpoints = sanitizeText(String(req.body?.affectedEndpoints || ''), 1000);
+    const reproductionSteps = sanitizeText(String(req.body?.reproductionSteps || ''), 4000);
+    const securityImpact = sanitizeText(String(req.body?.securityImpact || ''), 2000);
+    const evidence = sanitizeText(String(req.body?.evidence || ''), 3000);
+    const remediation = sanitizeText(String(req.body?.remediation || ''), 2000);
+    const rawSeverity = String(req.body?.selfAssessedSeverity || 'Medium');
+    const selfAssessedSeverity = ['Low', 'Medium', 'High', 'Critical'].includes(rawSeverity)
+      ? rawSeverity
+      : 'Medium';
+    const competitionId =
+      req.body?.competitionId && Number.isFinite(Number(req.body.competitionId))
+        ? Number(req.body.competitionId)
+        : null;
+
+    if (!targetName || title.length < 5 || !affectedEndpoints || reproductionSteps.length < 15 || !securityImpact) {
+      return res.status(400).json({
+        error:
+          'Target name, title (min 5 chars), affected endpoints, reproduction steps (min 15 chars), and security impact are required.',
+      });
+    }
+
+    const reportCode = `RAWOPS-${new Date().getUTCFullYear()}-${generateSecureCode('VR', 6).replace('VR-', '')}`;
+    const [created] = await db
+      .insert(vulnerabilityReports)
+      .values({
+        reportCode,
+        competitionId,
+        reporterId: u.id,
+        targetName,
+        targetScope,
+        title,
+        affectedEndpoints,
+        reproductionSteps,
+        securityImpact,
+        evidence,
+        remediation,
+        selfAssessedSeverity,
+        status: 'submitted',
+        reviewHistoryJson: [
+          {
+            action: 'SUBMITTED',
+            actorId: u.id,
+            actorUsername: u.username,
+            actorRole: u.role,
+            previousStatus: 'new',
+            nextStatus: 'submitted',
+            severity: selfAssessedSeverity,
+            cvssScore: null,
+            cvssVector: null,
+            pointsAwarded: 0,
+            feedback: `Initial vulnerability report submitted (${selfAssessedSeverity}).`,
+            timestamp: new Date().toISOString(),
+          },
+        ],
+      })
+      .returning();
+
+    res.status(201).json({
+      report: {
+        ...created,
+        reporterUsername: u.username,
+        reporterDisplayName: u.displayName,
+        cvss4Score: null,
+      },
+    });
+  });
+
+  router.patch(
+    '/raw-ops/reports/:id/review',
+    requireAuth,
+    requirePermission('mod:review_reports'),
+    async (req: AuthRequest, res) => {
+      const actor = req.dbUser!;
+      const reportId = parsePositiveIntId(req.params.id);
+      if (!reportId) return res.status(400).json({ error: 'Invalid report ID.' });
+
+      const [existing] = await db
+        .select()
+        .from(vulnerabilityReports)
+        .where(eq(vulnerabilityReports.id, reportId))
+        .limit(1);
+      if (!existing) return res.status(404).json({ error: 'Vulnerability report not found.' });
+
+      const assignedEventIds =
+        actor.role !== 'owner' && Array.isArray(actor.permissionsJson?.eventIds)
+          ? actor.permissionsJson!.eventIds!.map(Number).filter(Number.isFinite)
+          : [];
+      if (
+        actor.role !== 'owner' &&
+        assignedEventIds.length > 0 &&
+        existing.competitionId !== null &&
+        !assignedEventIds.includes(existing.competitionId)
+      ) {
+        return res.status(403).json({
+          error: `Forbidden: Judge is not assigned to competition #${existing.competitionId}.`,
+        });
+      }
+
+      const nextStatus = String(req.body?.status || existing.status);
+      const allowedStatuses = ['submitted', 'triage', 'valid', 'duplicate', 'invalid', 'resolved'];
+      if (!allowedStatuses.includes(nextStatus)) {
+        return res.status(400).json({ error: 'Invalid report review status.' });
+      }
+
+      const cvss4Vector = sanitizeText(String(req.body?.cvss4Vector || existing.cvss4Vector || ''), 160);
+      let cvss4ScoreTenths: number | null = existing.cvss4Score;
+      let assignedSeverity: string | null = existing.assignedSeverity;
+
+      if (cvss4Vector) {
+        const evalResult = evaluateCvss4Vector(cvss4Vector);
+        if (!evalResult) {
+          return res.status(400).json({
+            error: 'Invalid CVSS 4.0 vector string. Expected CVSS:4.0/AV:.../AC:.../AT:.../PR:.../UI:.../VC:.../VI:.../VA:.../SC:.../SI:.../SA:...',
+          });
+        }
+        cvss4ScoreTenths = Math.round(evalResult.score * 10);
+        assignedSeverity = evalResult.severity;
+      } else if (req.body?.assignedSeverity) {
+        const sev = String(req.body.assignedSeverity);
+        if (['None', 'Low', 'Medium', 'High', 'Critical'].includes(sev)) {
+          assignedSeverity = sev;
+        }
+      }
+
+      const requestedPoints =
+        req.body?.pointsAwarded !== undefined
+          ? Math.max(0, Math.min(5000, Math.round(Number(req.body.pointsAwarded) || 0)))
+          : nextStatus === 'valid' || nextStatus === 'resolved'
+            ? cvss4ScoreTenths !== null
+              ? suggestRawOpsPointsFromCvss(cvss4ScoreTenths / 10)
+              : existing.pointsAwarded
+            : 0;
+      const finalPoints = nextStatus === 'valid' || nextStatus === 'resolved' ? requestedPoints : 0;
+      const pointsDelta = finalPoints - (existing.pointsAwarded || 0);
+      const judgeFeedback = sanitizeText(String(req.body?.judgeFeedback || existing.judgeFeedback || ''), 2000);
+      const duplicateOfReportId =
+        nextStatus === 'duplicate' && req.body?.duplicateOfReportId
+          ? parsePositiveIntId(req.body.duplicateOfReportId)
+          : null;
+
+      const nextHistory = [
+        ...(Array.isArray(existing.reviewHistoryJson) ? existing.reviewHistoryJson : []),
+        {
+          action: 'REVIEWED',
+          actorId: actor.id,
+          actorUsername: actor.username,
+          actorRole: actor.role,
+          previousStatus: existing.status,
+          nextStatus,
+          severity: assignedSeverity || existing.selfAssessedSeverity,
+          cvssScore: cvss4ScoreTenths !== null ? Number((cvss4ScoreTenths / 10).toFixed(1)) : null,
+          cvssVector: cvss4Vector || null,
+          pointsAwarded: finalPoints,
+          feedback: judgeFeedback || `Status updated to ${nextStatus}.`,
+          timestamp: new Date().toISOString(),
+        },
+      ];
+
+      const [updated] = await db
+        .update(vulnerabilityReports)
+        .set({
+          status: nextStatus,
+          duplicateOfReportId,
+          assignedSeverity,
+          cvss4Vector: cvss4Vector || null,
+          cvss4Score: cvss4ScoreTenths,
+          pointsAwarded: finalPoints,
+          judgeFeedback,
+          reviewedById: actor.id,
+          reviewedAt: new Date(),
+          reviewHistoryJson: nextHistory,
+          updatedAt: new Date(),
+        })
+        .where(eq(vulnerabilityReports.id, reportId))
+        .returning();
+
+      if (pointsDelta !== 0) {
+        await db
+          .update(users)
+          .set({
+            xp: sql`GREATEST(0, ${users.xp} + ${pointsDelta})`,
+            ctfPoints: sql`GREATEST(0, ${users.ctfPoints} + ${pointsDelta})`,
+            updatedAt: new Date(),
+          })
+          .where(eq(users.id, existing.reporterId));
+      }
+
+      await db.insert(notifications).values({
+        userId: existing.reporterId,
+        type: 'competition',
+        title: `Raw Ops Report ${existing.reportCode} Reviewed`,
+        body: `Status: ${nextStatus.toUpperCase()}${assignedSeverity ? ` · ${assignedSeverity}` : ''}${cvss4ScoreTenths !== null ? ` (CVSS 4.0: ${(cvss4ScoreTenths / 10).toFixed(1)})` : ''}${finalPoints > 0 ? ` · +${finalPoints} pts` : ''}.`,
+      });
+      broadcastUserNotification(existing.reporterId, {
+        type: 'rawops_review',
+        reportCode: existing.reportCode,
+        status: nextStatus,
+        pointsAwarded: finalPoints,
+      });
+
+      await recordAuditLog({
+        actorId: actor.id,
+        actorEmail: actor.email,
+        action: 'RAW_OPS_REPORT_REVIEWED',
+        resourceType: 'vulnerability_report',
+        resourceId: String(reportId),
+        competitionId: existing.competitionId,
+        newStateJson: {
+          status: nextStatus,
+          assignedSeverity,
+          cvss4Vector: cvss4Vector || null,
+          cvss4Score: cvss4ScoreTenths !== null ? Number((cvss4ScoreTenths / 10).toFixed(1)) : null,
+          pointsAwarded: finalPoints,
+        },
+        ipAddress: req.ip,
+      });
+
+      res.json({
+        report: {
+          ...updated,
+          cvss4Score:
+            updated.cvss4Score !== null ? Number((updated.cvss4Score / 10).toFixed(1)) : null,
+        },
+      });
+    },
+  );
 
   // =========================================================================
   // 6. MULTIPLAYER ARENA (Distinct Room Code + Team Code System)
   // =========================================================================
   router.get('/arena', optionalAuth, requireSectionEnabled('arena'), async (req: AuthRequest, res) => {
     const [compList, roomList, teamList, partCounts] = await Promise.all([
-      db.select().from(competitions).where(eq(competitions.visibility, 'public')).orderBy(desc(competitions.startsAt)),
+      db
+        .select()
+        .from(competitions)
+        .where(and(eq(competitions.visibility, 'public'), eq(competitions.participationMode, 'team')))
+        .orderBy(desc(competitions.startsAt)),
       db.select().from(rooms),
       db
         .select({
@@ -2226,8 +4199,14 @@ export function createApiRouter(): Router {
         .where(eq(users.id, u.id));
     }
 
-    const joinRate = arenaJoinRateLimiter.check(`join:${u.id}`, 10, 60_000);
+    const joinRate = await checkSharedRateLimit({
+      bucketKey: `arena:join:${u.id}`,
+      maxAttempts: 10,
+      windowMs: 60_000,
+      lockoutMs: 5 * 60_000,
+    });
     if (!joinRate.allowed) {
+      res.setHeader('Retry-After', String(joinRate.retryAfterSeconds));
       return res.status(429).json({
         error: `Too many join attempts. Wait ${joinRate.retryAfterSeconds}s before trying again.`,
       });
@@ -2247,6 +4226,13 @@ export function createApiRouter(): Router {
     if (room) {
       const [c] = await db.select().from(competitions).where(eq(competitions.id, room.competitionId)).limit(1);
       comp = c ?? null;
+    }
+
+    if (comp && comp.participationMode === 'solo_only') {
+      return res.status(400).json({
+        error: `${comp.name} is an Individual / Solo-only competition. Team participation and Team Codes are disabled — please register in the CYBER WAR Solo Event Portal using only the Room Code.`,
+        code: 'SOLO_ONLY_COMPETITION',
+      });
     }
 
     let currentRoomParticipants = 0;
@@ -2497,14 +4483,20 @@ export function createApiRouter(): Router {
 
   router.post('/chat/channels/:channelId/messages', requireAuth, requireSectionEnabled('arena'), async (req: AuthRequest, res) => {
     const u = req.dbUser!;
-    const chatRate = chatRateLimiter.check(`chat:${u.id}`, 20, 60_000);
+    const chatRate = await checkSharedRateLimit({
+      bucketKey: `arena:chat:${u.id}`,
+      maxAttempts: 20,
+      windowMs: 60_000,
+    });
     if (!chatRate.allowed) {
+      res.setHeader('Retry-After', String(chatRate.retryAfterSeconds));
       return res.status(429).json({
         error: `Message rate limit reached. Wait ${chatRate.retryAfterSeconds}s.`,
       });
     }
 
-    const channelId = Number(req.params.channelId);
+    const channelId = parsePositiveIntId(req.params.channelId);
+    if (!channelId) return res.status(400).json({ error: 'Invalid channel ID.' });
     const content = sanitizeText(String(req.body.content || ''), 1200);
     if (!content) return res.status(400).json({ error: 'Message content cannot be empty.' });
 
@@ -2568,7 +4560,8 @@ export function createApiRouter(): Router {
 
   router.delete('/chat/messages/:messageId', requireAuth, requireSectionEnabled('arena'), async (req: AuthRequest, res) => {
     const u = req.dbUser!;
-    const messageId = Number(req.params.messageId);
+    const messageId = parsePositiveIntId(req.params.messageId);
+    if (!messageId) return res.status(400).json({ error: 'Invalid message ID.' });
     const [msg] = await db.select().from(chatMessages).where(eq(chatMessages.id, messageId)).limit(1);
     if (!msg) return res.status(404).json({ error: 'Message not found.' });
 
@@ -2727,7 +4720,12 @@ export function createApiRouter(): Router {
         .from(tournamentRegistrations)
         .innerJoin(teams, eq(tournamentRegistrations.teamId, teams.id)),
     ]);
-    res.json({ tournaments: tList, registrations: regs });
+    res.json({
+      tournaments: tList,
+      registrations: regs,
+      eventFormats: getEventFormatCatalog(getExternalRunnerConfigStatus().configured),
+      externalRunner: getExternalRunnerConfigStatus(),
+    });
   });
 
   router.post('/tournaments/:id/register', requireAuth, requireSectionEnabled('tournaments'), async (req: AuthRequest, res) => {
@@ -3073,11 +5071,23 @@ export function createApiRouter(): Router {
   // 10B. INTELLECTUAL PROPERTY VIOLATION, TAKEDOWN & DISPUTE ENDPOINTS
   // =========================================================================
   router.post('/ip-reports', optionalAuth, async (req: AuthRequest, res) => {
+    const ipKey = sanitizeText(req.ip || 'unknown', 64);
+    const submitRate = await checkSharedRateLimit({
+      bucketKey: `ip-report:submit:${ipKey}`,
+      maxAttempts: 5,
+      windowMs: 60 * 60_000,
+    });
+    if (!submitRate.allowed) {
+      res.setHeader('Retry-After', String(submitRate.retryAfterSeconds));
+      return res.status(429).json({
+        error: `Too many IP report submissions from this network. Retry in ${submitRate.retryAfterSeconds}s.`,
+      });
+    }
     const check = validateIpReportInput((req.body || {}) as Record<string, unknown>);
     if (!check.valid || !check.data) {
       return res.status(400).json({ error: check.error || 'Invalid IP report submission.' });
     }
-    const referenceCode = `KALI-IP-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+    const referenceCode = `KALI-IP-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
     const [created] = await db
       .insert(ipViolationReports)
       .values({
@@ -3122,6 +5132,18 @@ export function createApiRouter(): Router {
   });
 
   router.get('/ip-reports/status/:referenceCode', async (req, res) => {
+    const ipKey = sanitizeText(req.ip || 'unknown', 64);
+    const lookupRate = await checkSharedRateLimit({
+      bucketKey: `ip-report:status:${ipKey}`,
+      maxAttempts: 15,
+      windowMs: 10 * 60_000,
+    });
+    if (!lookupRate.allowed) {
+      res.setHeader('Retry-After', String(lookupRate.retryAfterSeconds));
+      return res.status(429).json({
+        error: `Too many case status lookups. Retry in ${lookupRate.retryAfterSeconds}s.`,
+      });
+    }
     const referenceCode = sanitizeText(String(req.params.referenceCode || ''), 30).toUpperCase();
     const email = sanitizeText(String(req.query.email || ''), 160).toLowerCase();
     if (!referenceCode || !email) {
@@ -3182,6 +5204,7 @@ export function createApiRouter(): Router {
     requireAuth,
     requirePermission('admin:view_analytics'),
     async (req: AuthRequest, res) => {
+      try {
       const search = sanitizeText(String(req.query.q || ''), 80);
       const today = new Date().toISOString().slice(0, 10);
       const [
@@ -3228,11 +5251,15 @@ export function createApiRouter(): Router {
           .leftJoin(campuses, eq(users.campusId, campuses.id))
           .where(
             search
-              ? or(ilike(users.email, `%${search}%`), ilike(users.username, `%${search}%`))
+              ? or(
+                  ilike(users.email, `%${search}%`),
+                  ilike(users.username, `%${search}%`),
+                  ilike(users.displayName, `%${search}%`),
+                )
               : undefined,
           )
           .orderBy(desc(users.createdAt))
-          .limit(80),
+          .limit(200),
         db.select({ count: sql<number>`count(*)::int` }).from(users),
         db
           .select({ count: sql<number>`count(*)::int` })
@@ -3426,19 +5453,68 @@ export function createApiRouter(): Router {
         db.select().from(ipViolationReports).orderBy(desc(ipViolationReports.createdAt)).limit(40),
       ]);
 
+      const actor = req.dbUser!;
+      const actorRole = actor.role as UserRole;
+      const isOwner = actorRole === 'owner';
+      const assignedEventIds =
+        !isOwner && Array.isArray(actor.permissionsJson?.eventIds)
+          ? actor.permissionsJson!.eventIds!.map(Number).filter(Number.isFinite)
+          : [];
+      const actorPrincipal = {
+        id: actor.id,
+        role: actorRole,
+        permissionsJson: actor.permissionsJson,
+        isSuspended: actor.isSuspended,
+        isBanned: actor.isBanned,
+        mfaEnabled: actor.mfaEnabled,
+      };
+      const canManageUsers = hasPermission(actorPrincipal, 'admin:manage_users');
+      const canViewSecurity = hasPermission(actorPrincipal, 'admin:view_security');
+      const canManageSettings = hasPermission(actorPrincipal, 'admin:platform_settings');
+
+      const scopedComps =
+        assignedEventIds.length > 0
+          ? allComps.filter((c) => assignedEventIds.includes(c.id))
+          : allComps;
+      const scopedCompIdSet = new Set(scopedComps.map((c) => c.id));
+      const scopedRooms =
+        assignedEventIds.length > 0
+          ? allRooms.filter((r) => r.competitionId !== null && scopedCompIdSet.has(r.competitionId))
+          : allRooms;
+      const scopedTeams =
+        assignedEventIds.length > 0
+          ? allTeams.filter((t) => t.competitionId !== null && scopedCompIdSet.has(t.competitionId))
+          : allTeams;
+      const scopedParticipants =
+        assignedEventIds.length > 0
+          ? participantsList.filter((p) => scopedCompIdSet.has(p.competitionId))
+          : participantsList;
+      const scopedLogs =
+        assignedEventIds.length > 0
+          ? logs.filter((l) => l.competitionId !== null && scopedCompIdSet.has(l.competitionId))
+          : logs;
+
       const tmCountMap = new Map(teamMembersCounts.map((t) => [t.teamId, t.count]));
       const sessCountMap = new Map(activeSessionCounts.map((s) => [s.userId, s.count]));
-      const abuseEventsRecent = logs.filter(
+      const abuseEventsRecent = scopedLogs.filter(
         (l) => l.action === 'ABUSE_RATE_LIMIT_EXCEEDED' || l.action === 'SCRAPING_BURST_DETECTED',
       ).length;
 
       res.json({
+        roleScope: {
+          role: actorRole,
+          isOwner,
+          assignedEventIds,
+          canManageUsers,
+          canViewSecurity,
+          canManageSettings,
+        },
         metrics: {
-          totalUsers: userCountRow[0]?.count ?? 0,
+          totalUsers: canManageUsers ? userCountRow[0]?.count ?? 0 : scopedParticipants.length,
           activeUsersToday: activeTodayRow[0]?.count ?? 0,
           totalCampuses: allCampuses.length,
-          activeRooms: allRooms.filter((r) => r.isActive && !r.isLocked).length,
-          activeTeams: allTeams.filter((t) => t.isActive && !t.isSuspended).length,
+          activeRooms: scopedRooms.filter((r) => r.isActive && !r.isLocked).length,
+          activeTeams: scopedTeams.filter((t) => t.isActive && !t.isSuspended).length,
           totalCourses: allCourses.length,
           totalBooks: allBooks.length,
           completedLessons: completedLessonRow[0]?.count ?? 0,
@@ -3449,19 +5525,21 @@ export function createApiRouter(): Router {
           openAppeals: allAppeals.filter((a) => a.status === 'open').length,
           openIpReports: allIpReports.filter((r) => r.status === 'open' || r.status === 'under_review' || r.status === 'disputed').length,
         },
-        users: allUsers.map((u) => ({
-          ...u,
-          activeSessionsCount: sessCountMap.get(u.id) ?? 0,
-        })),
-        competitions: allComps,
-        rooms: allRooms,
-        teams: allTeams.map((t) => ({
+        users: canManageUsers
+          ? allUsers.map((u) => ({
+              ...u,
+              activeSessionsCount: sessCountMap.get(u.id) ?? 0,
+            }))
+          : [],
+        competitions: scopedComps,
+        rooms: scopedRooms,
+        teams: scopedTeams.map((t) => ({
           ...t,
           memberCount: tmCountMap.get(t.id) ?? 0,
         })),
-        participants: participantsList,
+        participants: scopedParticipants,
         campuses: allCampuses,
-        campusVerificationRequests: campusVerifRows,
+        campusVerificationRequests: canManageUsers ? campusVerifRows : [],
         courses: allCourses.map((c) => ({
           ...c,
           lessons: allLessons.filter((l) => l.courseId === c.id),
@@ -3472,26 +5550,171 @@ export function createApiRouter(): Router {
         tournaments: allTournaments,
         chatChannels: allChannels,
         reportedMessages,
-        loginHistory: recentLogins,
-        auditLogs: logs,
+        loginHistory: canViewSecurity ? recentLogins : [],
+        auditLogs: canViewSecurity || assignedEventIds.length > 0 ? scopedLogs : [],
         securityReports: reports,
-        ipViolationReports: allIpReports,
+        ipViolationReports: canViewSecurity ? allIpReports : [],
         appeals: allAppeals,
         certificates: allCerts,
-        settings: settings[0]?.valueJson ?? {},
-        permissionsMatrix: permRow[0]?.valueJson ?? {},
-        securityPosture: {
-          sourcemapDisabledInBuild: true,
-          xPoweredByDisabled: true,
-          cacheNoStoreSensitiveRoutes: true,
-          flagHmacSecretConfigured: Boolean(process.env.FLAG_HMAC_SECRET),
-          ownerEmailConfiguredServerSide: true,
-          antiScrapingActive: true,
-          abuseEventsRecent,
-          brandNotice: KALI3977_BRAND_NOTICE,
-          copyrightNotice: KALI3977_COPYRIGHT_NOTICE,
-        },
+        settings: canManageSettings ? settings[0]?.valueJson ?? {} : {},
+        permissionsMatrix: canManageSettings ? permRow[0]?.valueJson ?? {} : {},
+        securityPosture: canViewSecurity
+          ? {
+              sourcemapDisabledInBuild: true,
+              xPoweredByDisabled: true,
+              cacheNoStoreSensitiveRoutes: true,
+              flagHmacSecretConfigured: Boolean(process.env.FLAG_HMAC_SECRET),
+              ownerEmailConfiguredServerSide: true,
+              antiScrapingActive: true,
+              abuseEventsRecent,
+              brandNotice: KALI3977_BRAND_NOTICE,
+              copyrightNotice: KALI3977_COPYRIGHT_NOTICE,
+            }
+          : null,
       });
+      } catch (err) {
+        logStructuredError('admin.overview_failed', err);
+        res.status(500).json({
+          error: 'Unable to load administrative overview from the database right now. Please retry.',
+        });
+      }
+    },
+  );
+
+  router.get(
+    '/admin/users/:userId',
+    requireAuth,
+    requirePermission('admin:view_analytics'),
+    async (req: AuthRequest, res) => {
+      try {
+        const targetId = parsePositiveIntId(req.params.userId);
+        if (!targetId) {
+          return res.status(400).json({ error: 'Invalid user ID.' });
+        }
+
+        const [target] = await db
+          .select({
+            id: users.id,
+            email: users.email,
+            emailVerified: users.emailVerified,
+            username: users.username,
+            displayName: users.displayName,
+            role: users.role,
+            campusId: users.campusId,
+            campusName: campuses.name,
+            campusVerificationStatus: users.campusVerificationStatus,
+            campusVerificationMethod: users.campusVerificationMethod,
+            xp: users.xp,
+            ctfPoints: users.ctfPoints,
+            dailyStreak: users.dailyStreak,
+            mfaEnabled: users.mfaEnabled,
+            isSuspended: users.isSuspended,
+            isBanned: users.isBanned,
+            suspensionReason: users.suspensionReason,
+            lastActiveDate: users.lastActiveDate,
+            createdAt: users.createdAt,
+            updatedAt: users.updatedAt,
+          })
+          .from(users)
+          .leftJoin(campuses, eq(users.campusId, campuses.id))
+          .where(eq(users.id, targetId))
+          .limit(1);
+
+        if (!target) {
+          return res.status(404).json({ error: 'User not found.' });
+        }
+
+        const [
+          sessionsRows,
+          loginsRows,
+          membershipsRows,
+          ctfSolvedRow,
+          lessonsCompletedRow,
+          labsCompletedRow,
+          recentAuditRows,
+        ] = await Promise.all([
+          db
+            .select({
+              id: userSessions.id,
+              sessionId: userSessions.sessionId,
+              userAgent: userSessions.userAgent,
+              ipAddress: userSessions.ipAddress,
+              revoked: userSessions.revoked,
+              mfaVerified: userSessions.mfaVerified,
+              expiresAt: userSessions.expiresAt,
+              createdAt: userSessions.createdAt,
+            })
+            .from(userSessions)
+            .where(eq(userSessions.userId, targetId))
+            .orderBy(desc(userSessions.createdAt))
+            .limit(10),
+          db
+            .select()
+            .from(loginHistory)
+            .where(eq(loginHistory.userId, targetId))
+            .orderBy(desc(loginHistory.createdAt))
+            .limit(10),
+          db
+            .select({
+              teamId: teamMembers.teamId,
+              teamName: teams.name,
+              teamCode: teams.teamCode,
+              roleInTeam: teamMembers.roleInTeam,
+              removalStatus: teamMembers.removalStatus,
+              competitionId: teamMembers.competitionId,
+            })
+            .from(teamMembers)
+            .innerJoin(teams, eq(teamMembers.teamId, teams.id))
+            .where(eq(teamMembers.userId, targetId)),
+          db
+            .select({ count: sql<number>`count(distinct ${ctfSubmissions.challengeId})::int` })
+            .from(ctfSubmissions)
+            .where(and(eq(ctfSubmissions.userId, targetId), eq(ctfSubmissions.isCorrect, true))),
+          db
+            .select({ count: sql<number>`count(*)::int` })
+            .from(userLessonProgress)
+            .where(and(eq(userLessonProgress.userId, targetId), eq(userLessonProgress.completed, true))),
+          db
+            .select({ count: sql<number>`count(*)::int` })
+            .from(labSessions)
+            .where(and(eq(labSessions.userId, targetId), eq(labSessions.status, 'completed'))),
+          db
+            .select({
+              id: auditLogs.id,
+              action: auditLogs.action,
+              actorEmail: auditLogs.actorEmail,
+              resourceType: auditLogs.resourceType,
+              resourceId: auditLogs.resourceId,
+              createdAt: auditLogs.createdAt,
+            })
+            .from(auditLogs)
+            .where(
+              or(
+                eq(auditLogs.actorId, targetId),
+                and(eq(auditLogs.resourceType, 'user'), eq(auditLogs.resourceId, String(targetId))),
+              ),
+            )
+            .orderBy(desc(auditLogs.createdAt))
+            .limit(12),
+        ]);
+
+        return res.json({
+          user: target,
+          stats: {
+            solvedChallenges: ctfSolvedRow[0]?.count ?? 0,
+            completedLessons: lessonsCompletedRow[0]?.count ?? 0,
+            completedLabs: labsCompletedRow[0]?.count ?? 0,
+            activeSessions: sessionsRows.filter((s) => !s.revoked).length,
+          },
+          sessions: sessionsRows,
+          loginHistory: loginsRows,
+          memberships: membershipsRows,
+          recentAudit: recentAuditRows,
+        });
+      } catch (err) {
+        logStructuredError('admin.user_detail_failed', err);
+        return res.status(500).json({ error: 'Unable to load user details right now.' });
+      }
     },
   );
 
@@ -3570,6 +5793,9 @@ export function createApiRouter(): Router {
       const [updated] = await db.update(users).set(patch).where(eq(users.id, targetId)).returning();
       if (action === 'ban' || action === 'suspend' || action === 'revoke_sessions') {
         await db.update(userSessions).set({ revoked: true }).where(eq(userSessions.userId, targetId));
+        handleUserSessionsRevoked(targetId);
+        disconnectUserSockets(targetId);
+        await broadcastPresence();
       }
 
       await recordAuditLog({
@@ -3595,6 +5821,9 @@ export function createApiRouter(): Router {
       const actor = req.dbUser!;
       const targetId = Number(req.params.userId);
       await db.update(userSessions).set({ revoked: true }).where(eq(userSessions.userId, targetId));
+      handleUserSessionsRevoked(targetId);
+      disconnectUserSockets(targetId);
+      await broadcastPresence();
       await recordAuditLog({
         actorId: actor.id,
         actorEmail: actor.email,
@@ -3718,7 +5947,7 @@ export function createApiRouter(): Router {
   router.delete(
     '/admin/competitions/:id/participants/:userId',
     requireAuth,
-    requirePermission('admin:manage_rooms'),
+    requirePermission('admin:manage_rooms', (r) => Number(r.params.id)),
     async (req: AuthRequest, res) => {
       const actor = req.dbUser!;
       const compId = Number(req.params.id);
@@ -4317,7 +6546,7 @@ export function createApiRouter(): Router {
   router.post(
     '/admin/competitions/:id/control',
     requireAuth,
-    requirePermission('admin:manage_rules'),
+    requirePermission('admin:manage_rules', (r) => Number(r.params.id)),
     async (req: AuthRequest, res) => {
       const actor = req.dbUser!;
       const compId = Number(req.params.id);
@@ -4618,6 +6847,7 @@ export function createApiRouter(): Router {
         .set(patch)
         .where(eq(ctfChallenges.id, id))
         .returning();
+      ctfArtifactCache.invalidatePrefix(`ctf:${id}`);
       await recordAuditLog({
         actorId: actor.id,
         actorEmail: actor.email,
@@ -4844,6 +7074,26 @@ export function createApiRouter(): Router {
         newStateJson: valueJson,
         ipAddress: req.ip,
       });
+
+      // Sync legacy maintenanceMode toggle with canonical Maintenance Mode store
+      try {
+        const currentMaintenance = await getMaintenanceConfig(true);
+        if (currentMaintenance.enabled !== valueJson.maintenanceMode) {
+          const { current: updatedMaintenance } = await updateMaintenanceConfig(
+            { id: actor.id, email: actor.email, role: actor.role },
+            { enabled: valueJson.maintenanceMode },
+            req.ip || null,
+          );
+          const pubStatus = toPublicMaintenanceStatus(updatedMaintenance);
+          if (pubStatus.active) {
+            enforceMaintenanceOnActiveSockets(updatedMaintenance, pubStatus);
+          } else {
+            broadcastMaintenanceStatusUpdate(pubStatus);
+          }
+        }
+      } catch {
+        // Non-fatal sync
+      }
 
       res.json({ settings: saved.valueJson });
     },
@@ -5235,6 +7485,13 @@ export function createApiRouter(): Router {
     requireAuth,
     requirePermission('admin:export_reports'),
     async (_req, res) => {
+      const cached = adminCsvExportCache.get('analytics_csv');
+      if (cached) {
+        res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+        res.setHeader('Content-Disposition', 'attachment; filename="kali3977-analytics.csv"');
+        return res.send(cached);
+      }
+
       const board = await db
         .select({
           username: users.username,
@@ -5251,14 +7508,16 @@ export function createApiRouter(): Router {
       const rows = board
         .map((r) =>
           [r.username, r.displayName, r.role, r.country, r.xp, r.ctfPoints]
-            .map((v) => `"${String(v).replace(/"/g, '""')}"`)
+            .map((v) => escapeSafeCsvCell(v))
             .join(','),
         )
         .join('\n');
 
+      const csvBody = header + rows;
+      adminCsvExportCache.set('analytics_csv', csvBody);
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
       res.setHeader('Content-Disposition', 'attachment; filename="kali3977-analytics.csv"');
-      res.send(header + rows);
+      res.send(csvBody);
     },
   );
 
@@ -5595,6 +7854,11 @@ export function createApiRouter(): Router {
           },
         });
 
+      await syncPlatformDefaultLearningLevelFromSectionPanel(
+        nextConfig.defaultLearningExperience,
+        actor.id,
+      );
+
       await recordAuditLog({
         actorId: actor.id,
         actorEmail: actor.email,
@@ -5610,12 +7874,147 @@ export function createApiRouter(): Router {
     },
   );
 
+  // Admin Platform Defaults & Global Settings (Persistent, Selective Propagation, Audited)
+  router.get(
+    '/admin/platform-defaults',
+    requireAuth,
+    requirePermission('admin:view_analytics'),
+    async (req: AuthRequest, res) => {
+      const actor = req.dbUser!;
+      const [{ defaults, updatedAt, updatedByEmail }, recentLogs] = await Promise.all([
+        getPlatformDefaults(),
+        getPlatformDefaultsAuditLogs(30),
+      ]);
+      const canEdit = hasPermission(
+        {
+          id: actor.id,
+          role: actor.role as UserRole,
+          isSuspended: actor.isSuspended,
+          isBanned: actor.isBanned,
+          mfaEnabled: actor.mfaEnabled,
+          permissionsJson: actor.permissionsJson,
+        },
+        'admin:platform_settings',
+      );
+      res.json({
+        defaults,
+        initialDefaults: getInitialPlatformDefaults(),
+        updatedAt,
+        updatedByEmail,
+        canEdit,
+        auditLogs: recentLogs,
+      });
+    },
+  );
+
+  router.post(
+    '/admin/platform-defaults',
+    requireAuth,
+    requirePermission('admin:platform_settings'),
+    async (req: AuthRequest, res) => {
+      const actor = req.dbUser!;
+      const { defaults: currentDefaults } = await getPlatformDefaults();
+      const rawDefaults =
+        req.body && typeof req.body === 'object' && 'defaults' in req.body
+          ? req.body.defaults
+          : req.body;
+      const validation = validatePlatformDefaultsInput(rawDefaults, currentDefaults);
+      if (!validation.ok) {
+        return res.status(400).json({
+          error: validation.errors.join(' '),
+          validationErrors: validation.errors,
+        });
+      }
+
+      const applyScope = normalizeApplyScope(req.body?.applyScope, 'new_users_only');
+      if (applyScope === 'all_users' && req.body?.confirmGlobalOverwrite !== true) {
+        return res.status(400).json({
+          error: 'Explicit confirmation is required before applying changes to all users.',
+        });
+      }
+
+      const result = await saveAndPropagatePlatformDefaults({
+        actorId: actor.id,
+        actorEmail: actor.email,
+        nextDefaults: validation.defaults,
+        applyScope,
+        action: 'PLATFORM_DEFAULTS_UPDATED',
+        ipAddress: req.ip,
+      });
+
+      const recentLogs = await getPlatformDefaultsAuditLogs(30);
+      res.json({
+        ok: true,
+        defaults: result.defaults,
+        applyScope,
+        changedKeys: result.changedKeys,
+        affectedUsersCount: result.affectedUsersCount,
+        auditLogs: recentLogs,
+      });
+    },
+  );
+
+  router.post(
+    '/admin/platform-defaults/reset',
+    requireAuth,
+    requirePermission('admin:platform_settings'),
+    async (req: AuthRequest, res) => {
+      const actor = req.dbUser!;
+      const applyScope = normalizeApplyScope(req.body?.applyScope, 'new_users_only');
+      if (applyScope === 'all_users' && req.body?.confirmGlobalOverwrite !== true) {
+        return res.status(400).json({
+          error: 'Explicit confirmation is required before resetting preferences for all users.',
+        });
+      }
+
+      const result = await saveAndPropagatePlatformDefaults({
+        actorId: actor.id,
+        actorEmail: actor.email,
+        nextDefaults: getInitialPlatformDefaults(),
+        applyScope,
+        action: 'PLATFORM_DEFAULTS_RESET',
+        ipAddress: req.ip,
+      });
+
+      const recentLogs = await getPlatformDefaultsAuditLogs(30);
+      res.json({
+        ok: true,
+        defaults: result.defaults,
+        applyScope,
+        changedKeys: result.changedKeys,
+        affectedUsersCount: result.affectedUsersCount,
+        auditLogs: recentLogs,
+      });
+    },
+  );
+
+  // Mount Live Online Players & Presence Router (/api/presence/* and /api/admin/presence*)
+  router.use(createPresenceRouter());
+
   // Mount Games Arena Sub-Router (/api/games/*)
   router.use('/games', createGamesRouter());
 
   // Mount Learn KALI Sub-Routers (/api/learn-kali/* and /api/admin/learn-kali/*)
   router.use('/learn-kali', createLearnKaliRouter());
   router.use('/admin/learn-kali', createLearnKaliAdminRouter());
+
+  // Mount CYBER WAR Solo Competition Routers (/api/cyber-war/* and /api/admin/cyber-war/*)
+  router.use('/cyber-war', createCyberWarRouter());
+  router.use('/admin/cyber-war', createCyberWarAdminRouter());
+
+  // Mount Feature Controls, Unified Competition Discovery, Engagement & Genuine User Activity Router
+  router.use(createFeatureControlsRouter());
+
+  // Mount 3D Player Character & Super Admin Character Studio Routers
+  router.use('/character', createCharacterRouter());
+  router.use('/admin/character-studio', createCharacterStudioAdminRouter());
+
+  // Mount Interactive Cybersecurity Game HUD & Super Admin Dashboard Studio Routers
+  router.use('/dashboard', createDashboardRouter());
+  router.use('/admin/dashboard-studio', createDashboardStudioAdminRouter());
+
+  // Mount Isolated Integrated Terminal Router (/api/terminal/*)
+  router.use('/terminal', createTerminalRouter());
 
   return router;
 }

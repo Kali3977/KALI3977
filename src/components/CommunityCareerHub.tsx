@@ -38,7 +38,14 @@ const COMMUNITY_TOPICS = [
   'Team Discovery',
 ];
 
-export const CommunityView: React.FC = () => {
+export interface CommunityNavigationIntent {
+  view: 'hub' | 'discussions' | 'events';
+  nonce: number;
+}
+
+export const CommunityView: React.FC<{
+  navigationIntent?: CommunityNavigationIntent | null;
+}> = ({ navigationIntent }) => {
   const { user, loginWithGoogle, apiFetch } = useAuth();
   const [posts, setPosts] = useState<CommunityPost[]>([]);
   const [topic, setTopic] = useState('Blue Team');
@@ -76,6 +83,16 @@ export const CommunityView: React.FC = () => {
     void loadPosts();
   }, [filterTopic]);
 
+  useEffect(() => {
+    if (!navigationIntent) return;
+    if (navigationIntent.view === 'events') {
+      setFilterTopic('Weekly Challenges');
+      setTopic('Weekly Challenges');
+    } else {
+      setFilterTopic('All');
+    }
+  }, [navigationIntent?.view, navigationIntent?.nonce]);
+
   const handlePublish = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user) return loginWithGoogle();
@@ -111,32 +128,52 @@ export const CommunityView: React.FC = () => {
   };
 
   const handleSaveEdit = async (postId: number) => {
-    await apiFetch(`/api/community/${postId}`, {
-      method: 'PATCH',
-      body: JSON.stringify({ title: editTitle, body: editBody }),
-    });
-    setEditingId(null);
-    await loadPosts();
+    setError(null);
+    try {
+      await apiFetch(`/api/community/${postId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ title: editTitle, body: editBody }),
+      });
+      setEditingId(null);
+      await loadPosts();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to save discussion edits');
+    }
   };
 
   const handleDeletePost = async (postId: number) => {
-    await apiFetch(`/api/community/${postId}`, { method: 'DELETE' });
-    await loadPosts();
+    setError(null);
+    try {
+      await apiFetch(`/api/community/${postId}`, { method: 'DELETE' });
+      await loadPosts();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to delete discussion');
+    }
   };
 
   const handleReportPost = async (postId: number) => {
     if (!user) return loginWithGoogle();
-    await apiFetch(`/api/community/${postId}/report`, {
-      method: 'POST',
-      body: JSON.stringify({ reason: 'Flagged by community member' }),
-    });
-    setStatusNotice('Discussion reported for moderator review.');
+    setError(null);
+    try {
+      await apiFetch(`/api/community/${postId}/report`, {
+        method: 'POST',
+        body: JSON.stringify({ reason: 'Flagged by community member' }),
+      });
+      setStatusNotice('Discussion reported for moderator review.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to report discussion');
+    }
   };
 
   const handleUpvote = async (id: number) => {
     if (!user) return loginWithGoogle();
-    await apiFetch(`/api/community/${id}/upvote`, { method: 'POST' });
-    await loadPosts();
+    setError(null);
+    try {
+      await apiFetch(`/api/community/${id}/upvote`, { method: 'POST' });
+      await loadPosts();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to upvote discussion');
+    }
   };
 
   const isStaff = Boolean(user && ['owner', 'event_admin', 'moderator'].includes(user.role));
@@ -153,7 +190,7 @@ export const CommunityView: React.FC = () => {
       </div>
 
       {/* Filter & Search Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-3">
         <div className="flex flex-wrap gap-1.5">
           {['All', ...COMMUNITY_TOPICS].map((t) => (
             <button
@@ -163,7 +200,7 @@ export const CommunityView: React.FC = () => {
               className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                 filterTopic === t
                   ? 'bg-emerald-500 text-slate-950 font-semibold'
-                  : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-kali-elevated'
               }`}
             >
               {t}
@@ -185,7 +222,7 @@ export const CommunityView: React.FC = () => {
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search discussions..."
               aria-label="Search community discussions"
-              className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] pl-8 pr-3 py-1.5 text-xs"
+              className="w-full rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg pl-8 pr-3 py-1.5 text-xs"
             />
           </div>
           <button
@@ -203,10 +240,33 @@ export const CommunityView: React.FC = () => {
         </div>
       )}
 
+      {filterTopic === 'Weekly Challenges' && (
+        <section
+          id="community-events"
+          className="rounded-xl border border-emerald-500/30 bg-emerald-500/[0.06] dark:bg-kali-accent/10 p-4 flex flex-wrap items-center justify-between gap-3"
+        >
+          <div className="space-y-0.5">
+            <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100">
+              Community Events &amp; Weekly Challenges
+            </h2>
+            <p className="text-xs text-slate-600 dark:text-slate-300">
+              Explore weekly community challenge discussions, study sessions, and collaborative write-ups.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setFilterTopic('All')}
+            className="rounded-lg border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-kali-elevated shrink-0"
+          >
+            Show All Topics
+          </button>
+        </section>
+      )}
+
       <div className="grid gap-6 lg:grid-cols-12">
         <form
           onSubmit={handlePublish}
-          className="lg:col-span-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 space-y-3 h-fit"
+          className="lg:col-span-4 rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-5 space-y-3 h-fit"
         >
           <div className="flex items-center gap-2">
             <MessageSquarePlus className="h-4 w-4 text-emerald-500" />
@@ -217,7 +277,7 @@ export const CommunityView: React.FC = () => {
             aria-label="Discussion Topic"
             value={topic}
             onChange={(e) => setTopic(e.target.value)}
-            className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2 text-xs"
+            className="w-full rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2 text-xs"
           >
             {COMMUNITY_TOPICS.map((t) => (
               <option key={t}>{t}</option>
@@ -229,7 +289,7 @@ export const CommunityView: React.FC = () => {
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             placeholder="Discussion title"
-            className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2 text-sm"
+            className="w-full rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2 text-sm"
             required
           />
 
@@ -238,7 +298,7 @@ export const CommunityView: React.FC = () => {
             value={body}
             onChange={(e) => setBody(e.target.value)}
             placeholder="Share a write-up, study group invite, research note, or portfolio showcase..."
-            className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2 text-sm"
+            className="w-full rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2 text-sm"
             required
           />
 
@@ -252,7 +312,7 @@ export const CommunityView: React.FC = () => {
           </button>
         </form>
 
-        <div className="lg:col-span-8 space-y-4">
+        <div id="community-discussions" className="lg:col-span-8 space-y-4">
           {loading && posts.length === 0 ? (
             <LoadingState
               title="Loading Community Discussions..."
@@ -266,7 +326,7 @@ export const CommunityView: React.FC = () => {
               onRetry={() => void loadPosts()}
             />
           ) : posts.length === 0 ? (
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-8 text-sm text-slate-500">
+            <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-8 text-sm text-slate-500">
               No community discussions match your filter yet. Start the first thread on the left!
             </div>
           ) : (
@@ -276,7 +336,7 @@ export const CommunityView: React.FC = () => {
               return (
                 <div
                   key={p.id}
-                  className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 space-y-3"
+                  className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-5 space-y-3"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
                     <span>
@@ -287,7 +347,7 @@ export const CommunityView: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => handleUpvote(p.id)}
-                        className="inline-flex items-center gap-1 rounded-md border border-slate-200 dark:border-slate-800 px-2.5 py-1 hover:border-emerald-500 text-xs font-mono tabular-nums"
+                        className="inline-flex items-center gap-1 rounded-md border border-slate-200 dark:border-kali-border px-2.5 py-1 hover:border-emerald-500 text-xs font-mono tabular-nums"
                       >
                         <ThumbsUp className="h-3 w-3 text-emerald-500" />
                         {p.upvotes}
@@ -333,13 +393,13 @@ export const CommunityView: React.FC = () => {
                         type="text"
                         value={editTitle}
                         onChange={(e) => setEditTitle(e.target.value)}
-                        className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-1.5 text-sm"
+                        className="w-full rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-1.5 text-sm"
                       />
                       <textarea
                         rows={3}
                         value={editBody}
                         onChange={(e) => setEditBody(e.target.value)}
-                        className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] p-2.5 text-sm"
+                        className="w-full rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg p-2.5 text-sm"
                       />
                       <div className="flex gap-2">
                         <button
@@ -368,11 +428,11 @@ export const CommunityView: React.FC = () => {
                   )}
 
                   {/* Replies Thread */}
-                  <div className="border-t border-slate-200 dark:border-slate-800 pt-3 space-y-2">
+                  <div className="border-t border-slate-200 dark:border-kali-border pt-3 space-y-2">
                     {p.replies?.map((r) => (
                       <div
                         key={r.id}
-                        className="rounded-lg bg-slate-50 dark:bg-[#0A0D12] border border-slate-200 dark:border-slate-800 px-3 py-2 text-xs"
+                        className="rounded-lg bg-slate-50 dark:bg-kali-bg border border-slate-200 dark:border-kali-border px-3 py-2 text-xs"
                       >
                         <span className="font-semibold text-slate-900 dark:text-slate-100">
                           {r.authorName}
@@ -388,11 +448,11 @@ export const CommunityView: React.FC = () => {
                         onChange={(e) => setReplyDrafts((prev) => ({ ...prev, [p.id]: e.target.value }))}
                         placeholder={user ? 'Write a reply...' : 'Sign in to reply'}
                         aria-label={`Reply to ${p.title}`}
-                        className="min-w-0 flex-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-1.5 text-xs"
+                        className="min-w-0 flex-1 rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-1.5 text-xs"
                       />
                       <button
                         type="submit"
-                        className="inline-flex items-center justify-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
+                        className="inline-flex items-center justify-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-medium hover:bg-slate-100 dark:hover:bg-kali-elevated shrink-0"
                       >
                         <Send className="h-3 w-3" />
                         Reply
@@ -616,7 +676,7 @@ export const CareerHubView: React.FC = () => {
       </div>
 
       {/* Domain & Search Controls */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-3">
         <div className="flex flex-wrap gap-1.5">
           {['All', 'Offensive', 'Defensive', 'Engineering & Cloud', 'Research & Governance'].map((d) => (
             <button
@@ -626,7 +686,7 @@ export const CareerHubView: React.FC = () => {
               className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                 domainFilter === d
                   ? 'bg-emerald-500 text-slate-950 font-semibold'
-                  : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-kali-elevated'
               }`}
             >
               {d}
@@ -641,7 +701,7 @@ export const CareerHubView: React.FC = () => {
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Filter specializations..."
             aria-label="Filter career specializations"
-            className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] pl-8 pr-3 py-1.5 text-xs"
+            className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg pl-8 pr-3 py-1.5 text-xs"
           />
         </div>
       </div>
@@ -657,7 +717,7 @@ export const CareerHubView: React.FC = () => {
               className={`w-full text-left rounded-xl border px-4 py-3 transition-colors ${
                 active.id === role.id
                   ? 'border-emerald-500 bg-emerald-500/10'
-                  : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] hover:border-slate-300 dark:hover:border-slate-700'
+                  : 'border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface hover:border-slate-300 dark:hover:border-kali-border-strong'
               }`}
             >
               <p className="text-[11px] font-mono text-cyan-500">{role.domain}</p>
@@ -670,38 +730,38 @@ export const CareerHubView: React.FC = () => {
 
         {/* Active Specialization Blueprint */}
         <div className="lg:col-span-7 space-y-5">
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-6 space-y-4">
-            <div className="flex items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-3">
+          <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-6 space-y-4">
+            <div className="flex items-center justify-between gap-2 border-b border-slate-200 dark:border-kali-border pb-3">
               <div className="flex items-center gap-2">
                 <Briefcase className="h-4 w-4 text-cyan-500" />
                 <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
                   {active.title}
                 </h2>
               </div>
-              <span className="font-mono text-xs text-emerald-500">{active.domain}</span>
+              <span className="font-mono text-xs text-emerald-800 dark:text-emerald-400">{active.domain}</span>
             </div>
 
-            <div className="space-y-3 text-sm text-slate-600 dark:text-slate-300">
+            <div className="space-y-3 text-sm text-slate-700 dark:text-slate-300">
               <div>
-                <p className="text-xs font-semibold uppercase tracking-wider text-cyan-500">Curriculum Alignment</p>
+                <p className="text-xs font-semibold uppercase tracking-wider text-cyan-800 dark:text-cyan-400">Curriculum Alignment</p>
                 <p className="mt-0.5">{active.stages}</p>
               </div>
               <div>
-                <p className="text-xs font-semibold uppercase tracking-wider text-emerald-500">Core Technical Skills</p>
+                <p className="text-xs font-semibold uppercase tracking-wider text-emerald-800 dark:text-emerald-400">Core Technical Skills</p>
                 <p className="mt-0.5">{active.skills}</p>
               </div>
               <div>
-                <p className="text-xs font-semibold uppercase tracking-wider text-violet-400">GitHub Portfolio Project</p>
+                <p className="text-xs font-semibold uppercase tracking-wider text-violet-800 dark:text-violet-300">GitHub Portfolio Project</p>
                 <p className="mt-0.5">{active.project}</p>
               </div>
               <div>
-                <p className="text-xs font-semibold uppercase tracking-wider text-amber-500">Interview Readiness Focus</p>
+                <p className="text-xs font-semibold uppercase tracking-wider text-amber-800 dark:text-amber-300">Interview Readiness Focus</p>
                 <p className="mt-0.5">{active.interview}</p>
               </div>
             </div>
           </div>
 
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-6 space-y-3">
+          <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-6 space-y-3">
             <h2 className="font-display text-base font-semibold">Resume, GitHub & Certification Alignment</h2>
             <div className="space-y-2.5 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
               <p>

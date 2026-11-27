@@ -30,6 +30,8 @@ import { useAuth } from '../context/AuthContext';
 import { validateMissionCommandSequence } from '../lib/kali/simulator';
 import { LearnKaliTerminal } from './LearnKaliTerminal';
 import { LoadErrorState, LoadingState } from './LoadingState';
+import { copyTextToClipboard } from '../lib/clipboard';
+import { isSafeExternalUrl } from '../lib/domain/rich-text';
 
 interface KaliLevelItem {
   id: number;
@@ -197,6 +199,7 @@ export const LearnKaliHub: React.FC = () => {
     loginWithGoogle,
     apiFetch,
     refreshProfile,
+    setActivitySection,
   } = useAuth();
   const [data, setData] = useState<LearnKaliPayload | null>(null);
   const [loading, setLoading] = useState(true);
@@ -221,10 +224,26 @@ export const LearnKaliHub: React.FC = () => {
   const [envMode, setEnvMode] = useState<'simulator' | 'microvm'>('simulator');
   const [externalRun, setExternalRun] = useState<{ nonce: number; command: string } | null>(null);
   const [copiedCmdKey, setCopiedCmdKey] = useState<string | null>(null);
+  const [copyNotice, setCopyNotice] = useState<string | null>(null);
   const [expandedOutputs, setExpandedOutputs] = useState<Record<string, boolean>>({});
   const [expandedExplains, setExpandedExplains] = useState<Record<string, boolean>>({});
   const [expandedHints, setExpandedHints] = useState<Record<string, boolean>>({});
   const terminalSectionRef = useRef<HTMLDivElement | null>(null);
+
+  const handleCopyCommand = (cmdKey: string, commandText: string) => {
+    void copyTextToClipboard(commandText).then((ok) => {
+      if (ok) {
+        setCopiedCmdKey(cmdKey);
+        setCopyNotice(`Command copied: ${commandText}`);
+        setTimeout(() => {
+          setCopiedCmdKey((c) => (c === cmdKey ? null : c));
+          setCopyNotice((cur) => (cur === `Command copied: ${commandText}` ? null : cur));
+        }, 1800);
+      } else {
+        setCopyNotice('Clipboard access blocked by browser permissions.');
+      }
+    });
+  };
 
   const loadLearnKali = async () => {
     setLoading(true);
@@ -248,6 +267,16 @@ export const LearnKaliHub: React.FC = () => {
   useEffect(() => {
     void loadLearnKali();
   }, [user?.id]);
+
+  useEffect(() => {
+    setActivitySection(tab === 'terminal' ? 'terminal' : 'learn-kali');
+  }, [tab, setActivitySection]);
+
+  useEffect(() => {
+    return () => {
+      setActivitySection('learn-kali');
+    };
+  }, [setActivitySection]);
 
   const toolProgressMap = useMemo(() => {
     const map = new Map<number, ToolProgressItem>();
@@ -442,16 +471,16 @@ export const LearnKaliHub: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Adaptive Light/Dark Learn KALI Header */}
-      <div className="rounded-2xl border border-emerald-500/25 bg-white dark:bg-gradient-to-br dark:from-slate-950 dark:via-[#0D1520] dark:to-[#081A1F] p-4 sm:p-6 text-slate-900 dark:text-slate-100 space-y-5 min-w-0">
+      <div className="rounded-2xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-4 sm:p-6 text-slate-900 dark:text-kali-text space-y-5 min-w-0">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div className="space-y-2 max-w-2xl min-w-0">
             <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-600 dark:text-emerald-300">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-800 dark:text-emerald-300">
                 <Gamepad2 className="h-3.5 w-3.5 shrink-0" />
                 Learn KALI · 100% Free Interactive Training
               </span>
-              <span className="text-slate-400">·</span>
-              <span className="font-mono text-cyan-600 dark:text-cyan-300">
+              <span className="text-slate-500 dark:text-kali-muted">·</span>
+              <span className="font-mono text-cyan-800 dark:text-cyan-300">
                 {runnerOnline && envMode === 'microvm'
                   ? 'Mode: Dedicated Kali MicroVM'
                   : 'Mode: Educational Browser Simulator'}
@@ -460,41 +489,41 @@ export const LearnKaliHub: React.FC = () => {
             <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white">
               Learn KALI — Linux Foundations to Security Operator
             </h1>
-            <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+            <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
               Learn Linux commands, install packages with <code className="font-mono">apt</code>, inspect tools flag by flag, and run safe simulations right inside your browser.
             </p>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 w-full lg:w-auto kali-keep-cols">
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/80 px-3.5 py-2.5">
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">Operator Rank</p>
-              <p className="font-display text-base font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
+            <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-surface/80 px-3.5 py-2.5">
+              <p className="text-[11px] text-slate-600 dark:text-kali-muted">Operator Rank</p>
+              <p className="font-display text-base font-bold text-emerald-800 dark:text-emerald-400 tabular-nums">
                 Lv.{data?.userLevelSummary.currentLevel.levelNumber ?? 1}
               </p>
             </div>
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/80 px-3.5 py-2.5">
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">Tool Catalog</p>
-              <p className="font-display text-base font-bold text-cyan-600 dark:text-cyan-300 tabular-nums">
+            <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-surface/80 px-3.5 py-2.5">
+              <p className="text-[11px] text-slate-600 dark:text-kali-muted">Tool Catalog</p>
+              <p className="font-display text-base font-bold text-cyan-800 dark:text-cyan-300 tabular-nums">
                 {data?.tools.length ?? 0} Tools
               </p>
             </div>
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/80 px-3.5 py-2.5">
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">Missions Cleared</p>
-              <p className="font-display text-base font-bold text-violet-600 dark:text-violet-300 tabular-nums">
+            <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-surface/80 px-3.5 py-2.5">
+              <p className="text-[11px] text-slate-600 dark:text-kali-muted">Missions Cleared</p>
+              <p className="font-display text-base font-bold text-violet-800 dark:text-violet-300 tabular-nums">
                 {completedMissionsCount}/{data?.missions.length ?? 0}
               </p>
             </div>
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/80 px-3.5 py-2.5">
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">Avg Mastery</p>
-              <p className="font-display text-base font-bold text-amber-600 dark:text-amber-300 tabular-nums">{avgMastery}%</p>
+            <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-surface/80 px-3.5 py-2.5">
+              <p className="text-[11px] text-slate-600 dark:text-kali-muted">Avg Mastery</p>
+              <p className="font-display text-base font-bold text-amber-800 dark:text-amber-300 tabular-nums">{avgMastery}%</p>
             </div>
           </div>
         </div>
 
         {/* Honest Execution Environment Status (Never show disconnected VM as an available option) */}
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 px-4 py-2.5 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-surface/80 px-4 py-2.5 text-xs">
           <div className="flex flex-wrap items-center gap-2">
-            <Server className="h-4 w-4 text-emerald-500 shrink-0" />
+            <Server className="h-4 w-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
             <span className="font-semibold text-slate-800 dark:text-slate-200">Execution Environment:</span>
             {runnerOnline ? (
               <>
@@ -504,7 +533,7 @@ export const LearnKaliHub: React.FC = () => {
                   className={`rounded-lg px-2.5 py-1 font-medium transition-colors ${
                     envMode === 'simulator'
                       ? 'bg-emerald-500 text-slate-950 font-semibold'
-                      : 'border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                      : 'border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200'
                   }`}
                 >
                   Browser Educational Simulator
@@ -515,19 +544,19 @@ export const LearnKaliHub: React.FC = () => {
                   className={`rounded-lg px-2.5 py-1 font-medium transition-colors ${
                     envMode === 'microvm'
                       ? 'bg-cyan-500 text-slate-950 font-semibold'
-                      : 'border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                      : 'border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200'
                   }`}
                 >
                   Real Kali MicroVM Runner
                 </button>
               </>
             ) : (
-              <span className="rounded-lg bg-emerald-500/15 border border-emerald-500/30 px-2.5 py-1 font-semibold text-emerald-600 dark:text-emerald-300">
+              <span className="rounded-lg bg-emerald-500/15 border border-emerald-500/30 px-2.5 py-1 font-semibold text-emerald-800 dark:text-emerald-300">
                 Browser Educational Simulator Active
               </span>
             )}
           </div>
-          <span className="text-slate-500 dark:text-slate-400">
+          <span className="text-slate-600 dark:text-kali-muted">
             {runnerOnline
               ? 'MicroVM lab runner connected and ready.'
               : 'Safe in-browser Linux & Kali sandbox active by default (dedicated Kali Linux VM not provisioned).'}
@@ -535,21 +564,21 @@ export const LearnKaliHub: React.FC = () => {
         </div>
 
         {/* XP Level Progress Bar */}
-        <div className="space-y-1.5 border-t border-slate-200 dark:border-slate-800/80 pt-4">
+        <div className="space-y-1.5 border-t border-slate-200 dark:border-kali-border/80 pt-4">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <span className="font-semibold text-emerald-600 dark:text-emerald-300">
+            <span className="font-semibold text-emerald-800 dark:text-emerald-300">
               {data?.userLevelSummary.currentLevel.title || 'Level 1 — Linux Rookie'}
             </span>
-            <span className="text-slate-500 dark:text-slate-400">
+            <span className="text-slate-600 dark:text-kali-muted">
               {user ? `${user.xp} XP` : 'Sign in with Google to track XP & unlock badges'}
               {data?.userLevelSummary.nextLevel
                 ? ` · Next: ${data.userLevelSummary.nextLevel.title} (${data.userLevelSummary.nextLevel.xpRequired} XP)`
                 : ' · Max Tier Unlocked'}
             </span>
           </div>
-          <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
+          <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-kali-elevated">
             <div
-              className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-cyan-400 transition-all"
+              className="h-full rounded-full bg-emerald-500 dark:bg-kali-accent transition-all"
               style={{ width: `${data?.userLevelSummary.progressPercent ?? 10}%` }}
             />
           </div>
@@ -557,7 +586,7 @@ export const LearnKaliHub: React.FC = () => {
       </div>
 
       {/* Mode Switcher */}
-      <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-1.5 min-w-0">
+      <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-1.5 min-w-0">
         {[
           { id: 'skill_tree', label: 'Skill Tree & Levels (1–8)', icon: Compass },
           { id: 'catalog', label: `Tool Library (${data?.tools.length ?? 0})`, icon: Wrench },
@@ -576,7 +605,7 @@ export const LearnKaliHub: React.FC = () => {
               className={`inline-flex max-w-full items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors min-h-[36px] ${
                 active
                   ? 'bg-emerald-500 text-slate-950 font-semibold'
-                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-kali-elevated'
               }`}
             >
               <Icon className="h-3.5 w-3.5 shrink-0" />
@@ -589,6 +618,15 @@ export const LearnKaliHub: React.FC = () => {
       {statusNotice && (
         <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-xs sm:text-sm text-emerald-600 dark:text-emerald-300">
           {statusNotice}
+        </div>
+      )}
+      {copyNotice && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-2.5 text-xs font-medium text-emerald-700 dark:text-emerald-300"
+        >
+          {copyNotice}
         </div>
       )}
       {error && (
@@ -613,7 +651,7 @@ export const LearnKaliHub: React.FC = () => {
                   className={`rounded-xl border p-5 space-y-3 transition-colors ${
                     lvl.levelNumber === userLevel
                       ? 'border-emerald-500/60 bg-emerald-500/5 dark:bg-emerald-500/5'
-                      : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F]'
+                      : 'border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface'
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
@@ -647,13 +685,13 @@ export const LearnKaliHub: React.FC = () => {
                   </ul>
 
                   {levelTools.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5 border-t border-slate-200 dark:border-slate-800 pt-3">
+                    <div className="flex flex-wrap gap-1.5 border-t border-slate-200 dark:border-kali-border pt-3">
                       {levelTools.map((tool) => (
                         <button
                           key={tool.slug}
                           type="button"
                           onClick={() => openToolPage(tool.slug)}
-                          className="rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0A0D12] px-2.5 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:border-emerald-500"
+                          className="rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-kali-bg px-2.5 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:border-emerald-500"
                         >
                           {tool.name}
                         </button>
@@ -678,7 +716,7 @@ export const LearnKaliHub: React.FC = () => {
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search Kali tools (Nmap, Gobuster, Wireshark, Ghidra...)"
-                className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] pl-9 pr-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-emerald-500 focus:outline-none"
+                className="w-full rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface pl-9 pr-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-emerald-500 focus:outline-none"
               />
             </div>
             <span className="text-xs text-slate-500 dark:text-slate-400">
@@ -694,7 +732,7 @@ export const LearnKaliHub: React.FC = () => {
               className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
                 selectedCategory === 'all'
                   ? 'bg-emerald-500 text-slate-950 font-semibold'
-                  : 'border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] text-slate-600 dark:text-slate-300'
+                  : 'border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface text-slate-600 dark:text-slate-300'
               }`}
             >
               All Categories ({data?.categories.length ?? 0})
@@ -707,7 +745,7 @@ export const LearnKaliHub: React.FC = () => {
                 className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
                   selectedCategory === cat.slug
                     ? 'bg-emerald-500 text-slate-950 font-semibold'
-                    : 'border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] text-slate-600 dark:text-slate-300'
+                    : 'border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface text-slate-600 dark:text-slate-300'
                 }`}
               >
                 {cat.name}
@@ -722,7 +760,7 @@ export const LearnKaliHub: React.FC = () => {
               return (
                 <div
                   key={tool.id}
-                  className="flex flex-col justify-between rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 space-y-4"
+                  className="flex flex-col justify-between rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-5 space-y-4"
                 >
                   <div className="space-y-2">
                     <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
@@ -737,7 +775,7 @@ export const LearnKaliHub: React.FC = () => {
                     </p>
                   </div>
 
-                  <div className="space-y-2.5 border-t border-slate-200 dark:border-slate-800 pt-3">
+                  <div className="space-y-2.5 border-t border-slate-200 dark:border-kali-border pt-3">
                     <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
                       <span>Mastery: {mastery}%</span>
                       <span>
@@ -763,7 +801,7 @@ export const LearnKaliHub: React.FC = () => {
       {tab === 'tool_detail' && selectedTool && (
         <div className="space-y-6 min-w-0">
           {/* Quick Tool Switcher */}
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-4 min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-4 min-w-0">
             <div className="min-w-0">
               <p className="text-xs text-cyan-600 dark:text-cyan-400 break-words">
                 {selectedTool.categorySlug} · Level {selectedTool.minLevelNumber}+ ·{' '}
@@ -798,7 +836,7 @@ export const LearnKaliHub: React.FC = () => {
                 value={selectedTool.slug}
                 onChange={(e) => openToolPage(e.target.value)}
                 aria-label="Select Kali tool to study"
-                className="w-full sm:w-auto max-w-full min-w-0 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0A0D12] px-3 py-1.5 text-xs text-slate-900 dark:text-slate-100 min-h-[34px]"
+                className="w-full sm:w-auto max-w-full min-w-0 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-kali-bg px-3 py-1.5 text-xs text-slate-900 dark:text-slate-100 min-h-[34px]"
               >
                 {(data?.tools || []).map((t) => (
                   <option key={t.slug} value={t.slug}>
@@ -806,20 +844,22 @@ export const LearnKaliHub: React.FC = () => {
                   </option>
                 ))}
               </select>
-              <a
-                href={selectedTool.officialDocsUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 rounded-lg border border-cyan-500/40 px-3 py-1.5 text-xs font-medium text-cyan-600 dark:text-cyan-400 hover:bg-cyan-500/10 min-h-[34px]"
-              >
-                Official Docs <ExternalLink className="h-3 w-3 shrink-0" />
-              </a>
-              {selectedTool.githubUrl && (
+              {isSafeExternalUrl(selectedTool.officialDocsUrl) && (
+                <a
+                  href={selectedTool.officialDocsUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 rounded-lg border border-cyan-500/40 px-3 py-1.5 text-xs font-medium text-cyan-600 dark:text-cyan-400 hover:bg-cyan-500/10 min-h-[34px]"
+                >
+                  Official Docs <ExternalLink className="h-3 w-3 shrink-0" />
+                </a>
+              )}
+              {selectedTool.githubUrl && isSafeExternalUrl(selectedTool.githubUrl) && (
                 <a
                   href={selectedTool.githubUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800 min-h-[34px]"
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-medium hover:bg-slate-100 dark:hover:bg-kali-elevated min-h-[34px]"
                 >
                   GitHub Repo <ExternalLink className="h-3 w-3 shrink-0" />
                 </a>
@@ -830,7 +870,7 @@ export const LearnKaliHub: React.FC = () => {
           <div className="grid gap-5 lg:grid-cols-12 min-w-0">
             {/* Left Overview + Commands + Common Errors */}
             <div className="lg:col-span-7 space-y-5 min-w-0">
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-4 sm:p-5 space-y-3 min-w-0">
+              <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-4 sm:p-5 space-y-3 min-w-0">
                 <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                   Purpose, Installation &amp; Prerequisites
                 </h3>
@@ -860,7 +900,7 @@ export const LearnKaliHub: React.FC = () => {
               </div>
 
               {/* Command Tier Breakdown */}
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-4 sm:p-5 space-y-4 min-w-0">
+              <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-4 sm:p-5 space-y-4 min-w-0">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                     Flag-by-Flag Command Mastery
@@ -907,10 +947,10 @@ export const LearnKaliHub: React.FC = () => {
                         return (
                           <div
                             key={i}
-                            className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] p-3.5 sm:p-4 space-y-3 min-w-0 max-w-full"
+                            className="rounded-xl border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg p-3.5 sm:p-4 space-y-3 min-w-0 max-w-full"
                           >
                             {/* Horizontally scrollable command block isolated from button grid */}
-                            <div className="w-full min-w-0 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-950 px-3 py-2.5">
+                            <div className="w-full min-w-0 rounded-lg border border-slate-200 dark:border-kali-border bg-slate-950 px-3 py-2.5">
                               <pre className="w-full max-w-full overflow-x-auto whitespace-pre font-mono text-xs text-emerald-400 font-semibold leading-relaxed">
                                 $ {ex.command}
                               </pre>
@@ -940,28 +980,27 @@ export const LearnKaliHub: React.FC = () => {
                               </button>
                               <button
                                 type="button"
-                                onClick={() => {
-                                  if (typeof navigator !== 'undefined' && navigator.clipboard) {
-                                    void navigator.clipboard.writeText(ex.command);
-                                  }
-                                  setCopiedCmdKey(cmdKey);
-                                  setTimeout(() => setCopiedCmdKey((c) => (c === cmdKey ? null : c)), 1400);
-                                }}
-                                className="inline-flex w-full sm:w-auto min-w-0 items-center justify-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#11161F] px-2.5 py-2 text-[11px] font-medium hover:border-emerald-500 transition-colors min-h-[38px] text-center leading-tight"
+                                onClick={() => handleCopyCommand(cmdKey, ex.command)}
+                                aria-label={copiedCmdKey === cmdKey ? 'Command copied' : `Copy command ${ex.command}`}
+                                className={`inline-flex w-full sm:w-auto min-w-0 items-center justify-center gap-1.5 rounded-lg border px-2.5 py-2 text-[11px] font-medium transition-colors min-h-[38px] text-center leading-tight ${
+                                  copiedCmdKey === cmdKey
+                                    ? 'border-emerald-500 bg-emerald-500/15 text-emerald-600 dark:text-emerald-300'
+                                    : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-kali-surface hover:border-emerald-500'
+                                }`}
                               >
                                 {copiedCmdKey === cmdKey ? (
                                   <Check className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
                                 ) : (
                                   <Copy className="h-3.5 w-3.5 shrink-0" />
                                 )}
-                                <span>{copiedCmdKey === cmdKey ? 'Copied' : 'Copy'}</span>
+                                <span>{copiedCmdKey === cmdKey ? 'Copied!' : 'Copy'}</span>
                               </button>
                               <button
                                 type="button"
                                 onClick={() =>
                                   setExpandedExplains((p) => ({ ...p, [cmdKey]: !showExplain }))
                                 }
-                                className="inline-flex w-full sm:w-auto min-w-0 items-center justify-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#11161F] px-2.5 py-2 text-[11px] font-medium hover:border-cyan-500 transition-colors min-h-[38px] text-center leading-tight"
+                                className="inline-flex w-full sm:w-auto min-w-0 items-center justify-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-kali-surface px-2.5 py-2 text-[11px] font-medium hover:border-cyan-500 transition-colors min-h-[38px] text-center leading-tight"
                               >
                                 <Info className="h-3.5 w-3.5 shrink-0 text-cyan-500" />
                                 <span>Explain</span>
@@ -972,7 +1011,7 @@ export const LearnKaliHub: React.FC = () => {
                                   onClick={() =>
                                     setExpandedOutputs((p) => ({ ...p, [cmdKey]: !showOut }))
                                   }
-                                  className="inline-flex w-full sm:w-auto min-w-0 items-center justify-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#11161F] px-2.5 py-2 text-[11px] font-medium hover:border-violet-500 transition-colors min-h-[38px] text-center leading-tight"
+                                  className="inline-flex w-full sm:w-auto min-w-0 items-center justify-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-kali-surface px-2.5 py-2 text-[11px] font-medium hover:border-violet-500 transition-colors min-h-[38px] text-center leading-tight"
                                 >
                                   <Eye className="h-3.5 w-3.5 shrink-0 text-violet-500" />
                                   <span>{showOut ? 'Hide Output' : 'Expected Output'}</span>
@@ -983,7 +1022,7 @@ export const LearnKaliHub: React.FC = () => {
                                 onClick={() =>
                                   setExpandedHints((p) => ({ ...p, [cmdKey]: !showHint }))
                                 }
-                                className="inline-flex w-full sm:w-auto min-w-0 items-center justify-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#11161F] px-2.5 py-2 text-[11px] font-medium hover:border-amber-500 transition-colors min-h-[38px] text-center leading-tight"
+                                className="inline-flex w-full sm:w-auto min-w-0 items-center justify-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-kali-surface px-2.5 py-2 text-[11px] font-medium hover:border-amber-500 transition-colors min-h-[38px] text-center leading-tight"
                               >
                                 <HelpCircle className="h-3.5 w-3.5 shrink-0 text-amber-500" />
                                 <span>Hint</span>
@@ -995,7 +1034,7 @@ export const LearnKaliHub: React.FC = () => {
                                 {ex.flagBreakdown.map((fb, idx) => (
                                   <span
                                     key={idx}
-                                    className="max-w-full rounded border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] px-2.5 py-1 text-[11px] leading-snug break-words"
+                                    className="max-w-full rounded border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface px-2.5 py-1 text-[11px] leading-snug break-words"
                                   >
                                     <strong className="font-mono text-cyan-600 dark:text-cyan-400">{fb.flag}</strong>:{' '}
                                     {fb.meaning}
@@ -1005,7 +1044,7 @@ export const LearnKaliHub: React.FC = () => {
                             )}
 
                             {showOut && ex.sampleOutput && (
-                              <pre className="w-full max-w-full overflow-x-auto whitespace-pre rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-900 p-3 font-mono text-[11px] text-slate-200 leading-relaxed">
+                              <pre className="w-full max-w-full overflow-x-auto whitespace-pre rounded-lg border border-slate-200 dark:border-kali-border bg-slate-900 p-3 font-mono text-[11px] text-slate-200 leading-relaxed">
                                 {ex.sampleOutput}
                               </pre>
                             )}
@@ -1025,7 +1064,7 @@ export const LearnKaliHub: React.FC = () => {
 
               {/* Common Errors & Related Tools */}
               {selectedTool.commonErrorsJson.length > 0 && (
-                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-4 sm:p-5 space-y-3 min-w-0">
+                <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-4 sm:p-5 space-y-3 min-w-0">
                   <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                     Common Errors &amp; Troubleshooting
                   </h3>
@@ -1074,7 +1113,7 @@ export const LearnKaliHub: React.FC = () => {
                 return (
                   <div
                     key={lesson.id}
-                    className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-4 sm:p-5 space-y-3 min-w-0"
+                    className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-4 sm:p-5 space-y-3 min-w-0"
                   >
                     <div className="flex items-center justify-between gap-2 text-xs">
                       <span className="font-semibold text-cyan-600 dark:text-cyan-400">
@@ -1093,12 +1132,12 @@ export const LearnKaliHub: React.FC = () => {
                       {lesson.contentMarkdown}
                     </p>
                     {lesson.expectedGoal && (
-                      <p className="rounded bg-slate-50 dark:bg-[#0A0D12] p-2.5 text-[11px] text-slate-600 dark:text-slate-300">
+                      <p className="rounded bg-slate-50 dark:bg-kali-bg p-2.5 text-[11px] text-slate-600 dark:text-slate-300">
                         <strong>Practice Goal:</strong> {lesson.expectedGoal}
                       </p>
                     )}
 
-                    <div className="space-y-2 border-t border-slate-200 dark:border-slate-800 pt-3">
+                    <div className="space-y-2 border-t border-slate-200 dark:border-kali-border pt-3">
                       <p className="text-xs font-semibold text-slate-800 dark:text-slate-200">
                         {lesson.quizQuestion}
                       </p>
@@ -1108,7 +1147,7 @@ export const LearnKaliHub: React.FC = () => {
                           className={`flex cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-2 text-xs ${
                             lessonAnswers[lesson.id] === idx
                               ? 'border-emerald-500 bg-emerald-500/10'
-                              : 'border-slate-200 dark:border-slate-800'
+                              : 'border-slate-200 dark:border-kali-border'
                           }`}
                         >
                           <input
@@ -1178,7 +1217,7 @@ export const LearnKaliHub: React.FC = () => {
                 className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
                   missionFilter === f.id
                     ? 'bg-emerald-500 text-slate-950 font-semibold'
-                    : 'border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] text-slate-600 dark:text-slate-300'
+                    : 'border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface text-slate-600 dark:text-slate-300'
                 }`}
               >
                 {f.label}
@@ -1205,7 +1244,7 @@ export const LearnKaliHub: React.FC = () => {
               return (
                 <div
                   key={mission.id}
-                  className="flex flex-col justify-between rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-4 sm:p-5 space-y-4 min-w-0"
+                  className="flex flex-col justify-between rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-4 sm:p-5 space-y-4 min-w-0"
                 >
                   <div className="space-y-2.5 min-w-0">
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -1255,7 +1294,7 @@ export const LearnKaliHub: React.FC = () => {
                               className={`rounded border p-2.5 text-[11px] space-y-1 ${
                                 stepPassed
                                   ? 'border-emerald-500/40 bg-emerald-500/5'
-                                  : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12]'
+                                  : 'border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg'
                               }`}
                             >
                               <div className="flex items-start justify-between gap-2 min-w-0">
@@ -1312,7 +1351,7 @@ export const LearnKaliHub: React.FC = () => {
                             className={`flex cursor-pointer items-center gap-2.5 rounded border px-3 py-2 text-xs min-h-[40px] ${
                               missionAnswers[mission.id] === idx
                                 ? 'border-emerald-500 bg-emerald-500/10'
-                                : 'border-slate-200 dark:border-slate-800'
+                                : 'border-slate-200 dark:border-kali-border'
                             }`}
                           >
                             <input
@@ -1397,7 +1436,7 @@ export const LearnKaliHub: React.FC = () => {
       {/* TAB 5: STANDALONE INTERACTIVE EDUCATIONAL TERMINAL */}
       {tab === 'terminal' && (
         <div className="space-y-4">
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-4 text-xs text-slate-600 dark:text-slate-300 flex flex-wrap items-center justify-between gap-2">
+          <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-4 text-xs text-slate-600 dark:text-slate-300 flex flex-wrap items-center justify-between gap-2">
             <span>
               <strong>Educational Sandbox Notice:</strong> Practice Linux commands and safe synthetic
               Kali scenarios in-browser. External internet targets are blocked automatically.
@@ -1413,7 +1452,7 @@ export const LearnKaliHub: React.FC = () => {
 
       {/* TAB 6: LEARN KALI LEADERBOARD */}
       {tab === 'leaderboard' && (
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 space-y-4">
+        <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-5 space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
               Top Learn KALI Operators
@@ -1423,7 +1462,7 @@ export const LearnKaliHub: React.FC = () => {
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
-                <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
+                <tr className="border-b border-slate-200 dark:border-kali-border text-slate-500">
                   <th className="py-2 pr-3 font-medium">Rank</th>
                   <th className="py-2 pr-3 font-medium">Operator</th>
                   <th className="py-2 pr-3 font-medium">Tools Mastered</th>
@@ -1432,7 +1471,7 @@ export const LearnKaliHub: React.FC = () => {
                   <th className="py-2 text-right font-medium">Total XP</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+              <tbody className="divide-y divide-slate-200 dark:divide-kali-border">
                 {(data?.leaderboard || []).map((row, idx) => (
                   <tr key={row.userId}>
                     <td className="py-2.5 pr-3 font-mono font-bold text-emerald-500">

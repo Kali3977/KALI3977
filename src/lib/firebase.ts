@@ -1,92 +1,76 @@
-import { getApp, getApps, initializeApp } from 'firebase/app';
+import { initializeApp } from 'firebase/app';
 import {
   browserLocalPersistence,
-  browserPopupRedirectResolver,
   browserSessionPersistence,
   getAuth,
   GoogleAuthProvider,
-  indexedDBLocalPersistence,
-  initializeAuth,
   inMemoryPersistence,
   setPersistence,
-  type Auth,
 } from 'firebase/auth';
 import firebaseConfig from '../../firebase-applet-config.json';
-import { isSameOriginAuthProxyActive, resolveFirebaseAuthDomain } from './auth-helpers';
+import {
+  isSameOriginAuthProxyActive,
+  resolveFirebaseAuthDomain,
+} from './auth-helpers';
 
-const resolvedAuthDomain =
-  typeof window !== 'undefined'
-    ? resolveFirebaseAuthDomain({
-        protocol: window.location.protocol,
-        host: window.location.host,
-        hostname: window.location.hostname,
-        fallbackAuthDomain: firebaseConfig.authDomain,
-      })
-    : firebaseConfig.authDomain;
+const useSameOriginProxy =
+  typeof import.meta !== 'undefined' &&
+  (import.meta as unknown as { env?: Record<string, string | undefined> }).env
+    ?.VITE_FIREBASE_SAME_ORIGIN_AUTH_PROXY === 'true';
 
-export const usingSameOriginAuthProxy =
-  typeof window !== 'undefined'
-    ? isSameOriginAuthProxyActive({
-        protocol: window.location.protocol,
-        host: window.location.host,
-        hostname: window.location.hostname,
-        resolvedAuthDomain,
-      })
-    : false;
+const runtimeLoc = typeof window !== 'undefined' ? window.location : null;
 
-export const effectiveAuthDomain = resolvedAuthDomain;
+export const effectiveAuthDomain = resolveFirebaseAuthDomain({
+  protocol: runtimeLoc?.protocol,
+  host: runtimeLoc?.host,
+  hostname: runtimeLoc?.hostname,
+  fallbackAuthDomain: firebaseConfig.authDomain,
+  useSameOriginProxy,
+});
 
-const effectiveFirebaseConfig = {
+export const usingSameOriginAuthProxy = isSameOriginAuthProxyActive({
+  protocol: runtimeLoc?.protocol,
+  host: runtimeLoc?.host,
+  hostname: runtimeLoc?.hostname,
+  resolvedAuthDomain: effectiveAuthDomain,
+});
+
+const effectiveConfig = {
   ...firebaseConfig,
-  authDomain: resolvedAuthDomain,
+  authDomain: effectiveAuthDomain,
 };
 
-export const app = getApps().length > 0 ? getApp() : initializeApp(effectiveFirebaseConfig);
-
-function createAuthInstance(): Auth {
-  try {
-    return initializeAuth(app, {
-      persistence: [
-        indexedDBLocalPersistence,
-        browserLocalPersistence,
-        browserSessionPersistence,
-      ],
-      popupRedirectResolver: browserPopupRedirectResolver,
-    });
-  } catch {
-    // Already initialized (e.g., module reload) -> return existing Auth instance
-    return getAuth(app);
-  }
-}
-
-export const auth = createAuthInstance();
+export const app = initializeApp(effectiveConfig);
+export const auth = getAuth(app);
 
 export const googleAuthProvider = new GoogleAuthProvider();
 googleAuthProvider.addScope('email');
 googleAuthProvider.addScope('profile');
-googleAuthProvider.setCustomParameters({
-  prompt: 'select_account',
-});
+googleAuthProvider.setCustomParameters({ prompt: 'select_account' });
 
-let persistencePromise: Promise<void> | null = null;
+let persistenceReadyPromise: Promise<void> | null = null;
 
+/**
+ * Ensures Firebase Auth persistence is configured with a graceful fallback chain
+ * (local -> session -> in-memory) so restricted iframes and Safari private mode
+ * never fail silently before popup or redirect login.
+ */
 export function ensureAuthPersistence(): Promise<void> {
-  if (!persistencePromise) {
-    persistencePromise = (async () => {
+  if (persistenceReadyPromise) return persistenceReadyPromise;
+  persistenceReadyPromise = (async () => {
+    try {
+      await setPersistence(auth, browserLocalPersistence);
+    } catch {
       try {
-        await setPersistence(auth, indexedDBLocalPersistence);
+        await setPersistence(auth, browserSessionPersistence);
       } catch {
         try {
-          await setPersistence(auth, browserLocalPersistence);
+          await setPersistence(auth, inMemoryPersistence);
         } catch {
-          try {
-            await setPersistence(auth, browserSessionPersistence);
-          } catch {
-            await setPersistence(auth, inMemoryPersistence);
-          }
+          // Ignore persistence errors; Firebase keeps default memory state
         }
       }
-    })();
-  }
-  return persistencePromise;
+    }
+  })();
+  return persistenceReadyPromise;
 }

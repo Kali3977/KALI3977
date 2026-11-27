@@ -1,5 +1,5 @@
 import { and, eq, inArray, sql } from 'drizzle-orm';
-import { db } from './index.ts';
+import { db, isTransientDbError, withDbRetry } from './index.ts';
 import {
   achievements,
   aiMentorConfig,
@@ -26,15 +26,26 @@ import { CURRICULUM_COURSES, DIAGNOSTIC_ASSESSMENTS } from './seed-curriculum.ts
 import { SEEDED_BOOKS, SEEDED_CTF_CHALLENGES } from './seed-ctf-books.ts';
 import { syncGamesArenaSeed } from './seed-games.ts';
 import { syncLearnKaliSeed } from './seed-learn-kali.ts';
+import { syncCyberWarSeed } from './seed-cyber-war.ts';
 import { ensurePlatformSectionsSeeded } from '../middleware/section-guard.ts';
+import { INITIAL_PLATFORM_DEFAULTS } from '../lib/domain/platform-defaults.ts';
+import { INITIAL_ONLINE_PLAYERS_CONFIG } from '../lib/domain/presence.ts';
 
 let seedPromise: Promise<void> | null = null;
 
 export async function ensureSeeded(): Promise<void> {
   if (!seedPromise) {
-    seedPromise = runSeed().catch((err) => {
+    seedPromise = withDbRetry(() => runSeed(), {
+      maxAttempts: 4,
+      baseDelayMs: 750,
+      label: 'ensureSeeded',
+    }).catch((err) => {
       seedPromise = null;
-      console.error('Database seed failed:', err);
+      if (isTransientDbError(err)) {
+        console.warn('[DB Seed] Transient database wake-up error; will retry on next request.');
+      } else {
+        console.error('Database seed failed:', err);
+      }
     });
   }
   return seedPromise;
@@ -499,6 +510,30 @@ async function ensurePlatformSettings(): Promise<void> {
     });
   }
 
+  const [defaultsRow] = await db
+    .select()
+    .from(platformSettings)
+    .where(eq(platformSettings.key, 'platform_defaults'))
+    .limit(1);
+  if (!defaultsRow) {
+    await db.insert(platformSettings).values({
+      key: 'platform_defaults',
+      valueJson: INITIAL_PLATFORM_DEFAULTS as unknown as Record<string, unknown>,
+    });
+  }
+
+  const [onlineConfigRow] = await db
+    .select()
+    .from(platformSettings)
+    .where(eq(platformSettings.key, 'online_players_config'))
+    .limit(1);
+  if (!onlineConfigRow) {
+    await db.insert(platformSettings).values({
+      key: 'online_players_config',
+      valueJson: INITIAL_ONLINE_PLAYERS_CONFIG as unknown as Record<string, unknown>,
+    });
+  }
+
   await ensurePlatformSectionsSeeded();
 }
 
@@ -518,6 +553,7 @@ async function repairSeededData(): Promise<void> {
   await ensurePlatformSettings();
   await syncGamesArenaSeed();
   await syncLearnKaliSeed();
+  await syncCyberWarSeed();
 
   // Ensure tournament brackets aren't fabricated
   const [seededTournament] = await db
@@ -553,10 +589,56 @@ async function repairSeededData(): Promise<void> {
     .where(sql`${competitions.rulesText} = ''`);
 }
 
+const SEED_SCHEMA_VERSION = '2026-11-22-v1';
+
+async function isAlreadySeededAtCurrentVersion(): Promise<boolean> {
+  const [versionRow, compCount, courseCount, ctfCount] = await Promise.all([
+    db
+      .select({ valueJson: platformSettings.valueJson })
+      .from(platformSettings)
+      .where(eq(platformSettings.key, 'seed_schema_version'))
+      .limit(1),
+    db.select({ count: sql<number>`count(*)::int` }).from(competitions),
+    db.select({ count: sql<number>`count(*)::int` }).from(courses),
+    db.select({ count: sql<number>`count(*)::int` }).from(ctfChallenges),
+  ]);
+  const storedVersion =
+    versionRow[0]?.valueJson && typeof versionRow[0].valueJson === 'object'
+      ? (versionRow[0].valueJson as { version?: unknown }).version
+      : null;
+  return (
+    storedVersion === SEED_SCHEMA_VERSION &&
+    (compCount[0]?.count ?? 0) > 0 &&
+    (courseCount[0]?.count ?? 0) > 0 &&
+    (ctfCount[0]?.count ?? 0) > 0
+  );
+}
+
+async function markSeedVersionComplete(): Promise<void> {
+  await db
+    .insert(platformSettings)
+    .values({
+      key: 'seed_schema_version',
+      valueJson: { version: SEED_SCHEMA_VERSION, syncedAt: new Date().toISOString() },
+    })
+    .onConflictDoUpdate({
+      target: platformSettings.key,
+      set: {
+        valueJson: { version: SEED_SCHEMA_VERSION, syncedAt: new Date().toISOString() },
+        updatedAt: new Date(),
+      },
+    });
+}
+
 async function runSeed(): Promise<void> {
+  if (await isAlreadySeededAtCurrentVersion()) {
+    return;
+  }
+
   const existingComps = await db.select({ count: sql<number>`count(*)::int` }).from(competitions);
   if ((existingComps[0]?.count ?? 0) > 0) {
     await repairSeededData();
+    await markSeedVersionComplete();
     return;
   }
 
@@ -722,6 +804,11 @@ async function runSeed(): Promise<void> {
 
   // 10. Seed Learn KALI Levels, Official Tool Categories, Verified Tools, Lessons & Missions
   await syncLearnKaliSeed();
+
+  // 11. Seed Official CYBER WAR Solo Competition Event (Sunday, 22 Nov 2026)
+  await syncCyberWarSeed();
+
+  await markSeedVersionComplete();
 }
 
 const CANONICAL_LABS = [

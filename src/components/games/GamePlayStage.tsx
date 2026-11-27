@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -49,9 +49,23 @@ export const GamePlayStage: React.FC<Props> = ({
   const [socialOptions, setSocialOptions] = useState<Record<string, number>>({});
   const [sabotageSystem, setSabotageSystem] = useState('Auth Gateway');
 
+  // Reset all local gameplay controls whenever switching sessions/rooms
+  useEffect(() => {
+    setAnswerById({});
+    setSuspect('');
+    setVector('');
+    setRemediation('');
+    setFwAlloc(15);
+    setIdsAlloc(10);
+    setPatchAlloc(10);
+    setDecepAlloc(5);
+    setSocialOptions({});
+    setSabotageSystem('Auth Gateway');
+  }, [session?.id, snapshot.room.roomCode]);
+
   if (!session) {
     return (
-      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-6 text-sm text-slate-500">
+      <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-6 text-sm text-slate-500">
         Match session has not started yet.
       </div>
     );
@@ -87,7 +101,7 @@ export const GamePlayStage: React.FC<Props> = ({
       <div className="space-y-5">
         {/* Role & Progress HUD */}
         <div className="grid gap-4 sm:grid-cols-3">
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-4">
+          <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-4">
             <p className="text-xs text-slate-500">Assigned Secret Role</p>
             <p
               className={`mt-1 font-display text-lg font-bold uppercase ${
@@ -101,14 +115,14 @@ export const GamePlayStage: React.FC<Props> = ({
             </p>
           </div>
 
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-4">
+          <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-4">
             <div className="flex items-center justify-between text-xs">
               <span className="text-slate-500">Security Tasks Completed</span>
               <span className="font-mono font-semibold text-emerald-500 tabular-nums">
                 {tasksCompleted} / {taskTarget}
               </span>
             </div>
-            <div className="mt-2 h-2 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+            <div className="mt-2 h-2 w-full rounded-full bg-slate-200 dark:bg-kali-elevated overflow-hidden">
               <div
                 className="h-full bg-emerald-500 transition-all"
                 style={{ width: `${Math.min(100, Math.round((tasksCompleted / Math.max(1, taskTarget)) * 100))}%` }}
@@ -117,14 +131,14 @@ export const GamePlayStage: React.FC<Props> = ({
             <p className="mt-2 text-xs text-slate-500">Phase: {phase.toUpperCase()}</p>
           </div>
 
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-4">
+          <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-4">
             <div className="flex items-center justify-between text-xs">
               <span className="text-slate-500">Critical Sabotages</span>
               <span className="font-mono font-semibold text-rose-500 tabular-nums">
                 {sabotagesTriggered} / {sabotageTarget}
               </span>
             </div>
-            <div className="mt-2 h-2 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+            <div className="mt-2 h-2 w-full rounded-full bg-slate-200 dark:bg-kali-elevated overflow-hidden">
               <div
                 className="h-full bg-rose-500 transition-all"
                 style={{ width: `${Math.min(100, Math.round((sabotagesTriggered / Math.max(1, sabotageTarget)) * 100))}%` }}
@@ -151,7 +165,7 @@ export const GamePlayStage: React.FC<Props> = ({
 
         {/* Phase-specific Interactive Panel */}
         {!completed && phase === 'tasks' && amAlive && (
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 space-y-4">
+          <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-5 space-y-4">
             {myRole === 'hacker' ? (
               <div className="space-y-3">
                 <div className="flex items-center gap-2 text-rose-500">
@@ -166,7 +180,7 @@ export const GamePlayStage: React.FC<Props> = ({
                     aria-label="Sabotage target system"
                     value={sabotageSystem}
                     onChange={(e) => setSabotageSystem(e.target.value)}
-                    className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2 text-xs"
+                    className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2 text-xs"
                   >
                     <option value="Auth Gateway">Auth Gateway</option>
                     <option value="SIEM Telemetry Pipeline">SIEM Telemetry Pipeline</option>
@@ -196,7 +210,7 @@ export const GamePlayStage: React.FC<Props> = ({
                     return (
                       <div
                         key={task.id}
-                        className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] p-3.5 space-y-2"
+                        className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg p-3.5 space-y-2"
                       >
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-xs font-semibold">{task.title}</span>
@@ -211,7 +225,7 @@ export const GamePlayStage: React.FC<Props> = ({
                               onChange={(e) =>
                                 setSocialOptions((prev) => ({ ...prev, [task.id]: Number(e.target.value) }))
                               }
-                              className="w-full rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#11161F] px-2.5 py-1.5 text-xs"
+                              className="w-full rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-kali-surface px-2.5 py-1.5 text-xs"
                             >
                               {task.options.map((opt, idx) => (
                                 <option key={opt} value={idx}>
@@ -242,7 +256,7 @@ export const GamePlayStage: React.FC<Props> = ({
 
         {/* Emergency Meeting Voting Board */}
         {!completed && phase === 'meeting' && (
-          <div className="rounded-xl border border-amber-500/40 bg-white dark:bg-[#11161F] p-5 space-y-4">
+          <div className="rounded-xl border border-amber-500/40 bg-white dark:bg-kali-surface p-5 space-y-4">
             <div className="flex items-center gap-2 text-amber-500">
               <AlertTriangle className="h-4 w-4" />
               <h3 className="font-display text-sm font-semibold">
@@ -266,8 +280,8 @@ export const GamePlayStage: React.FC<Props> = ({
                       myVoted
                         ? 'border-amber-500 bg-amber-500/15 text-amber-400 font-semibold'
                         : isAlive
-                          ? 'border-slate-200 dark:border-slate-800 hover:border-amber-500/50'
-                          : 'border-slate-200 dark:border-slate-800 opacity-45 line-through'
+                          ? 'border-slate-200 dark:border-kali-border hover:border-amber-500/50'
+                          : 'border-slate-200 dark:border-kali-border opacity-45 line-through'
                     }`}
                   >
                     <span className="truncate">{op.displayName}</span>
@@ -279,7 +293,7 @@ export const GamePlayStage: React.FC<Props> = ({
                 type="button"
                 disabled={!amAlive || submitting}
                 onClick={() => void onAction('cast_vote', { targetId: 'skip' })}
-                className="rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-2 text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800"
+                className="rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-2 text-xs font-medium hover:bg-slate-100 dark:hover:bg-kali-elevated"
               >
                 Skip Vote
               </button>
@@ -289,9 +303,9 @@ export const GamePlayStage: React.FC<Props> = ({
 
         {/* Roster & Event Feed */}
         <div className="grid gap-4 lg:grid-cols-2">
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-4 space-y-2">
+          <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-4 space-y-2">
             <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Operator Roster</h4>
-            <div className="divide-y divide-slate-200 dark:divide-slate-800 text-xs">
+            <div className="divide-y divide-slate-200 dark:divide-kali-border text-xs">
               {roster.map((op) => {
                 const ejected = ejectedIds.includes(op.id);
                 const knownRole = revealedRoles[String(op.id)];
@@ -309,7 +323,7 @@ export const GamePlayStage: React.FC<Props> = ({
             </div>
           </div>
 
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-4 space-y-2">
+          <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-4 space-y-2">
             <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Match Telemetry Log</h4>
             <ul className="space-y-1.5 text-xs text-slate-600 dark:text-slate-300 max-h-48 overflow-y-auto">
               {timeline.slice(-10).map((entry, idx) => (
@@ -347,7 +361,7 @@ export const GamePlayStage: React.FC<Props> = ({
 
     return (
       <div className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-4 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-4 text-xs">
           <span>
             Solved Rounds:{' '}
             <strong className="font-mono text-emerald-500 tabular-nums">
@@ -366,7 +380,7 @@ export const GamePlayStage: React.FC<Props> = ({
             return (
               <div
                 key={q.id}
-                className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-4 sm:p-5 space-y-3 min-w-0"
+                className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-4 sm:p-5 space-y-3 min-w-0"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
                   <div className="flex items-center gap-2 min-w-0">
@@ -381,7 +395,7 @@ export const GamePlayStage: React.FC<Props> = ({
                 </div>
 
                 <p className="text-xs text-slate-600 dark:text-slate-300 break-words">{q.prompt}</p>
-                <pre className="w-full max-w-full overflow-x-auto whitespace-pre rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-950 p-3 font-mono text-xs text-emerald-400">
+                <pre className="w-full max-w-full overflow-x-auto whitespace-pre rounded-lg border border-slate-200 dark:border-kali-border bg-slate-950 p-3 font-mono text-xs text-emerald-400">
                   {q.artifact}
                 </pre>
 
@@ -405,7 +419,7 @@ export const GamePlayStage: React.FC<Props> = ({
                       onChange={(e) => setAnswerById((prev) => ({ ...prev, [q.id]: e.target.value }))}
                       placeholder="Enter flag, command, or exact remediation..."
                       aria-label={`Answer for ${q.title}`}
-                      className="w-full sm:flex-1 min-w-0 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2 font-mono text-xs"
+                      className="w-full sm:flex-1 min-w-0 rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2 font-mono text-xs"
                     />
                     <button
                       type="button"
@@ -425,7 +439,7 @@ export const GamePlayStage: React.FC<Props> = ({
                         type="button"
                         disabled={submitting}
                         onClick={() => void onAction('request_hint', { questionId: q.id })}
-                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap shrink-0"
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs hover:bg-slate-100 dark:hover:bg-kali-elevated whitespace-nowrap shrink-0"
                       >
                         <HelpCircle className="h-3.5 w-3.5" />
                         Hint (-25)
@@ -473,7 +487,7 @@ export const GamePlayStage: React.FC<Props> = ({
 
     return (
       <div className="space-y-5">
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 space-y-2">
+        <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-5 space-y-2">
           <p className="font-mono text-xs text-cyan-500">{caseInfo.caseCode}</p>
           <h3 className="font-display text-lg font-semibold">{caseInfo.title}</h3>
           <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">{caseInfo.briefing}</p>
@@ -484,7 +498,7 @@ export const GamePlayStage: React.FC<Props> = ({
           {(caseInfo.exhibits || []).map((ex) => (
             <div
               key={ex.id}
-              className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-4 space-y-2 min-w-0"
+              className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-4 space-y-2 min-w-0"
             >
               <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
                 <span className="inline-flex items-center gap-1.5 text-xs font-semibold min-w-0">
@@ -522,7 +536,7 @@ export const GamePlayStage: React.FC<Props> = ({
             )}
           </div>
         ) : (
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 space-y-4">
+          <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-5 space-y-4">
             <h4 className="font-display text-sm font-semibold">Submit Forensic Attribution Verdict</h4>
             <div className="grid gap-3 md:grid-cols-3">
               <div className="space-y-1">
@@ -531,7 +545,7 @@ export const GamePlayStage: React.FC<Props> = ({
                   aria-label="Primary Suspect"
                   value={suspect || caseInfo.suspectOptions?.[0] || ''}
                   onChange={(e) => setSuspect(e.target.value)}
-                  className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2 text-xs"
+                  className="w-full rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2 text-xs"
                 >
                   {(caseInfo.suspectOptions || []).map((opt) => (
                     <option key={opt} value={opt}>
@@ -546,7 +560,7 @@ export const GamePlayStage: React.FC<Props> = ({
                   aria-label="Attack Vector"
                   value={vector || caseInfo.vectorOptions?.[0] || ''}
                   onChange={(e) => setVector(e.target.value)}
-                  className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2 text-xs"
+                  className="w-full rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2 text-xs"
                 >
                   {(caseInfo.vectorOptions || []).map((opt) => (
                     <option key={opt} value={opt}>
@@ -561,7 +575,7 @@ export const GamePlayStage: React.FC<Props> = ({
                   aria-label="Containment Action"
                   value={remediation || caseInfo.remediationOptions?.[0] || ''}
                   onChange={(e) => setRemediation(e.target.value)}
-                  className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2 text-xs"
+                  className="w-full rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2 text-xs"
                 >
                   {(caseInfo.remediationOptions || []).map((opt) => (
                     <option key={opt} value={opt}>
@@ -631,19 +645,19 @@ export const GamePlayStage: React.FC<Props> = ({
     return (
       <div className="space-y-5">
         <div className="grid gap-4 sm:grid-cols-3">
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-4">
+          <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-4">
             <p className="text-xs text-slate-500">System Integrity</p>
             <p className="mt-1 font-display text-2xl font-bold text-emerald-500 tabular-nums">
               {myState.integrity}%
             </p>
           </div>
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-4">
+          <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-4">
             <p className="text-xs text-slate-500">Defense Energy Credits</p>
             <p className="mt-1 font-display text-2xl font-bold text-cyan-500 tabular-nums">
               {myState.budget}
             </p>
           </div>
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-4">
+          <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-4">
             <p className="text-xs text-slate-500">Wave Progress</p>
             <p className="mt-1 font-display text-2xl font-bold tabular-nums">
               {Math.min(myState.waveIndex + 1, waves.length)} / {waves.length}
@@ -652,7 +666,7 @@ export const GamePlayStage: React.FC<Props> = ({
         </div>
 
         {currentWave && !myState.completed && !myState.failed && !completed ? (
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 space-y-4">
+          <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-5 space-y-4">
             <div>
               <p className="font-mono text-xs text-amber-500">
                 Wave {currentWave.wave} · Threat Severity {currentWave.severity}
@@ -668,7 +682,7 @@ export const GamePlayStage: React.FC<Props> = ({
                 { label: 'Hot-Patching', val: patchAlloc, set: setPatchAlloc },
                 { label: 'Deception / HoneyPots', val: decepAlloc, set: setDecepAlloc },
               ].map((ctrl) => (
-                <div key={ctrl.label} className="rounded-lg border border-slate-200 dark:border-slate-800 p-3 space-y-1.5">
+                <div key={ctrl.label} className="rounded-lg border border-slate-200 dark:border-kali-border p-3 space-y-1.5">
                   <div className="flex justify-between">
                     <span>{ctrl.label}</span>
                     <span className="font-mono text-cyan-500 tabular-nums">{ctrl.val}</span>
@@ -716,9 +730,9 @@ export const GamePlayStage: React.FC<Props> = ({
         )}
 
         {myState.waveHistory.length > 0 && (
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-4 space-y-2">
+          <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-4 space-y-2">
             <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Wave Mitigation History</h4>
-            <div className="divide-y divide-slate-200 dark:divide-slate-800 text-xs">
+            <div className="divide-y divide-slate-200 dark:divide-kali-border text-xs">
               {myState.waveHistory.map((h) => (
                 <div key={h.wave} className="flex items-center justify-between py-2">
                   <span>
@@ -759,8 +773,8 @@ export const GamePlayStage: React.FC<Props> = ({
             lock.status === 'unlocked'
               ? 'border-emerald-500/40 bg-emerald-500/5'
               : lock.status === 'active'
-                ? 'border-cyan-500/50 bg-white dark:bg-[#11161F]'
-                : 'border-slate-200 dark:border-slate-800 bg-white/50 dark:bg-[#11161F]/50 opacity-65'
+                ? 'border-cyan-500/50 bg-white dark:bg-kali-surface'
+                : 'border-slate-200 dark:border-kali-border bg-white/50 dark:bg-kali-surface/50 opacity-65'
           }`}
         >
           <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
@@ -799,7 +813,7 @@ export const GamePlayStage: React.FC<Props> = ({
                 }
                 placeholder="Enter decrypted lock keycode..."
                 aria-label={`Lock ${lock.lockNumber} keycode`}
-                className="w-full sm:flex-1 min-w-0 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2 font-mono text-xs"
+                className="w-full sm:flex-1 min-w-0 rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2 font-mono text-xs"
               />
               <button
                 type="button"
@@ -819,7 +833,7 @@ export const GamePlayStage: React.FC<Props> = ({
                   type="button"
                   disabled={submitting}
                   onClick={() => void onAction('request_hint', { lockNumber: lock.lockNumber })}
-                  className="rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs hover:bg-slate-100 dark:hover:bg-slate-800"
+                  className="rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs hover:bg-slate-100 dark:hover:bg-kali-elevated"
                 >
                   Hint (-25)
                 </button>

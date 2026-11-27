@@ -1,3 +1,5 @@
+import type { EffectiveAdminPremiumAccess } from '../lib/domain/admin-premium';
+
 export type NavSection =
   | 'home'
   | 'academy'
@@ -44,13 +46,71 @@ export type PrimaryHub =
   | 'profile'
   | 'admin';
 
-export type AppearanceTheme = 'dark' | 'light';
+export type AppearanceTheme = 'dark' | 'light' | 'system';
 
 export type LearningExperience = 'beginner' | 'intermediate' | 'expert';
 
 export type ProgressionMode = 'automatic' | 'manual';
 
 export type LayoutPreference = 'automatic' | 'mobile' | 'tablet' | 'desktop';
+
+export type PlatformLanguage = 'en' | 'hi';
+
+export type ProfileVisibility = 'public' | 'private';
+
+export type LandingPageSection =
+  | 'home'
+  | 'academy'
+  | 'learn-kali'
+  | 'books'
+  | 'mentor'
+  | 'labs'
+  | 'ctf'
+  | 'games'
+  | 'arena'
+  | 'tournaments'
+  | 'community'
+  | 'career';
+
+export type PlatformDefaultsApplyScope =
+  | 'new_users_only'
+  | 'uncustomized_users'
+  | 'all_users';
+
+export interface UserNotificationPrefs {
+  competitions: boolean;
+  teamChat: boolean;
+  securityAlerts: boolean;
+  achievements: boolean;
+}
+
+export interface PlatformDefaults {
+  defaultTheme: AppearanceTheme;
+  defaultLearningLevel: LearningExperience;
+  defaultLanguage: PlatformLanguage;
+  defaultLandingPage: LandingPageSection;
+  defaultLayoutPreference: LayoutPreference;
+  defaultProgressionMode: ProgressionMode;
+  defaultProfileVisibility: ProfileVisibility;
+  autoShowOnboarding: boolean;
+  defaultNotificationPrefs: UserNotificationPrefs;
+}
+
+export interface UserPreferenceCustomizationFlags {
+  theme?: boolean;
+  learningLevel?: boolean;
+  language?: boolean;
+  landingPage?: boolean;
+  layoutPreference?: boolean;
+  progressionMode?: boolean;
+  profileVisibility?: boolean;
+  notificationPrefs?: boolean;
+}
+
+export interface UserPreferenceOverridesMeta {
+  landingPage?: LandingPageSection | null;
+  customized: UserPreferenceCustomizationFlags;
+}
 
 export interface BookmarkItem {
   type: 'course' | 'tool' | 'lab' | 'ctf';
@@ -95,25 +155,30 @@ export interface UserProfile {
   };
   ctfPoints: number;
   dailyStreak: number;
+  streakInfo?: {
+    currentStreak: number;
+    rawStreak: number;
+    activeToday: boolean;
+    lastActiveDate: string | null;
+    timezonePolicy: 'UTC';
+  };
   mfaEnabled: boolean;
   policyAcknowledgedAt?: string | null;
-  profileVisibility: 'public' | 'private';
-  preferredLang: 'en' | 'hi';
+  profileVisibility: ProfileVisibility;
+  preferredLang: PlatformLanguage;
   appearanceTheme: AppearanceTheme;
   learningExperience: LearningExperience;
   progressionMode: ProgressionMode;
   layoutPreference: LayoutPreference;
+  landingPage?: LandingPageSection;
+  customizedPreferences?: UserPreferenceCustomizationFlags;
   onboardingCompleted: boolean;
   onboardingGoal: string;
   pendingThemeUpgrade?: LearningExperience | null;
   dismissedThemeUpgrade?: LearningExperience | null;
   bookmarks?: BookmarkItem[];
-  notificationPrefs: {
-    competitions: boolean;
-    teamChat: boolean;
-    securityAlerts: boolean;
-    achievements: boolean;
-  };
+  notificationPrefs: UserNotificationPrefs;
+  adminPremium?: EffectiveAdminPremiumAccess;
 }
 
 export interface Campus {

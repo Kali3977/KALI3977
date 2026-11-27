@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from './AuthContext';
 import {
   buildDefaultSectionStates,
@@ -12,6 +12,8 @@ import type { NavSection, PlatformSectionState } from '../types/kali';
 interface SectionContextValue {
   sections: PlatformSectionState[];
   loading: boolean;
+  error: string | null;
+  isDegraded: boolean;
   previewAsStudent: boolean;
   setPreviewAsStudent: (next: boolean) => void;
   refreshSections: () => Promise<void>;
@@ -26,7 +28,10 @@ export const SectionProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const { user } = useAuth();
   const [sections, setSections] = useState<PlatformSectionState[]>(() => buildDefaultSectionStates());
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [isDegraded, setIsDegraded] = useState(false);
   const [previewAsStudent, setPreviewAsStudentState] = useState(false);
+  const inFlightRefreshRef = useRef<Promise<void> | null>(null);
 
   const isStaff = isStaffAdminRole(user?.role);
 
@@ -37,20 +42,42 @@ export const SectionProvider: React.FC<{ children: React.ReactNode }> = ({ child
   }, [isStaff, previewAsStudent]);
 
   const refreshSections = useCallback(async () => {
-    try {
-      const res = await fetch('/api/sections', {
-        headers: { 'Content-Type': 'application/json' },
-      });
-      if (!res.ok) return;
-      const data = (await res.json()) as { sections?: PlatformSectionState[] };
-      if (Array.isArray(data.sections) && data.sections.length > 0) {
-        setSections(data.sections);
-      }
-    } catch {
-      // Keep last known section states cleanly on transient network failures
-    } finally {
-      setLoading(false);
+    if (inFlightRefreshRef.current) {
+      return inFlightRefreshRef.current;
     }
+
+    const reqPromise = (async () => {
+      setLoading(true);
+      try {
+        const res = await fetch('/api/sections', {
+          headers: { 'Content-Type': 'application/json' },
+        });
+        if (!res.ok) {
+          throw new Error(`Unable to refresh section controls (HTTP ${res.status}).`);
+        }
+        const data = (await res.json()) as { sections?: PlatformSectionState[] };
+        if (Array.isArray(data.sections) && data.sections.length > 0) {
+          setSections(data.sections);
+          setError(null);
+          setIsDegraded(false);
+        } else {
+          throw new Error('Section configuration returned empty data.');
+        }
+      } catch (err) {
+        setError(
+          err instanceof Error && err.message
+            ? err.message
+            : 'Unable to sync section availability. Showing default navigation while offline or degraded.',
+        );
+        setIsDegraded(true);
+      } finally {
+        setLoading(false);
+        inFlightRefreshRef.current = null;
+      }
+    })();
+
+    inFlightRefreshRef.current = reqPromise;
+    return reqPromise;
   }, []);
 
   useEffect(() => {
@@ -104,6 +131,8 @@ export const SectionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     () => ({
       sections,
       loading,
+      error,
+      isDegraded,
       previewAsStudent: isStaff && previewAsStudent,
       setPreviewAsStudent,
       refreshSections,
@@ -114,6 +143,8 @@ export const SectionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     [
       sections,
       loading,
+      error,
+      isDegraded,
       isStaff,
       previewAsStudent,
       setPreviewAsStudent,

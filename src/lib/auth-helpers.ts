@@ -8,6 +8,7 @@ export interface AuthEnvironmentInfo {
   maxTouchPoints?: number;
   viewportWidth?: number;
   forceStrategy?: GoogleAuthStrategy;
+  sameOriginProxyActive?: boolean;
 }
 
 export interface FormattedFirebaseAuthError {
@@ -69,18 +70,22 @@ export function isLocalHostname(hostname: string | undefined | null): boolean {
 
 /**
  * Resolves the Firebase authDomain for the current runtime environment.
- * On HTTPS non-localhost origins (e.g., Cloud Run dev/pre URLs), returns `window.location.host`
- * so Firebase Auth uses the same-origin `/__/auth/*` reverse proxy and stores OAuth state
- * in first-party storage instead of cross-site `firebaseapp.com` storage.
+ * Uses the configured Firebase `fallbackAuthDomain` (`*.firebaseapp.com`) by default so Google OAuth
+ * always targets the registered `https://<project>.firebaseapp.com/__/auth/handler` redirect URI
+ * (preventing `Error 400: redirect_uri_mismatch` on Cloud Run `*.run.app` hosts).
+ * Only switches to `window.location.host` when `useSameOriginProxy` is explicitly enabled for a
+ * custom domain whose `/__/auth/handler` redirect URI is registered in Google Cloud OAuth settings.
  */
 export function resolveFirebaseAuthDomain(params: {
   protocol?: string;
   host?: string;
   hostname?: string;
   fallbackAuthDomain: string;
+  useSameOriginProxy?: boolean;
 }): string {
-  const { protocol, host, hostname, fallbackAuthDomain } = params;
+  const { protocol, host, hostname, fallbackAuthDomain, useSameOriginProxy = false } = params;
   if (
+    useSameOriginProxy &&
     protocol === 'https:' &&
     host &&
     !isLocalHostname(hostname) &&
@@ -167,7 +172,10 @@ export function selectGoogleAuthStrategy(env: AuthEnvironmentInfo): GoogleAuthSt
     return 'popup';
   }
 
-  if (isMobileUserAgent(env.userAgent, env.maxTouchPoints ?? 0)) {
+  // Only default to redirect on mobile when first-party same-origin auth proxy is explicitly active.
+  // Otherwise prefer signInWithPopup across desktop & mobile so postMessage completes reliably without
+  // third-party storage partitioning failures on firebaseapp.com.
+  if (env.sameOriginProxyActive && isMobileUserAgent(env.userAgent, env.maxTouchPoints ?? 0)) {
     return 'redirect';
   }
 
@@ -178,10 +186,19 @@ export function extractFirebaseAuthCode(err: unknown): string {
   if (err && typeof err === 'object' && 'code' in err && typeof (err as { code?: unknown }).code === 'string') {
     return (err as { code: string }).code;
   }
+  if (err && typeof err === 'object' && 'name' in err && (err as { name?: unknown }).name === 'AbortError') {
+    return 'auth/timeout';
+  }
   const raw = err instanceof Error ? err.message : String(err ?? '');
   const match = raw.match(/\((auth\/[a-z0-9-]+)\)/i);
   if (match) {
     return match[1].toLowerCase();
+  }
+  if (/Failed to fetch|NetworkError|Load failed|ERR_INTERNET_DISCONNECTED/i.test(raw)) {
+    return 'auth/network-request-failed';
+  }
+  if (/timed out|timeout/i.test(raw)) {
+    return 'auth/timeout';
   }
   return 'auth/unknown';
 }
@@ -208,7 +225,7 @@ export function formatFirebaseAuthError(
       return {
         code,
         message:
-          'Your browser blocked the Google sign-in popup. Use Redirect Sign-In or allow popups for this site.',
+          'Your browser blocked the Google sign-in popup. Allow popups for this site and retry, or use Redirect Sign-In.',
         canRetryWithPopup: true,
         canRetryWithRedirect: allowRedirectFallback,
       };
@@ -235,13 +252,57 @@ export function formatFirebaseAuthError(
         canRetryWithPopup: false,
         canRetryWithRedirect: false,
       };
+    case 'auth/offline':
+      return {
+        code,
+        message:
+          'You appear to be offline. Reconnect to the internet and try signing in again.',
+        canRetryWithPopup: true,
+        canRetryWithRedirect: false,
+      };
     case 'auth/network-request-failed':
       return {
         code,
         message:
-          'Network request to Google/Firebase Authentication failed. Check your connection and retry.',
+          'Unable to reach the authentication service. Check your internet connection and retry.',
         canRetryWithPopup: true,
         canRetryWithRedirect: allowRedirectFallback,
+      };
+    case 'auth/timeout':
+      return {
+        code,
+        message:
+          'Sign-in timed out before completing. Please check your connection or popup window and try again.',
+        canRetryWithPopup: true,
+        canRetryWithRedirect: allowRedirectFallback,
+      };
+    case 'auth/session-expired':
+    case 'auth/session-revoked':
+    case 'auth/invalid-token':
+      return {
+        code,
+        message:
+          rawMessage || 'Your session has expired or was revoked. Please sign in again.',
+        canRetryWithPopup: true,
+        canRetryWithRedirect: allowRedirectFallback,
+      };
+    case 'auth/database-unavailable':
+    case 'auth/backend-unavailable':
+      return {
+        code,
+        message:
+          rawMessage ||
+          'Kali3977 authentication backend is temporarily unavailable. Your account data is safe — please retry in a moment.',
+        canRetryWithPopup: true,
+        canRetryWithRedirect: false,
+      };
+    case 'auth/account-banned':
+    case 'auth/account-suspended':
+      return {
+        code,
+        message: rawMessage || 'This account is currently restricted from signing in.',
+        canRetryWithPopup: false,
+        canRetryWithRedirect: false,
       };
     case 'auth/account-exists-with-different-credential':
       return {
@@ -309,7 +370,7 @@ export function formatFirebaseAuthError(
       return {
         code,
         message:
-          'Firebase Authentication returned an internal error. Verify Authorized Domains and OAuth Redirect URIs in Firebase/Cloud Console and try again.',
+          'Firebase Authentication returned an internal error. Verify Authorized Domains and OAuth settings, then try again.',
         canRetryWithPopup: true,
         canRetryWithRedirect: allowRedirectFallback,
       };

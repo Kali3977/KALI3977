@@ -1,0 +1,929 @@
+# KALI3977 — ULTIMATE MASTER TRANSFORMATION PROMPT
+## Complete Cybersecurity Learning Universe • Premium White Gaming Dashboard • Original 3D Dragon Companion • Five Evolution Stages • Admin-Controlled Dashboard • Advanced Interactive Experience • Security & Quality Engineering
+
+Act as a principal software architect, senior full-stack engineer, cybersecurity engineer, application security specialist, game developer, 3D technical artist, UI/UX designer, motion designer, performance engineer and QA specialist.
+
+Your task is to transform the existing **Kali3977** application into a premium, immersive, reliable cybersecurity learning and gaming platform.
+
+This is an upgrade of an existing application, NOT a request to create a new application from scratch.
+
+The final product should feel like a complete cybersecurity universe where users can learn, practise, explore, play, develop skills and compete.
+
+**Core identity:**
+
+"Kali3977 is a cybersecurity learning universe where users learn, practise, explore, play and compete."
+
+Competitions are an important part of the platform, but they must not dominate its identity or dashboard.
+
+---
+
+# 1. CRITICAL RULES — READ BEFORE IMPLEMENTATION
+
+1. Inspect the existing project, architecture, source code, database, authentication, APIs, permissions and current functionality before making changes.
+2. Preserve the existing application, users, accounts, database records, XP, levels, achievements, challenges, labs, games, learning content, event history and configurations.
+3. Do not rebuild the application from scratch.
+4. Do not remove, replace or break existing working functionality.
+5. Do not replace real functionality with mock data, static screens or decorative buttons.
+6. Do not introduce unnecessary paid services, infrastructure or subscriptions.
+7. Preserve the existing authentication, database and backend architecture unless a technically justified change is essential.
+8. Use additive, backward-compatible database migrations.
+9. Do not expose API keys, credentials, private configuration or sensitive user information.
+10. Do not deploy, publish, migrate production data or incur additional costs without explicit authorization.
+11. Do not claim that a feature is complete merely because code has been generated.
+12. Implement in controlled phases, test each phase and resolve regressions before proceeding.
+13. If a requirement cannot be implemented because of a genuine technical limitation, explain the limitation instead of pretending it works.
+
+Before implementation, identify the existing features and their dependencies. Maintain a clear list of what must be preserved.
+
+# 2. PRODUCT DIRECTION — COMPLETE CYBERSECURITY UNIVERSE
+
+Kali3977 should provide a balanced experience across:
+
+- Cybersecurity Academy.
+- Hands-on CTF challenges.
+- Cyber Labs.
+- Interactive cybersecurity games.
+- Linux and terminal learning.
+- Digital forensics.
+- Network security.
+- Practical cybersecurity missions.
+- Competitions and tournaments.
+- Community and collaboration.
+- Raw Ops vulnerability research and reporting.
+- XP, achievements, skill progression and player identity.
+- The evolving 3D dragon companion.
+
+Do not make the product feel like a competition-only website.
+
+The home dashboard should communicate the complete platform, not just CTF scores, leaderboards and upcoming events.
+
+# 3. PREMIUM VISUAL DESIGN — WHITE THEME
+
+Create a polished, modern, premium gaming and cybersecurity interface.
+
+## Default appearance
+
+- Predominantly white/light theme.
+- Clean, attractive and professional visual hierarchy.
+- Carefully selected accent colours inspired by Kali3977's identity.
+- Refined typography, spacing, borders, shadows and rounded surfaces.
+- Premium cards and interactive information panels.
+- Subtle transitions and meaningful micro-interactions.
+- Consistent design language across every section.
+
+The interface should look like a professionally designed product, not a generic AI-generated dashboard.
+
+Avoid:
+- Excessive dark backgrounds.
+- Unnecessary neon effects.
+- Overloaded panels.
+- Excessive gradients.
+- Random colours and inconsistent spacing.
+- Unnecessary glowing borders.
+- Generic template layouts.
+- Excessive animation that distracts from content.
+
+## Themes
+
+Keep the white theme as the default.
+
+Support optional themes where practical:
+- Kali3977 White.
+- Tactical Light.
+- Cyber Green.
+- Competitive Arena.
+- Minimal.
+
+Themes must not change functionality or cause layout inconsistencies.
+
+The Super Admin should control which themes are available and which is the default.
+
+# 4. DASHBOARD — COMPLETE EXPERIENCE
+
+Redesign the home dashboard to be visually attractive, useful, balanced and easy to understand.
+
+The dragon must be visible immediately when the user opens the dashboard.
+
+Do not place the main dragon halfway down the page or require users to scroll to find it.
+
+## Dashboard composition
+
+Build a carefully balanced layout containing relevant elements such as:
+
+- Main dragon companion and its current evolution.
+- XP and level progression.
+- Continue Learning.
+- Recommended CTF challenges.
+- Available cyber labs.
+- Games and missions.
+- Upcoming competitions.
+- Recent achievements.
+- Personal learning activity.
+- Skill progression.
+- Community activity where appropriate.
+
+Do not display every possible widget simultaneously.
+
+Use visual hierarchy to make the most important content immediately accessible.
+
+The dragon should be a signature visual feature without overwhelming the educational content.
+
+Keep the existing navigation and section structure where possible. Improve its appearance and usability without removing existing functionality.
+
+## Dashboard editing — SUPER ADMIN ONLY
+
+This requirement is mandatory.
+
+Regular users must NOT be able to edit the global dashboard.
+
+Only the authorized Super Admin can:
+- Enter dashboard editing mode.
+- Add or remove dashboard widgets.
+- Rearrange dashboard sections.
+- Resize supported widgets.
+- Change widget visibility.
+- Configure dashboard layout.
+- Configure global dashboard themes.
+- Set default dashboard presets.
+- Preview changes.
+- Save drafts.
+- Publish changes.
+- Restore previous versions.
+- Reset the dashboard to its default configuration.
+
+The global dashboard configuration should be consistent for all users.
+
+Regular users:
+- Can view the dashboard.
+- Cannot enter dashboard editing mode.
+- Cannot rearrange global widgets.
+- Cannot hide, add or remove global widgets.
+- Cannot resize or modify global dashboard sections.
+- Cannot change global dashboard configuration through direct API requests.
+
+Enforce these permissions on the backend and every relevant API endpoint. Hiding an edit button in the frontend is not sufficient.
+
+Create an admin dashboard configuration history with:
+- Administrator identity.
+- Date and time.
+- Changed configuration.
+- Previous configuration.
+- New configuration.
+- Rollback capability.
+
+Allow the Super Admin to preview changes before publishing them.
+
+Do not give Event Admins, Event Managers or ordinary users global dashboard editing permissions automatically.
+
+# 5. ORIGINAL 3D DRAGON COMPANION
+
+The dragon must become the signature visual identity of Kali3977.
+
+It must be an original fantasy dragon designed specifically for Kali3977.
+
+Do not copy the official Kali Linux dragon mascot, CTF7 assets, copyrighted models or supplied reference models.
+
+Use visual references only as inspiration for quality, detail and presentation.
+
+## Dragon appearance
+
+The dragon must be:
+- A real 3D fantasy creature.
+- Detailed and visually distinctive.
+- Expressive and attractive.
+- Recognizable across all evolution stages.
+- Capable of appearing cute at the beginning and increasingly powerful later.
+
+Do not create a robot, humanoid character or basic cartoon dragon.
+
+Avoid a simple low-detail green dragon that only changes size.
+
+## Five evolution stages
+
+Implement exactly five main evolution stages.
+
+### Stage 1 — Baby Dragon
+- Cute, expressive face.
+- Small body.
+- Developing horns.
+- Small wings.
+- Attractive scales and colours.
+- Playful and curious personality.
+
+### Stage 2 — Awakened Dragon
+- More developed body and anatomy.
+- Larger wings.
+- More prominent horns.
+- Detailed scales.
+- Stronger visual presence.
+
+### Stage 3 — Battle Dragon
+- Muscular and powerful body.
+- Large claws and wings.
+- Armour-like scales.
+- More intimidating appearance.
+- Distinctive battle-ready silhouette.
+
+### Stage 4 — Ancient Dragon
+- Massive and mature appearance.
+- Elaborate horns.
+- Detailed markings and scales.
+- More powerful wings and tail.
+- Ancient fantasy-creature presence.
+
+### Stage 5 — Legendary Dragon
+- Huge, dangerous and visually impressive.
+- Distinctive legendary anatomy.
+- Elaborate horns, wings, claws and scales.
+- Highly detailed appearance.
+- Unique legendary visual effects and animations.
+
+The five stages must have meaningful visual differences, not just different scale values.
+
+Evolution should change the creature's silhouette, anatomy, proportions, horns, wings, tail, claws, scales, details and animations.
+
+Maintain a recognizable identity across all stages.
+
+## Dragon animation
+
+Implement:
+- Natural breathing.
+- Eye blinking.
+- Subtle head movements.
+- Tail movement.
+- Wing movement.
+- Idle behaviour.
+- Contextual reactions.
+- Smooth evolution transitions.
+- Reactions to XP gains and achievements.
+
+Avoid continuous spinning or unnecessary full-body rotation.
+
+The dragon should feel alive without distracting the user.
+
+## Cursor interaction
+
+The dragon should subtly react to mouse movement.
+
+Examples:
+- Eyes track the cursor.
+- Head follows the cursor naturally.
+- Upper body responds subtly.
+- Movement uses smooth interpolation.
+- The dragon returns to its neutral position when the cursor leaves.
+
+Do not rotate the entire dragon continuously.
+
+Support appropriate touch interactions on mobile.
+
+Respect reduced-motion preferences.
+
+# 6. DRAGON ENVIRONMENT AND PRESENTATION
+
+Present the dragon in an attractive fantasy environment.
+
+Possible environments:
+- Floating fantasy island.
+- Atmospheric fantasy landscape.
+- Premium character showcase.
+- Minimal fantasy arena.
+- Subtle environmental effects.
+
+The environment should complement the dragon without distracting from it.
+
+**Absolutely do not use:**
+- Grid lines behind the dragon.
+- Graph-paper backgrounds.
+- Wireframe floors.
+- Technical grid platforms.
+- Unnecessary geometric background patterns.
+
+The character presentation should feel immersive and premium.
+
+# 7. PLAYER DRAGON CUSTOMIZATION
+
+Players should be able to personalize their own dragon.
+
+Support independent customization where technically practical:
+
+- Body colour.
+- Scale colour.
+- Wing colour.
+- Horn colour.
+- Eye colour.
+- Claw colour.
+- Tail colour.
+- Belly colour.
+- Markings and patterns.
+- Other compatible visual details.
+
+Provide:
+- Live 3D preview.
+- Colour selection.
+- Presets.
+- Save customization.
+- Reset customization.
+- Preview before applying.
+
+Customization must persist across sessions.
+
+Players must not be able to edit another player's dragon.
+
+# 8. XP-UNLOCKED COSMETIC EQUIPMENT
+
+XP progression should unlock optional cosmetic equipment.
+
+Possible items:
+- Dragon armour.
+- Headgear.
+- Horn accessories.
+- Crowns.
+- Necklaces.
+- Backpacks.
+- Wing accessories.
+- Claw accessories.
+- Tail accessories.
+- Decorative markings.
+- Cosmetic visual effects.
+
+Support rarity levels:
+- Common.
+- Uncommon.
+- Rare.
+- Epic.
+- Legendary.
+
+Important rules:
+
+1. Unlocking an item must not automatically equip it.
+2. Players choose whether to equip or unequip each item.
+3. Equipment is cosmetic only.
+4. Equipment must not provide competitive advantages.
+5. Preserve compatible equipment across evolution.
+6. Clearly indicate equipment that is incompatible with a particular evolution stage.
+7. Save each player's selected equipment and customization independently.
+
+XP should unlock customization possibilities, not force changes to the dragon's appearance.
+
+# 9. CHARACTER STUDIO — SUPER ADMIN ONLY
+
+Create a Character Studio inside the existing Owner Control Centre.
+
+Do not create a separate player-facing administrative section.
+
+Only the authorized Super Admin can access and modify it.
+
+Provide controls for:
+- All five evolution stages.
+- 3D models.
+- GLB/GLTF assets.
+- Animations.
+- Evolution thresholds.
+- Dragon colours.
+- Patterns and markings.
+- Equipment and accessories.
+- Equipment rarity.
+- Unlock requirements.
+- Equipment compatibility.
+- Previewing each stage.
+- Previewing equipment.
+- Publishing changes.
+- Rolling back changes.
+- Restoring default configurations.
+
+Support a proper 3D preview before publishing.
+
+All permissions must be verified on the backend.
+
+Maintain an audit history of administrative changes.
+
+# 10. CUSTOM CYBER CURSOR
+
+Create a distinctive desktop cursor inspired by the quality of the CTF7 interactive experience.
+
+Do not simply use a normal arrow with a glow effect.
+
+Design a refined cyber-themed cursor featuring:
+- A geometric or hexagonal target concept.
+- A precise central indicator.
+- Restrained green/orange accents.
+- A refined surrounding ring.
+- Subtle movement trail where appropriate.
+- Smooth hover states.
+- Click feedback.
+- Drag interaction feedback.
+
+It must look professional, not distracting.
+
+Requirements:
+- Enable/disable option.
+- Real cursor fallback.
+- Normal text selection must work.
+- Buttons and links must remain clickable.
+- Drag-and-drop must not break.
+- No interference with normal interactions.
+- No custom cursor on touch-only devices.
+- Respect reduced-motion settings.
+- Keep rendering lightweight.
+
+# 11. CYBERSECURITY ACADEMY
+
+The Academy must remain a central part of Kali3977.
+
+Support learning from beginner to advanced.
+
+Provide a structured learning experience across relevant areas:
+- Cybersecurity fundamentals.
+- Linux fundamentals.
+- Networking.
+- Web security.
+- Ethical hacking.
+- Vulnerability assessment.
+- Digital forensics.
+- Cryptography.
+- Security tools.
+- Defensive security.
+- Advanced cybersecurity topics.
+
+Improve:
+- Course organization.
+- Learning paths.
+- Lessons.
+- Progress tracking.
+- Learning recommendations.
+- Completion status.
+- XP rewards.
+- Achievements.
+
+Preserve existing courses, lessons, books and learning progress.
+
+Do not replace existing learning material with placeholder content.
+
+# 12. CTF CHALLENGE EXPERIENCE
+
+Improve the existing CTF platform into an engaging hands-on learning experience.
+
+Support:
+- Beginner-to-expert challenges.
+- Multiple cybersecurity categories.
+- Difficulty levels.
+- Hints.
+- Challenge instructions.
+- Flag submission.
+- Correct and incorrect feedback.
+- XP rewards.
+- Challenge progress.
+- Completion history.
+- Challenge recommendations.
+
+Make the challenge interface intuitive and attractive.
+
+Ensure buttons such as Submit Flag, Verify, Hint and Launch work correctly.
+
+Do not show challenges as completed without validating their completion.
+
+Preserve existing challenge records and user progress.
+
+# 13. CYBER LABS
+
+Improve the existing Cyber Labs experience.
+
+Provide:
+- Lab discovery.
+- Difficulty labels.
+- Learning objectives.
+- Instructions.
+- Launch and completion states.
+- Progress tracking.
+- Results and feedback.
+
+Where an isolated execution environment is required, use a properly secured external runner or sandbox architecture.
+
+Never execute arbitrary user commands directly on the main application server.
+
+If a real lab runner is not configured, show an honest status instead of presenting a simulated environment as a real isolated lab.
+
+Preserve existing lab records and configurations.
+
+# 14. LINUX AND TERMINAL LEARNING
+
+Improve the Linux learning experience for beginners and advanced learners.
+
+Support:
+- Command explanations.
+- Guided terminal exercises.
+- Interactive practice.
+- Command history where appropriate.
+- Learning tasks.
+- Progress tracking.
+- Safe exercises.
+
+Clearly distinguish between:
+- Educational terminal simulation.
+- Real isolated Linux terminal execution.
+
+Never misrepresent a simulated terminal as a real Linux environment.
+
+Do not expose the application server to arbitrary command execution.
+
+# 15. CYBERSECURITY GAMES AND MISSIONS
+
+Improve the existing games and missions.
+
+Support:
+- Engaging game interfaces.
+- Progressive difficulty.
+- Learning-based gameplay.
+- XP rewards.
+- Achievements.
+- Mission progress.
+- Completion feedback.
+
+Games should contribute to cybersecurity learning, not become unrelated decorative features.
+
+Preserve existing games and game records.
+
+# 16. DIGITAL FORENSICS AND NETWORK SECURITY
+
+Give these areas a proper place in the platform.
+
+Support structured learning and practical exercises in:
+- Digital evidence.
+- File analysis.
+- Metadata analysis.
+- Network traffic analysis.
+- Packet inspection.
+- Protocol fundamentals.
+- Network security.
+- Incident investigation.
+
+Use safe, authorized educational datasets and lab environments.
+
+Make these sections visually consistent with the rest of Kali3977.
+
+# 17. RAW OPS — VULNERABILITY RESEARCH AND REPORTING
+
+Preserve and improve the existing Raw Ops functionality.
+
+Provide a professional vulnerability research and reporting experience.
+
+Support appropriate features such as:
+- Research records.
+- Vulnerability categories.
+- Severity classification.
+- Evidence and documentation.
+- Report submission.
+- Review status.
+- Administrative review.
+- Research history.
+
+Keep access controls and authorization requirements strict.
+
+Do not turn Raw Ops into a tool for unauthorized exploitation.
+
+# 18. COMPETITIONS, EVENTS AND LEADERBOARDS
+
+Competitions remain an important part of Kali3977 but must not dominate the overall platform.
+
+Preserve existing competition functionality and historical data.
+
+Improve:
+- Event discovery.
+- Registration.
+- Event information.
+- Leaderboards.
+- Player progress.
+- Competition status.
+- Event administration.
+
+Respect existing competition rules and configurations.
+
+For CYBER WAR, preserve the existing solo-only format unless explicitly instructed otherwise.
+
+Do not introduce team competition or modify event rules without authorization.
+
+# 19. COMMUNITY
+
+Improve the community experience where existing functionality supports it.
+
+Provide an organized experience for:
+- Discussions.
+- Learning collaboration.
+- Announcements.
+- Community activity.
+- Player interaction.
+
+Apply appropriate moderation, reporting and privacy controls.
+
+# 20. XP, LEVELS AND PROGRESSION
+
+Preserve the existing XP and progression system.
+
+Connect progression meaningfully to:
+- Academy completion.
+- CTF challenges.
+- Cyber Labs.
+- Games.
+- Missions.
+- Learning achievements.
+- Competitions.
+- Other valid platform activities.
+
+The dragon's five evolution stages should use configurable XP thresholds.
+
+Do not arbitrarily reset or modify existing XP.
+
+Avoid duplicate rewards, repeated completion exploits or unauthorized XP changes.
+
+Validate all XP awards on the server.
+
+# 21. RESPONSIVE DESIGN
+
+The application must work properly on:
+- Desktop.
+- Laptop.
+- Tablet.
+- Mobile.
+
+Do not simply shrink the desktop interface.
+
+Design appropriate responsive layouts.
+
+Test:
+- Navigation.
+- Dashboard.
+- Dragon presentation.
+- Cards and panels.
+- Forms.
+- CTF challenge screens.
+- Learning pages.
+- Admin panels.
+- Dialogues and menus.
+
+Avoid horizontal overflow, overlapping elements, clipped content and inaccessible controls.
+
+# 22. PERFORMANCE AND 3D OPTIMIZATION
+
+The application should remain smooth on ordinary devices.
+
+For the dragon:
+- Use optimized GLB/GLTF models.
+- Compress textures and assets.
+- Optimize geometry and materials.
+- Avoid unnecessarily expensive lighting.
+- Use efficient animation systems.
+- Pause or reduce rendering when the dragon is offscreen or the page is inactive.
+- Avoid unnecessary re-renders.
+- Load assets progressively.
+- Provide loading indicators.
+- Provide a fallback if WebGL is unavailable.
+
+Use Three.js or React Three Fiber if compatible with the existing architecture.
+
+Do not introduce multiple competing rendering frameworks without a technical reason.
+
+The 3D dragon must be a genuine 3D model, not a static image pretending to be interactive 3D.
+
+# 23. SECURITY AND PERMISSION ARCHITECTURE
+
+Review the existing authentication and role-based access control.
+
+Preserve the existing role model.
+
+The Super Admin must retain full authorized platform control.
+
+Event-specific administrators must remain restricted to their assigned event and delegated permissions.
+
+Enforce:
+- Server-side authorization.
+- API permission checks.
+- Input validation.
+- Secure session handling.
+- Protection against common web vulnerabilities.
+- Safe file handling.
+- Appropriate rate limiting.
+- Protection against unauthorized XP changes.
+- Protection against unauthorized dashboard modifications.
+- Secure administrative configuration.
+
+Do not rely on frontend-only permission checks.
+
+Do not expose secrets or internal database credentials in frontend code.
+
+Do not weaken existing authentication or authorization to make implementation easier.
+
+# 24. DATABASE AND DATA PRESERVATION
+
+Before database changes:
+1. Inspect existing schema and relationships.
+2. Identify existing records and dependencies.
+3. Determine whether a migration is genuinely necessary.
+4. Use additive, backward-compatible migrations.
+5. Preserve all existing user data.
+6. Validate migration compatibility.
+7. Provide a rollback strategy.
+
+Do not delete existing records to simplify implementation.
+
+Do not reset user progress, XP, achievements, competition history or learning history.
+
+Store global dashboard configurations under authorized administrative control.
+
+Store individual dragon customization and equipment selections separately for each player.
+
+# 25. QUALITY ASSURANCE — ZERO KNOWN DEFECTS AT RELEASE
+
+This is a mandatory acceptance requirement.
+
+The final experience must be polished, reliable and visually consistent.
+
+Do not consider a feature complete simply because it renders.
+
+Test actual functionality.
+
+## Functional testing
+
+Test:
+- Navigation.
+- Buttons.
+- Forms.
+- Menus.
+- Dashboard controls.
+- Admin permissions.
+- Dragon interactions.
+- Dragon evolution.
+- Customization.
+- Equipment unlocking and equipping.
+- XP progression.
+- CTF submission and verification.
+- Lab launch and completion.
+- Games.
+- Learning progress.
+- Authentication.
+- Data persistence.
+
+## Visual testing
+
+Check:
+- Desktop layout.
+- Mobile layout.
+- Tablet layout.
+- Responsive transitions.
+- Text alignment.
+- Component spacing.
+- Dragon placement.
+- Animation quality.
+- Loading states.
+- Empty states.
+- Error states.
+
+## Technical testing
+
+Check:
+- Browser console.
+- Failed network requests.
+- API errors.
+- Backend logs where accessible.
+- WebSocket errors.
+- Database errors.
+- TypeScript errors.
+- Build errors.
+- Performance problems.
+- Memory leaks.
+- Broken asset loading.
+- Permission bypass attempts.
+
+## Defect policy
+
+Do not knowingly leave:
+- Broken buttons.
+- Dead links.
+- Nonfunctional controls.
+- Broken navigation.
+- Incorrect permissions.
+- Console errors.
+- Unhandled API errors.
+- Visual overlaps.
+- Unnecessary layout shifts.
+- Animation glitches.
+- Unresponsive interfaces.
+- Fake loading states.
+- Placeholder functionality presented as finished.
+
+The target is zero known release-blocking defects.
+
+Do not promise that no defect can ever exist. Report actual test coverage, discovered defects and unresolved limitations honestly.
+
+# 26. IMPLEMENTATION STRATEGY
+
+Do not attempt an uncontrolled rewrite of the whole application.
+
+Use these implementation phases.
+
+### Phase 1 — Existing Application Audit
+- Inspect architecture.
+- Inspect existing functionality.
+- Inspect database and permissions.
+- Identify dependencies.
+- Record preservation requirements.
+- Identify technical risks.
+
+### Phase 2 — Dashboard and Design System
+- Implement the premium white visual system.
+- Improve dashboard composition.
+- Balance learning, CTF, labs, games and competitions.
+- Ensure the dragon is visible immediately.
+- Implement Super Admin-only dashboard editing.
+- Verify global configuration and permissions.
+
+### Phase 3 — 3D Dragon
+- Build the original dragon.
+- Implement all five distinct evolution stages.
+- Implement cursor reactions and idle animations.
+- Optimize 3D performance.
+- Implement the clean fantasy environment without grid lines.
+
+### Phase 4 — Customization and Character Studio
+- Implement independent player customization.
+- Implement optional XP-unlocked cosmetic equipment.
+- Implement equipment compatibility.
+- Build Super Admin-only Character Studio.
+- Implement preview, publishing and rollback.
+
+### Phase 5 — Interactive Experience
+- Implement the custom desktop cursor.
+- Improve Academy.
+- Improve CTFs.
+- Improve Cyber Labs.
+- Improve Linux learning.
+- Improve Games and Missions.
+- Improve Digital Forensics.
+- Improve Network Security.
+- Improve Raw Ops.
+- Improve Community and Competitions.
+
+### Phase 6 — Security, Performance and QA
+- Test backend permissions.
+- Test data persistence.
+- Test responsive layouts.
+- Test animations and 3D rendering.
+- Test all major user workflows.
+- Fix discovered defects.
+- Verify existing functionality remains intact.
+
+Do not move past a phase with unresolved critical regressions.
+
+# 27. FINAL DELIVERY REQUIREMENTS
+
+At completion, provide a factual implementation report containing:
+
+1. Existing architecture discovered.
+2. Features preserved.
+3. Features implemented.
+4. Files created or modified.
+5. Database changes and migrations.
+6. Admin permission changes.
+7. Dragon implementation details.
+8. Dashboard implementation details.
+9. Performance optimizations.
+10. Security improvements.
+11. Tests actually performed.
+12. Test results.
+13. Known defects.
+14. Unresolved limitations.
+15. Features that still require external services or assets.
+
+Include screenshots or preview evidence where available.
+
+Do not claim tests passed if they were not run.
+
+Do not claim a real 3D model, isolated Linux terminal, functional lab runner or persistent database feature exists unless it has actually been implemented and verified.
+
+Do not deploy the application.
+
+Wait for explicit approval before production deployment or any operation that could incur additional costs.
+
+---
+
+# FINAL PRODUCT STANDARD
+
+The final Kali3977 experience should combine:
+
+- The polish of a professional modern web application.
+- The immersion of a cybersecurity gaming universe.
+- The depth of a structured cybersecurity learning platform.
+- The engagement of a hands-on CTF environment.
+- The personality of an evolving original 3D dragon.
+- The control and reliability of a properly engineered application.
+
+Every section must feel like part of one coherent product.
+
+The dashboard must be attractive without becoming cluttered.
+
+The dragon must be memorable without distracting from learning.
+
+Competitions must be important without defining the entire platform.
+
+The interface must be responsive, the backend secure, user data preserved, and administrative permissions correctly enforced.
+
+**Build for actual users, not screenshots. Prioritize working functionality, visual quality, security, performance and verified reliability over superficial completion claims.**

@@ -8,9 +8,13 @@ export function playTacticalSound(type: TacticalSoundType, muted: boolean): void
     const AudioContextClass =
       window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!AudioContextClass) return;
-    if (!audioCtx) audioCtx = new AudioContextClass();
+    if (!audioCtx || audioCtx.state === 'closed') {
+      audioCtx = new AudioContextClass();
+    }
     if (audioCtx.state === 'suspended') {
-      void audioCtx.resume();
+      audioCtx.resume().catch(() => {
+        // Autoplay restriction before user gesture
+      });
     }
 
     const now = audioCtx.currentTime;

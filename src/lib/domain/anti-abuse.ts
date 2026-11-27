@@ -13,7 +13,7 @@ export const KALI3977_DEFAULT_COURSE_LICENSE =
 export const KALI3977_DEFAULT_CTF_LICENSE =
   '© 2026 KALI3977 — Original Challenge Material (Non-Commercial Educational Use)';
 
-export type QuotaTier = 'read' | 'bulk_content' | 'artifact' | 'verify_or_report';
+export type QuotaTier = 'read' | 'bulk_content' | 'artifact' | 'verify_or_report' | 'mfa_auth';
 
 export interface AbuseCheckResult {
   allowed: boolean;
@@ -31,8 +31,29 @@ export function isLegitimateAssistiveOrBrowserUa(userAgent: string): boolean {
   return /\b(mozilla|chrome|safari|firefox|edg|nvda|jaws|voiceover|talkback|orca)\b/i.test(userAgent);
 }
 
+const MAX_TRACKED_BUCKETS = 10_000;
+
 export class AntiScrapingMonitor {
   private windows = new Map<string, number[]>();
+
+  private pruneIfNeeded(nowMs: number, windowMs: number) {
+    if (this.windows.size < MAX_TRACKED_BUCKETS) return;
+    for (const [key, timestamps] of this.windows.entries()) {
+      const fresh = timestamps.filter((ts) => nowMs - ts < windowMs);
+      if (fresh.length === 0) {
+        this.windows.delete(key);
+      } else {
+        this.windows.set(key, fresh);
+      }
+      if (this.windows.size < MAX_TRACKED_BUCKETS * 0.8) break;
+    }
+    // Hard eviction cap if still above limit under DDoS IP churn
+    while (this.windows.size >= MAX_TRACKED_BUCKETS) {
+      const oldestKey = this.windows.keys().next().value;
+      if (!oldestKey) break;
+      this.windows.delete(oldestKey);
+    }
+  }
 
   checkRequest(params: {
     clientKey: string;
@@ -46,11 +67,15 @@ export class AntiScrapingMonitor {
 
     let tier: QuotaTier = 'read';
     let limit = 180;
-    const windowMs = 60_000;
+    let windowMs = 60_000;
 
     const normalizedPath = path.replace(/^\/+/, '').replace(/^api\/+/, '');
 
-    if (/^(ctf\/\d+\/artifact)\b/.test(normalizedPath)) {
+    if (/^auth\/mfa\b/.test(normalizedPath)) {
+      tier = 'mfa_auth';
+      limit = 8;
+      windowMs = 15 * 60_000;
+    } else if (/^(ctf\/\d+\/artifact)\b/.test(normalizedPath)) {
       tier = 'artifact';
       limit = 25;
     } else if (/^(academy|ctf|books|leaderboards|community)\b/.test(normalizedPath)) {
@@ -69,6 +94,8 @@ export class AntiScrapingMonitor {
       limit = 5;
     }
 
+    this.pruneIfNeeded(nowMs, windowMs);
+
     const bucketKey = `${params.clientKey}:${tier}`;
     const entries = (this.windows.get(bucketKey) || []).filter((ts) => nowMs - ts < windowMs);
 
@@ -84,7 +111,7 @@ export class AntiScrapingMonitor {
         retryAfterSeconds,
         reason: isHarvesterUa
           ? 'Automated bulk scraping user-agent throttled under KALI3977 Anti-Scraping Policy.'
-          : `Request quota exceeded for ${tier} endpoint (${limit} req/min).`,
+          : `Request quota exceeded for ${tier} endpoint (${limit} req/${Math.round(windowMs / 60_000)}m).`,
       };
     }
 

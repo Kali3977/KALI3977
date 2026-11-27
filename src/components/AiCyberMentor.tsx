@@ -185,7 +185,7 @@ export const AiCyberMentor: React.FC = () => {
         {/* Live User Quotas & Reset Dates */}
         <div
           data-testid="mentor-quota-summary"
-          className="grid grid-cols-2 gap-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] px-4 py-2.5 text-xs w-full lg:w-auto sm:inline-flex sm:items-center sm:gap-5 kali-keep-cols"
+          className="grid grid-cols-2 gap-3 rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface px-4 py-2.5 text-xs w-full lg:w-auto sm:inline-flex sm:items-center sm:gap-5 kali-keep-cols"
         >
           <div>
             <p className="text-[11px] text-slate-500 dark:text-slate-400">Daily Remaining</p>
@@ -266,7 +266,7 @@ export const AiCyberMentor: React.FC = () => {
       )}
 
       {/* Controls */}
-      <div className="grid gap-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-4 sm:grid-cols-3">
+      <div className="grid gap-3 rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-4 sm:grid-cols-3">
         <div>
           <label htmlFor="mentor-mode" className="block text-xs font-medium text-slate-500 mb-1">
             Mentorship Mode
@@ -275,7 +275,7 @@ export const AiCyberMentor: React.FC = () => {
             id="mentor-mode"
             value={mode}
             onChange={(e) => setMode(e.target.value as MentorModeUi)}
-            className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2 text-xs"
+            className="w-full rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2 text-xs"
           >
             <option value="concept">Explain Concept</option>
             <option value="teach_me">Teach Step by Step (Guided Lesson)</option>
@@ -298,7 +298,7 @@ export const AiCyberMentor: React.FC = () => {
             id="mentor-level"
             value={level}
             onChange={(e) => setLevel(e.target.value as typeof level)}
-            className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2 text-xs"
+            className="w-full rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2 text-xs"
           >
             <option value="beginner">Beginner</option>
             <option value="intermediate">Intermediate</option>
@@ -314,7 +314,7 @@ export const AiCyberMentor: React.FC = () => {
             id="mentor-lang"
             value={language}
             onChange={(e) => setLanguage(e.target.value as 'en' | 'hi')}
-            className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2 text-xs"
+            className="w-full rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2 text-xs"
           >
             <option value="en">English</option>
             <option value="hi">हिन्दी (Hindi)</option>
@@ -333,7 +333,7 @@ export const AiCyberMentor: React.FC = () => {
       </div>
 
       {/* Chat Viewport */}
-      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 space-y-4">
+      <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-5 space-y-4">
         <div className="min-h-[260px] max-h-[420px] overflow-y-auto space-y-4">
           {turns.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-12 text-center space-y-2">
@@ -355,7 +355,7 @@ export const AiCyberMentor: React.FC = () => {
                       setMode(sample.m);
                       setPrompt(sample.text);
                     }}
-                    className="rounded-lg border border-slate-200 dark:border-slate-800 px-3 py-1.5 text-xs text-slate-600 dark:text-slate-400 hover:border-violet-500/50"
+                    className="rounded-lg border border-slate-200 dark:border-kali-border px-3 py-1.5 text-xs text-slate-600 dark:text-slate-400 hover:border-violet-500/50"
                   >
                     {sample.text}
                   </button>
@@ -369,7 +369,7 @@ export const AiCyberMentor: React.FC = () => {
                 className={`rounded-xl p-4 text-sm leading-relaxed ${
                   t.role === 'user'
                     ? 'bg-emerald-500/10 border border-emerald-500/20 ml-4 sm:ml-8'
-                    : 'bg-slate-50 dark:bg-[#0A0D12] border border-slate-200 dark:border-slate-800 mr-4 sm:mr-8'
+                    : 'bg-slate-50 dark:bg-kali-bg border border-slate-200 dark:border-kali-border mr-4 sm:mr-8'
                 }`}
               >
                 <p className="text-xs font-semibold mb-1.5 text-slate-500">
@@ -402,7 +402,7 @@ export const AiCyberMentor: React.FC = () => {
           </div>
         )}
 
-        <form onSubmit={handleAsk} className="space-y-2 border-t border-slate-200 dark:border-slate-800 pt-4">
+        <form onSubmit={handleAsk} className="space-y-2 border-t border-slate-200 dark:border-kali-border pt-4">
           <div className="flex flex-col sm:flex-row gap-2">
             <input
               type="text"
@@ -417,7 +417,7 @@ export const AiCyberMentor: React.FC = () => {
                     : 'Ask your cybersecurity question...'
               }
               aria-label="Question for AI Cyber Mentor"
-              className="min-w-0 flex-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-4 py-2.5 text-sm focus:border-violet-500 focus:outline-none disabled:opacity-50"
+              className="min-w-0 flex-1 rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-4 py-2.5 text-sm focus:border-violet-500 focus:outline-none disabled:opacity-50"
             />
             <button
               type="submit"

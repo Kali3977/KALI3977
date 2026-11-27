@@ -20,10 +20,18 @@ export const DEFAULT_LEARNING_EXPERIENCE_CONFIG: LearningExperienceConfig = {
 
 export function normalizeAppearanceTheme(
   value: unknown,
-  fallback: AppearanceTheme = 'dark',
+  fallback: AppearanceTheme = 'light',
 ): AppearanceTheme {
-  if (value === 'light' || value === 'dark') return value;
+  if (value === 'light' || value === 'dark' || value === 'system') return value;
   return fallback;
+}
+
+export function resolveEffectiveAppearanceTheme(
+  theme: AppearanceTheme,
+  systemPrefersDark: boolean,
+): 'light' | 'dark' {
+  if (theme === 'system') return systemPrefersDark ? 'dark' : 'light';
+  return theme;
 }
 
 export function normalizeLearningExperience(

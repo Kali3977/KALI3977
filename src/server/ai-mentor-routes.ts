@@ -26,6 +26,7 @@ import {
 } from '../lib/ai/mentor-limits.ts';
 import { sanitizeText } from '../lib/domain/security.ts';
 import {
+  checkPrivilegedMfaEnforcement,
   optionalAuth,
   requireAuth,
   type AuthRequest,
@@ -36,6 +37,11 @@ import {
   syncSectionFromLegacyToggle,
 } from '../middleware/section-guard.ts';
 import { askAiCyberMentor, type MentorRequest, type MentorResponse } from './ai-mentor.ts';
+import {
+  logStructuredError,
+  patchRouterAsyncErrors,
+} from '../lib/domain/security-hardening.ts';
+import { checkSharedRateLimit } from './rate-limit-store.ts';
 
 export interface ReservedMentorSession {
   requestId: string;
@@ -951,7 +957,7 @@ function isAuthorizedAiAdmin(user?: DbUser): boolean {
 }
 
 export function createAiMentorRouter(deps: AiMentorRouterDeps = {}) {
-  const router = Router();
+  const router = patchRouterAsyncErrors(Router());
   const store = deps.store ?? new PgAiMentorStore();
   const askMentor = deps.askMentor ?? askAiCyberMentor;
   const authMw = deps.authMiddleware ?? requireAuth;
@@ -964,8 +970,8 @@ export function createAiMentorRouter(deps: AiMentorRouterDeps = {}) {
       const status = await store.getStatus(req.dbUser?.id ?? null);
       res.json(status);
     } catch (error) {
-      const msg = error instanceof Error ? error.message : 'Unable to fetch AI Cyber Mentor status.';
-      res.status(500).json({ error: msg });
+      logStructuredError('ai_mentor.status_error', error, { userId: req.dbUser?.id ?? null });
+      res.status(500).json({ error: 'Unable to fetch AI Cyber Mentor status.' });
     }
   });
 
@@ -1003,6 +1009,32 @@ export function createAiMentorRouter(deps: AiMentorRouterDeps = {}) {
     const level = (['beginner', 'intermediate', 'advanced'].includes(String(req.body?.level))
       ? String(req.body?.level)
       : 'beginner') as 'beginner' | 'intermediate' | 'advanced';
+
+    // Hard distributed burst cap (protects against rapid abuse even when admin cooldown is 0s)
+    const burst = await checkSharedRateLimit({
+      bucketKey: `ai-mentor:burst:${u.id}`,
+      maxAttempts: 12,
+      windowMs: 60_000,
+    });
+    if (!burst.allowed) {
+      await store.finalizeRequest({
+        userId: u.id,
+        requestId: session.requestId,
+        reservationMicroUsd: session.preflight.reservationMicroUsd,
+        monthKey: session.preflight.window.monthKey,
+        dayKey: session.preflight.window.dayKey,
+        mode,
+        language,
+        promptSummary: sanitizeText(prompt, 120),
+        result: null,
+      });
+      res.setHeader('Retry-After', String(burst.retryAfterSeconds));
+      return res.status(429).json({
+        error: `Too many AI Mentor requests. Please wait ${burst.retryAfterSeconds}s before trying again.`,
+        code: 'RATE_LIMITED',
+        retryAfterSeconds: burst.retryAfterSeconds,
+      });
+    }
 
     let mentorResult: MentorResponse | null = null;
     try {
@@ -1049,8 +1081,10 @@ export function createAiMentorRouter(deps: AiMentorRouterDeps = {}) {
         result: null,
       });
 
-      const msg = error instanceof Error ? error.message : 'AI Cyber Mentor request failed.';
-      res.status(502).json({ error: msg });
+      logStructuredError('ai_mentor.upstream_error', error, { userId: u.id, mode });
+      res.status(502).json({
+        error: 'AI Cyber Mentor is temporarily unavailable. Your quota was not charged—please retry shortly.',
+      });
     }
   });
 
@@ -1062,6 +1096,8 @@ export function createAiMentorRouter(deps: AiMentorRouterDeps = {}) {
         error: '403 Forbidden: Authorized Admin or Owner privileges required.',
       });
     }
+    const mfa = checkPrivilegedMfaEnforcement(req);
+    if (!mfa.allowed) return res.status(403).json({ code: mfa.code, error: mfa.error });
     const overview = await store.getAdminOverview();
     res.json({
       ...overview,
@@ -1077,6 +1113,8 @@ export function createAiMentorRouter(deps: AiMentorRouterDeps = {}) {
         error: '403 Forbidden: Authorized Admin or Owner privileges required.',
       });
     }
+    const mfa = checkPrivilegedMfaEnforcement(req);
+    if (!mfa.allowed) return res.status(403).json({ code: mfa.code, error: mfa.error });
 
     const isOwner = actor.role === 'owner';
     const check = sanitizeAdminConfigPatch(
@@ -1102,7 +1140,7 @@ export function createAiMentorRouter(deps: AiMentorRouterDeps = {}) {
           actorEmail: actor.email,
         });
       } catch (err) {
-        console.error('Failed to sync mentor section state:', err);
+        logStructuredError('ai_mentor.sync_section_failed', err);
       }
     }
     res.json({ config });
@@ -1116,6 +1154,8 @@ export function createAiMentorRouter(deps: AiMentorRouterDeps = {}) {
         error: '403 Forbidden: Only the Platform Owner can change the global budget or override spending restrictions.',
       });
     }
+    const mfa = checkPrivilegedMfaEnforcement(req);
+    if (!mfa.allowed) return res.status(403).json({ code: mfa.code, error: mfa.error });
 
     const newMonthlyBudgetUsd =
       req.body?.monthlyBudgetUsd !== undefined ? Number(req.body.monthlyBudgetUsd) : undefined;
@@ -1152,6 +1192,8 @@ export function createAiMentorRouter(deps: AiMentorRouterDeps = {}) {
         error: '403 Forbidden: Authorized Admin or Owner privileges required.',
       });
     }
+    const mfa = checkPrivilegedMfaEnforcement(req);
+    if (!mfa.allowed) return res.status(403).json({ code: mfa.code, error: mfa.error });
 
     const rawScope = String(req.body?.scope || 'daily');
     const allowedScopes = ['daily', 'monthly', 'all', 'active_lock'] as const;

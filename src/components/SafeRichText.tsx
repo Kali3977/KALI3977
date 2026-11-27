@@ -13,7 +13,7 @@ function renderTokens(tokens: RichTextInlineToken[], keyPrefix: string) {
       return (
         <code
           key={k}
-          className="rounded bg-slate-100 dark:bg-[#0A0D12] px-1.5 py-0.5 font-mono text-[12px] text-emerald-700 dark:text-emerald-300 border border-slate-200 dark:border-slate-800 [overflow-wrap:anywhere]"
+          className="rounded bg-slate-100 dark:bg-kali-bg px-1.5 py-0.5 font-mono text-[12px] text-emerald-700 dark:text-emerald-300 border border-slate-200 dark:border-kali-border [overflow-wrap:anywhere]"
         >
           {tok.text}
         </code>
@@ -51,7 +51,7 @@ function renderBlock(block: RichTextBlock, idx: number) {
     return (
       <pre
         key={key}
-        className="w-full max-w-full overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] p-3 font-mono text-xs text-emerald-700 dark:text-emerald-300 whitespace-pre"
+        className="w-full max-w-full overflow-x-auto rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg p-3 font-mono text-xs text-emerald-700 dark:text-emerald-300 whitespace-pre"
       >
         <code>{block.content || ''}</code>
       </pre>

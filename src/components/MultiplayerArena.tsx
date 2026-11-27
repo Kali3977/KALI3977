@@ -127,7 +127,7 @@ function formatCountdown(targetIso?: string): string | null {
 }
 
 export const MultiplayerArena: React.FC = () => {
-  const { user, authPending, loginWithGoogle, apiFetch, lastWsEvent, onlineCount } = useAuth();
+  const { user, authPending, loginWithGoogle, apiFetch, lastWsEvent } = useAuth();
   const [competitions, setCompetitions] = useState<CompetitionItem[]>([]);
   const [rooms, setRooms] = useState<RoomItem[]>([]);
   const [teams, setTeams] = useState<TeamItem[]>([]);
@@ -157,25 +157,39 @@ export const MultiplayerArena: React.FC = () => {
   const [chatError, setChatError] = useState<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
+  const [visibleSoloEventName, setVisibleSoloEventName] = useState<string | null>(null);
+  const [arenaLoadError, setArenaLoadError] = useState<string | null>(null);
+
   const loadArena = async () => {
-    const res = await apiFetch<{
-      competitions: CompetitionItem[];
-      rooms: RoomItem[];
-      teams: TeamItem[];
-      userParticipations: Array<{
-        competitionId: number;
-        roomId: number;
-        teamId: number;
-        teamName: string;
-        roomName: string;
-      }>;
-    }>('/api/arena');
-    setCompetitions(res.competitions);
-    setRooms(res.rooms);
-    setTeams(res.teams);
-    setUserParticipations(res.userParticipations);
-    if (res.userParticipations.length > 0 && !activeLobbyCompId) {
-      setActiveLobbyCompId(res.userParticipations[0].competitionId);
+    try {
+      const [res, cwRes] = await Promise.all([
+        apiFetch<{
+          competitions: CompetitionItem[];
+          rooms: RoomItem[];
+          teams: TeamItem[];
+          userParticipations: Array<{
+            competitionId: number;
+            roomId: number;
+            teamId: number;
+            teamName: string;
+            roomName: string;
+          }>;
+        }>('/api/arena'),
+        apiFetch<{ events: Array<{ id: number; name: string }> }>('/api/cyber-war/events').catch(() => ({
+          events: [],
+        })),
+      ]);
+      setArenaLoadError(null);
+      setVisibleSoloEventName(cwRes.events?.[0]?.name ?? null);
+      setCompetitions(res.competitions);
+      setRooms(res.rooms);
+      setTeams(res.teams);
+      setUserParticipations(res.userParticipations);
+      if (res.userParticipations.length > 0 && !activeLobbyCompId) {
+        setActiveLobbyCompId(res.userParticipations[0].competitionId);
+      }
+    } catch (err) {
+      setArenaLoadError(err instanceof Error ? err.message : 'Unable to load Multiplayer Arena.');
     }
   };
 
@@ -194,10 +208,14 @@ export const MultiplayerArena: React.FC = () => {
       setChannels([]);
       return;
     }
-    const res = await apiFetch<{ channels: ChatChannel[] }>('/api/chat/channels');
-    setChannels(res.channels);
-    if (res.channels.length > 0 && !activeChannelId) {
-      setActiveChannelId(res.channels[0].id);
+    try {
+      const res = await apiFetch<{ channels: ChatChannel[] }>('/api/chat/channels');
+      setChannels(res.channels);
+      if (res.channels.length > 0 && !activeChannelId) {
+        setActiveChannelId(res.channels[0].id);
+      }
+    } catch (err) {
+      setChatError(err instanceof Error ? err.message : 'Unable to load team chat channels.');
     }
   };
 
@@ -385,11 +403,15 @@ export const MultiplayerArena: React.FC = () => {
 
   const handleReportMessage = async (msgId: number) => {
     if (!user) return;
-    await apiFetch(`/api/chat/messages/${msgId}/report`, {
-      method: 'POST',
-      body: JSON.stringify({ reason: 'Flagged by participant for moderator review' }),
-    });
-    setChatError('Message reported to competition moderators.');
+    try {
+      await apiFetch(`/api/chat/messages/${msgId}/report`, {
+        method: 'POST',
+        body: JSON.stringify({ reason: 'Flagged by participant for moderator review' }),
+      });
+      setChatError('Message reported to competition moderators.');
+    } catch (err) {
+      setChatError(err instanceof Error ? err.message : 'Unable to report message');
+    }
   };
 
   const isStaff = Boolean(user && ['owner', 'event_admin', 'moderator'].includes(user.role));
@@ -410,19 +432,45 @@ export const MultiplayerArena: React.FC = () => {
             Dual-code architecture: obtain your Room Code from the event organizer and your private Team Code from your campus captain.
           </p>
         </div>
-        <div className="text-xs font-mono text-emerald-600 dark:text-emerald-400 tabular-nums">
-          Live Socket Connections: {onlineCount}
-        </div>
       </div>
 
       {/* Administration and Security Notice Gate */}
       <AdminSecurityNotice compact requireAcknowledge />
 
+      {arenaLoadError && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-xs text-rose-500">
+          <span>{arenaLoadError}</span>
+          <button
+            type="button"
+            onClick={() => {
+              void loadArena();
+              void loadChannels();
+            }}
+            className="rounded-lg border border-rose-500/40 px-3 py-1 font-semibold hover:bg-rose-500/15"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
+      {visibleSoloEventName && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-cyan-500/30 bg-cyan-500/5 px-4 py-3 text-xs text-slate-700 dark:text-slate-300">
+          <span>
+            <strong>Looking for {visibleSoloEventName}?</strong> Official solo competitions are strictly{' '}
+            <strong>Individual / Solo only</strong> (Team Codes are disabled) and run in the{' '}
+            <a href="#tournaments" className="font-semibold text-cyan-700 dark:text-cyan-400 underline">
+              Tournaments &amp; Official Events Hub
+            </a>
+            .
+          </span>
+        </div>
+      )}
+
       {/* Dual-Code Join Competition Form */}
       <section className="grid gap-6 lg:grid-cols-12">
         <form
           onSubmit={handleJoin}
-          className="lg:col-span-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-6 space-y-4"
+          className="lg:col-span-5 rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-6 space-y-4"
         >
           <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-slate-100">
             Join Competition Room
@@ -442,7 +490,7 @@ export const MultiplayerArena: React.FC = () => {
               onChange={(e) => setRoomCode(e.target.value.toUpperCase())}
               placeholder="Enter Room Code provided by organizer"
               autoComplete="off"
-              className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3.5 py-2 font-mono text-sm text-slate-900 dark:text-slate-100 focus:border-emerald-500 focus:outline-none"
+              className="w-full rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3.5 py-2 font-mono text-sm text-slate-900 dark:text-slate-100 focus:border-emerald-500 focus:outline-none"
               required
             />
           </div>
@@ -458,7 +506,7 @@ export const MultiplayerArena: React.FC = () => {
               onChange={(e) => setTeamCode(e.target.value.toUpperCase())}
               placeholder="Enter private Team Code for your campus squad"
               autoComplete="off"
-              className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3.5 py-2 font-mono text-sm text-slate-900 dark:text-slate-100 focus:border-cyan-500 focus:outline-none"
+              className="w-full rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3.5 py-2 font-mono text-sm text-slate-900 dark:text-slate-100 focus:border-cyan-500 focus:outline-none"
               required
             />
           </div>
@@ -490,7 +538,7 @@ export const MultiplayerArena: React.FC = () => {
           </button>
 
           {userParticipations.length > 0 && (
-            <div className="border-t border-slate-200 dark:border-slate-800 pt-3 space-y-2">
+            <div className="border-t border-slate-200 dark:border-kali-border pt-3 space-y-2">
               <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
                 Your Active Competition Lobbies
               </p>
@@ -503,7 +551,7 @@ export const MultiplayerArena: React.FC = () => {
                     className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
                       activeLobbyCompId === p.competitionId
                         ? 'border-emerald-500 bg-emerald-500/10 text-emerald-500'
-                        : 'border-slate-200 dark:border-slate-800 text-slate-500 hover:text-slate-900 dark:hover:text-slate-100'
+                        : 'border-slate-200 dark:border-kali-border text-slate-500 hover:text-slate-900 dark:hover:text-slate-100'
                     }`}
                   >
                     {p.roomName} · {p.teamName}
@@ -515,7 +563,7 @@ export const MultiplayerArena: React.FC = () => {
         </form>
 
         {/* Public Rooms & Participating Teams (Zero Code Leakage) */}
-        <div className="lg:col-span-7 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-6 space-y-5">
+        <div className="lg:col-span-7 rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-6 space-y-5">
           <div className="flex items-center justify-between">
             <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-slate-100">
               Active Rooms & Campus Squads
@@ -525,7 +573,7 @@ export const MultiplayerArena: React.FC = () => {
             </span>
           </div>
 
-          <div className="divide-y divide-slate-200 dark:divide-slate-800">
+          <div className="divide-y divide-slate-200 dark:divide-kali-border">
             {rooms.map((rm) => {
               const comp = competitions.find((c) => c.id === rm.competitionId);
               return (
@@ -556,13 +604,13 @@ export const MultiplayerArena: React.FC = () => {
             })}
           </div>
 
-          <div className="border-t border-slate-200 dark:border-slate-800 pt-4">
+          <div className="border-t border-slate-200 dark:border-kali-border pt-4">
             <h3 className="text-xs font-semibold text-slate-500 dark:text-slate-400 mb-2">
               Participating Campus Teams (Team Codes remain private)
             </h3>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
-                <thead className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400">
+                <thead className="border-b border-slate-200 dark:border-kali-border text-slate-500 dark:text-slate-400">
                   <tr>
                     <th className="py-2 pr-3 font-medium">Campus Squad</th>
                     <th className="py-2 pr-3 font-medium">Campus</th>
@@ -570,7 +618,7 @@ export const MultiplayerArena: React.FC = () => {
                     <th className="py-2 font-medium text-right">Score</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-200 dark:divide-slate-800 tabular-nums">
+                <tbody className="divide-y divide-slate-200 dark:divide-kali-border tabular-nums">
                   {teams.map((t) => (
                     <tr key={t.id} className="h-9">
                       <td className="pr-3 font-medium">{t.name}</td>
@@ -590,8 +638,8 @@ export const MultiplayerArena: React.FC = () => {
 
       {/* Active Joined Team Lobby */}
       {lobby && (
-        <section className="rounded-xl border border-emerald-500/30 bg-white dark:bg-[#11161F] p-6 space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-4">
+        <section className="rounded-xl border border-emerald-500/30 bg-white dark:bg-kali-surface p-6 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 dark:border-kali-border pb-4">
             <div>
               <p className="text-xs font-mono text-emerald-500 uppercase">
                 Verified Competition Lobby · {lobby.competition.status}
@@ -609,7 +657,7 @@ export const MultiplayerArena: React.FC = () => {
           </div>
 
           {lobby.competition.rulesText && (
-            <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] p-3.5 text-xs text-slate-600 dark:text-slate-300">
+            <div className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg p-3.5 text-xs text-slate-600 dark:text-slate-300">
               <strong className="text-slate-900 dark:text-slate-100">Competition Rules:</strong>{' '}
               {lobby.competition.rulesText}
             </div>
@@ -621,7 +669,7 @@ export const MultiplayerArena: React.FC = () => {
               <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                 Your Squad Roster ({lobby.members.length})
               </h3>
-              <div className="divide-y divide-slate-200 dark:divide-slate-800 rounded-lg border border-slate-200 dark:border-slate-800">
+              <div className="divide-y divide-slate-200 dark:divide-kali-border rounded-lg border border-slate-200 dark:border-kali-border">
                 {lobby.members.length === 0 ? (
                   <p className="p-4 text-xs text-slate-500">Staff overview mode — no personal squad assigned.</p>
                 ) : (
@@ -649,7 +697,7 @@ export const MultiplayerArena: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => handleToggleMuteMember(m.userId, m.isMutedInChat)}
-                          className="inline-flex items-center gap-1 rounded border border-slate-200 dark:border-slate-700 px-2 py-1 text-[11px] hover:bg-slate-100 dark:hover:bg-slate-800"
+                          className="inline-flex items-center gap-1 rounded border border-slate-200 dark:border-slate-700 px-2 py-1 text-[11px] hover:bg-slate-100 dark:hover:bg-kali-elevated"
                         >
                           <VolumeX className="h-3 w-3" />
                           {m.isMutedInChat ? 'Unmute' : 'Mute'}
@@ -666,7 +714,7 @@ export const MultiplayerArena: React.FC = () => {
               <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                 Live Competition Scoreboard
               </h3>
-              <div className="divide-y divide-slate-200 dark:divide-slate-800 rounded-lg border border-slate-200 dark:border-slate-800">
+              <div className="divide-y divide-slate-200 dark:divide-kali-border rounded-lg border border-slate-200 dark:border-kali-border">
                 {lobby.scoreboard.map((st, idx) => (
                   <div key={st.id} className="flex items-center justify-between p-3 text-xs tabular-nums">
                     <div>
@@ -683,7 +731,7 @@ export const MultiplayerArena: React.FC = () => {
       )}
 
       {/* 9 Supported Competition Game Modes Architecture */}
-      <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-6">
+      <section className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-6">
         <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100 mb-4">
           Supported Competition Formats (9 Game Modes)
         </h2>
@@ -691,7 +739,7 @@ export const MultiplayerArena: React.FC = () => {
           {COMPETITION_FORMATS.map((m) => (
             <div
               key={m.name}
-              className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] p-3.5 space-y-1"
+              className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg p-3.5 space-y-1"
             >
               <p className="font-semibold text-slate-900 dark:text-slate-100">{m.name}</p>
               <p className="text-slate-500 dark:text-slate-400 leading-relaxed">{m.desc}</p>
@@ -701,7 +749,7 @@ export const MultiplayerArena: React.FC = () => {
       </section>
 
       {/* Built-in Team Communication System */}
-      <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-6 space-y-4">
+      <section className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <MessageSquare className="h-4 w-4 text-emerald-500" />
@@ -716,7 +764,7 @@ export const MultiplayerArena: React.FC = () => {
         </div>
 
         {!user ? (
-          <div className="rounded-lg border border-slate-200 dark:border-slate-800 p-6 text-center space-y-3">
+          <div className="rounded-lg border border-slate-200 dark:border-kali-border p-6 text-center space-y-3">
             <p className="text-sm text-slate-500 dark:text-slate-400">
               Sign in and join a competition room with your Team Code to access your private team chat,
               captain brief, and announcements.
@@ -743,7 +791,7 @@ export const MultiplayerArena: React.FC = () => {
                     className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-xs font-medium transition-colors ${
                       activeChannelId === ch.id
                         ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30'
-                        : 'hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300'
+                        : 'hover:bg-slate-100 dark:hover:bg-kali-elevated text-slate-700 dark:text-slate-300'
                     }`}
                   >
                     <span className="inline-flex items-center gap-2 truncate">
@@ -766,7 +814,7 @@ export const MultiplayerArena: React.FC = () => {
               })}
             </div>
 
-            <div className="lg:col-span-8 flex flex-col justify-between rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] p-4 min-h-[300px]">
+            <div className="lg:col-span-8 flex flex-col justify-between rounded-xl border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg p-4 min-h-[300px]">
               {/* Pinned Messages Banner */}
               {pinnedMessages.length > 0 && (
                 <div className="mb-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 text-xs space-y-1">
@@ -900,7 +948,7 @@ export const MultiplayerArena: React.FC = () => {
                       type="button"
                       onClick={() => setChatInput((prev) => `${prev}${em}`)}
                       aria-label={`Insert ${em}`}
-                      className="rounded border border-slate-200 dark:border-slate-800 px-2 py-0.5 text-xs hover:bg-slate-200 dark:hover:bg-slate-800"
+                      className="rounded border border-slate-200 dark:border-kali-border px-2 py-0.5 text-xs hover:bg-slate-200 dark:hover:bg-kali-elevated"
                     >
                       {em}
                     </button>
@@ -913,7 +961,7 @@ export const MultiplayerArena: React.FC = () => {
                     onChange={(e) => setChatInput(e.target.value)}
                     placeholder="Write a message to your channel..."
                     aria-label="Channel message"
-                    className="min-w-0 flex-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-emerald-500 focus:outline-none"
+                    className="min-w-0 flex-1 rounded-lg border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-emerald-500 focus:outline-none"
                   />
                   <button
                     type="submit"

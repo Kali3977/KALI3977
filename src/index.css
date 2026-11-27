@@ -1,149 +1,509 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
-@layer base {
-  :root {
-    --font-display: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
-    --font-sans: "DM Sans", system-ui, -apple-system, sans-serif;
-    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
-    --kali-shell-padding: 1rem;
-  }
+@theme inline {
+  --font-sans: 'DM Sans', 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-display: 'Plus Jakarta Sans', 'DM Sans', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
-  html, body {
+  /* Semantic KALI3977 tokens */
+  --color-kali-bg: var(--kali-bg);
+  --color-kali-surface: var(--kali-surface);
+  --color-kali-elevated: var(--kali-elevated);
+  --color-kali-inset: var(--kali-inset);
+  --color-kali-sidebar: var(--kali-sidebar);
+  --color-kali-overlay: var(--kali-overlay);
+  --color-kali-terminal: var(--kali-terminal);
+  --color-kali-terminal-bar: var(--kali-terminal-bar);
+  --color-kali-terminal-drawer: var(--kali-terminal-drawer);
+  --color-kali-terminal-chip: var(--kali-terminal-chip);
+  --color-kali-terminal-border: var(--kali-terminal-border);
+  --color-kali-border: var(--kali-border);
+  --color-kali-border-strong: var(--kali-border-strong);
+  --color-kali-text: var(--kali-text);
+  --color-kali-muted: var(--kali-muted);
+  --color-kali-accent: var(--kali-accent);
+  --color-kali-accent-hover: var(--kali-accent-hover);
+  --color-kali-accent-ink: var(--kali-accent-ink);
+  --color-kali-secondary: var(--kali-secondary);
+  --color-kali-secondary-hover: var(--kali-secondary-hover);
+}
+
+:root {
+  color-scheme: light;
+  --kali-bg: #f8fafc;
+  --kali-surface: #ffffff;
+  --kali-elevated: #f1f5f9;
+  --kali-inset: #f8fafc;
+  --kali-sidebar: #ffffff;
+  --kali-overlay: rgba(15, 23, 42, 0.55);
+  --kali-terminal: #0f172a;
+  --kali-terminal-bar: #1e293b;
+  --kali-terminal-drawer: #0b1220;
+  --kali-terminal-chip: #1e293b;
+  --kali-terminal-border: #334155;
+  --kali-border: #e2e8f0;
+  --kali-border-strong: #cbd5e1;
+  --kali-text: #0f172a;
+  --kali-muted: #64748b;
+  --kali-accent: #059669;
+  --kali-accent-hover: #047857;
+  --kali-accent-ink: #ffffff;
+  --kali-secondary: #0891b2;
+  --kali-secondary-hover: #0e7490;
+  --kali-brand-fill: #065f46;
+  --kali-brand-stroke: #ecfdf5;
+  --kali-brand-dot: #6ee7b7;
+}
+
+/* Natural Forest-Charcoal & Muted-Sage Dark Theme */
+.dark {
+  color-scheme: dark;
+  --kali-bg: #202b2b;
+  --kali-surface: #293635;
+  --kali-elevated: #354641;
+  --kali-inset: #1b2525;
+  --kali-sidebar: #1c2626;
+  --kali-overlay: rgba(12, 18, 18, 0.72);
+  --kali-terminal: #141c1c;
+  --kali-terminal-bar: #1d2727;
+  --kali-terminal-drawer: #161f1f;
+  --kali-terminal-chip: #253332;
+  --kali-terminal-border: #394b46;
+  --kali-border: #384a45;
+  --kali-border-strong: #4a615b;
+  --kali-text: #e6efeb;
+  --kali-muted: #9eb3ac;
+  --kali-accent: #a8c5ae;
+  --kali-accent-hover: #bdd6c2;
+  --kali-accent-ink: #13201b;
+  --kali-secondary: #82aaa0;
+  --kali-secondary-hover: #96bcb2;
+  --kali-brand-fill: #1b2826;
+  --kali-brand-stroke: #a8c5ae;
+  --kali-brand-dot: #82aaa0;
+
+  /* Scoped neutral slate palette remapped to Forest-Charcoal tones */
+  --color-slate-950: #161f1f;
+  --color-slate-900: #202b2b;
+  --color-slate-800: #293635;
+  --color-slate-700: #384a45;
+  --color-slate-600: #516660;
+  --color-slate-500: #738a83;
+  --color-slate-400: #9eb3ac;
+  --color-slate-300: #c2d4ce;
+  --color-slate-200: #d9e6e1;
+  --color-slate-100: #ebf2ef;
+  --color-slate-50: #f4f8f6;
+
+  /* Soft muted-sage emerald tones for dark comfort */
+  --color-emerald-400: #b2cfba;
+  --color-emerald-500: #99bca2;
+  --color-emerald-600: #7da388;
+  --color-cyan-400: #8db7ad;
+  --color-cyan-500: #75a398;
+  --color-amber-400: #e5be79;
+  --color-rose-400: #e28b92;
+  --color-violet-400: #b5a3df;
+}
+
+/* Classic Charcoal Dark Theme fallback controlled via Super Admin Feature Controls */
+.dark[data-dark-palette="classic"] {
+  --kali-bg: #0b1120;
+  --kali-surface: #0f172a;
+  --kali-elevated: #1e293b;
+  --kali-inset: #090e1a;
+  --kali-sidebar: #0c1322;
+  --kali-overlay: rgba(2, 6, 23, 0.78);
+  --kali-terminal: #090d16;
+  --kali-terminal-bar: #111827;
+  --kali-terminal-drawer: #0a101d;
+  --kali-terminal-chip: #1e293b;
+  --kali-terminal-border: #334155;
+  --kali-border: #1e293b;
+  --kali-border-strong: #334155;
+  --kali-text: #f1f5f9;
+  --kali-muted: #94a3b8;
+  --kali-accent: #10b981;
+  --kali-accent-hover: #34d399;
+  --kali-accent-ink: #022c22;
+  --kali-secondary: #06b6d4;
+  --kali-secondary-hover: #22d3ee;
+  --kali-brand-fill: #064e3b;
+  --kali-brand-stroke: #34d399;
+  --kali-brand-dot: #22d3ee;
+
+  --color-slate-950: #020617;
+  --color-slate-900: #0f172a;
+  --color-slate-800: #1e293b;
+  --color-slate-700: #334155;
+  --color-slate-600: #475569;
+  --color-slate-500: #64748b;
+  --color-slate-400: #94a3b8;
+  --color-slate-300: #cbd5e1;
+  --color-slate-200: #e2e8f0;
+  --color-slate-100: #f1f5f9;
+  --color-slate-50: #f8fafc;
+
+  --color-emerald-400: #34d399;
+  --color-emerald-500: #10b981;
+  --color-emerald-600: #059669;
+  --color-cyan-400: #22d3ee;
+  --color-cyan-500: #06b6d4;
+  --color-amber-400: #fbbf24;
+  --color-rose-400: #fb7185;
+  --color-violet-400: #a78bfa;
+}
+
+@layer base {
+  html {
     font-family: var(--font-sans);
-    overflow-x: clip;
-    max-width: 100%;
+    scroll-behavior: smooth;
   }
 
   body {
-    padding-bottom: env(safe-area-inset-bottom, 0px);
+    background-color: var(--kali-bg);
+    color: var(--kali-text);
+    overflow-x: hidden;
   }
 
-  h1, h2, h3, h4, .font-display {
-    font-family: var(--font-display);
-    text-wrap: balance;
-  }
-
-  code, pre, .font-mono {
+  code,
+  pre,
+  kbd,
+  samp {
     font-family: var(--font-mono);
-    font-variant-numeric: tabular-nums;
   }
 }
 
-.tabular-nums {
-  font-variant-numeric: tabular-nums;
+/* Custom Cyber Cursor active suppression */
+html[data-kali-cyber-cursor="active"],
+html[data-kali-cyber-cursor="active"] * {
+  cursor: none !important;
 }
 
-/* ============================================================================
-   GLOBAL DEVICE-ADAPTIVE RESPONSIVE SYSTEM (KALI3977)
-   Supports Automatic viewport/orientation detection AND safe Manual layout overrides
-   ============================================================================ */
-
-/* Prevent horizontal overflow and clipping across every route, grid, table, and modal */
-.kali-shell-main,
-.kali-shell-main > *,
-.kali-shell-main .grid > * {
-  min-width: 0;
-  max-width: 100%;
+/* Scrollbar polish */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
 }
 
-.kali-shell-main pre {
-  max-width: 100%;
-  overflow-x: auto;
+::-webkit-scrollbar-track {
+  background: transparent;
 }
 
-.kali-shell-main :not(pre) > code {
-  overflow-wrap: anywhere;
-  word-break: break-word;
+::-webkit-scrollbar-thumb {
+  background-color: rgba(100, 116, 139, 0.35);
+  border-radius: 9999px;
 }
 
-.kali-shell-main table {
-  max-width: 100%;
+::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(100, 116, 139, 0.55);
 }
 
-/* Mobile Layout Mode (Automatic on < 768px OR Manual "Mobile Layout" on any screen) */
+/* Subtle dot/grid background helper */
+.kali-subtle-grid {
+  background-image:
+    linear-gradient(to right, rgba(148, 163, 184, 0.08) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.08) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+/* Animations */
+@keyframes kaliPageEnter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes kaliModalEnter {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes kaliToastEnter {
+  from {
+    opacity: 0;
+    transform: translateX(14px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+@keyframes kaliTopNavDropdown {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes kaliExpandEnter {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes kaliRankUp {
+  0% {
+    background-color: rgba(16, 185, 129, 0.28);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+@keyframes kaliRankDown {
+  0% {
+    background-color: rgba(244, 63, 94, 0.24);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+@keyframes kaliSkeletonShimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+@keyframes kaliFlagSuccess {
+  0% {
+    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.45);
+  }
+  70% {
+    box-shadow: 0 0 0 12px rgba(16, 185, 129, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0);
+  }
+}
+
+@keyframes kaliFlagShake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-5px);
+  }
+  40% {
+    transform: translateX(5px);
+  }
+  60% {
+    transform: translateX(-3px);
+  }
+  80% {
+    transform: translateX(3px);
+  }
+}
+
+@keyframes kaliFirstBlood {
+  0% {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+  40% {
+    opacity: 1;
+    transform: scale(1.03);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.kali-page-enter {
+  animation: kaliPageEnter 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.kali-modal-enter {
+  animation: kaliModalEnter 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.kali-toast-enter {
+  animation: kaliToastEnter 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.kali-topnav-dropdown {
+  animation: kaliTopNavDropdown 150ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.kali-expand-enter {
+  animation: kaliExpandEnter 150ms ease-out both;
+}
+
+.kali-rank-up {
+  animation: kaliRankUp 1200ms ease-out;
+}
+
+.kali-rank-down {
+  animation: kaliRankDown 1200ms ease-out;
+}
+
+.kali-skeleton {
+  background: linear-gradient(
+    90deg,
+    rgba(148, 163, 184, 0.14) 25%,
+    rgba(148, 163, 184, 0.26) 50%,
+    rgba(148, 163, 184, 0.14) 75%
+  );
+  background-size: 200% 100%;
+  animation: kaliSkeletonShimmer 1.4s ease-in-out infinite;
+}
+
+.kali-flag-success {
+  animation: kaliFlagSuccess 700ms ease-out;
+}
+
+.kali-flag-shake {
+  animation: kaliFlagShake 340ms ease-in-out;
+}
+
+.kali-first-blood {
+  animation: kaliFirstBlood 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.kali-nav-indicator {
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), opacity 150ms ease;
+}
+
+.kali-card-interactive {
+  transition: transform 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
+}
+
+.kali-card-interactive:hover {
+  transform: translateY(-1px);
+}
+
+.kali-btn-press:active {
+  transform: scale(0.98);
+}
+
+.kali-bar-fill {
+  transition: width 420ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Global animation kill-switches (Super Admin Feature Controls & prefers-reduced-motion) */
+html[data-animations="off"] *,
+html[data-animations="off"] *::before,
+html[data-animations="off"] *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+  scroll-behavior: auto !important;
+}
+
+html[data-page-transitions="off"] .kali-page-enter {
+  animation: none !important;
+}
+
+html[data-card-hover="off"] .kali-card-interactive:hover {
+  transform: none !important;
+}
+
+html[data-toast-animations="off"] .kali-toast-enter {
+  animation: none !important;
+}
+
+html[data-rank-animations="off"] .kali-rank-up,
+html[data-rank-animations="off"] .kali-rank-down {
+  animation: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Device-Adaptive Responsive Layout Containers */
 html[data-layout-effective="mobile"] .kali-shell-main {
-  max-width: min(100%, 46rem);
-  margin-inline: auto;
-  padding: 0.875rem !important;
+  padding-left: 1rem;
+  padding-right: 1rem;
+  padding-top: 1.25rem;
+  padding-bottom: 2rem;
 }
 
-/* Collapse multi-column page & section grids cleanly when Mobile Layout is active */
-html[data-layout-effective="mobile"] .kali-shell-main .grid:not(.kali-keep-cols) {
-  grid-template-columns: minmax(0, 1fr) !important;
-}
-
-html[data-layout-effective="mobile"] .kali-shell-main .grid:not(.kali-keep-cols) > [class*="col-span-"] {
-  grid-column: span 1 / span 1 !important;
-}
-
-html[data-layout-effective="mobile"] .kali-shell-main .kali-hero-layout,
-html[data-layout-effective="mobile"] .kali-shell-main .kali-stack-on-mobile {
-  flex-direction: column !important;
-  align-items: flex-start !important;
-}
-
-/* Tablet Layout Mode (Automatic on 768–1023px OR Manual "Tablet Layout" on any screen) */
 html[data-layout-effective="tablet"] .kali-shell-main {
-  max-width: min(100%, 64rem);
-  margin-inline: auto;
-  padding: 1.25rem !important;
+  padding-left: 1.5rem;
+  padding-right: 1.5rem;
+  padding-top: 1.5rem;
+  padding-bottom: 2.5rem;
 }
 
-html[data-layout-effective="tablet"] .kali-shell-main .kali-hero-layout {
-  flex-direction: column !important;
-  align-items: flex-start !important;
+html[data-layout-effective="desktop"] .kali-shell-main {
+  padding-left: 2rem;
+  padding-right: 2rem;
+  padding-top: 1.75rem;
+  padding-bottom: 3rem;
 }
 
-@media (min-width: 540px) {
-  html[data-layout-effective="tablet"] .kali-shell-main .grid:is([class*="grid-cols-3"], [class*="grid-cols-4"], [class*="grid-cols-6"], [class*="grid-cols-7"], [class*="grid-cols-12"]) {
-    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-  }
-
-  html[data-layout-effective="tablet"] .kali-shell-main .grid:is([class*="grid-cols-3"], [class*="grid-cols-4"], [class*="grid-cols-6"], [class*="grid-cols-7"], [class*="grid-cols-12"]) > [class*="lg:col-span-"],
-  html[data-layout-effective="tablet"] .kali-shell-main .grid:is([class*="grid-cols-3"], [class*="grid-cols-4"], [class*="grid-cols-6"], [class*="grid-cols-7"], [class*="grid-cols-12"]) > [class*="md:col-span-"] {
-    grid-column: span 2 / span 2 !important;
-  }
+html[data-landscape-phone="true"] .kali-shell-main {
+  padding-top: 0.875rem;
+  padding-bottom: 1.5rem;
 }
 
-/* Manual Safety Clamp: if user picks Tablet or Desktop on a narrow phone viewport (< 540px / < 768px),
-   never force horizontal scroll or crush controls off-screen */
-@media (max-width: 539px) {
-  html[data-layout-effective="tablet"] .kali-shell-main .grid:not(.kali-keep-cols),
-  html[data-layout-effective="desktop"] .kali-shell-main .grid:not(.kali-keep-cols) {
-    grid-template-columns: minmax(0, 1fr) !important;
+/* Print Styles for Course Notes, Books & Guides */
+@media print {
+  header,
+  nav,
+  footer,
+  aside,
+  .no-print {
+    display: none !important;
   }
 
-  html[data-layout-effective="tablet"] .kali-shell-main .grid:not(.kali-keep-cols) > [class*="col-span-"],
-  html[data-layout-effective="desktop"] .kali-shell-main .grid:not(.kali-keep-cols) > [class*="col-span-"] {
-    grid-column: span 1 / span 1 !important;
+  body,
+  html,
+  .dark {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    color-scheme: light !important;
   }
 
-  html[data-layout-effective="desktop"] .kali-shell-main,
-  html[data-layout-effective="tablet"] .kali-shell-main {
-    padding: 0.875rem !important;
-  }
-}
-
-@media (min-width: 540px) and (max-width: 1023px) {
-  html[data-layout-effective="desktop"] .kali-shell-main .grid:is([class*="lg:grid-cols-4"], [class*="lg:grid-cols-7"], [class*="lg:grid-cols-12"], [class*="sm:grid-cols-6"]) {
-    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  main,
+  .kali-shell-main {
+    margin: 0 !important;
+    padding: 0 !important;
+    max-width: 100% !important;
   }
 
-  html[data-layout-effective="desktop"] .kali-shell-main .grid > [class*="lg:col-span-"] {
-    grid-column: span 2 / span 2 !important;
+  pre,
+  code {
+    white-space: pre-wrap !important;
+    word-break: break-word !important;
+    border: 1px solid #cbd5e1 !important;
+    background: #f8fafc !important;
+    color: #0f172a !important;
   }
-}
-
-/* Compact Landscape Phone Adaptation (e.g. 844x390, 667x375) */
-html[data-orientation="landscape"][data-landscape-phone="true"] .kali-topbar {
-  height: 3rem !important;
-}
-
-html[data-orientation="landscape"][data-landscape-phone="true"] .kali-shell-main {
-  padding-block: 0.75rem !important;
-}
-
-html[data-orientation="landscape"][data-landscape-phone="true"] [role="dialog"] > div {
-  max-height: 92dvh !important;
 }

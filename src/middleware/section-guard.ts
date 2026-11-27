@@ -11,6 +11,7 @@ import {
 } from '../lib/domain/sections.ts';
 import type { NavSection, PlatformSectionState, SectionDisplayStatus } from '../types/kali.ts';
 import { AuthRequest, optionalAuth } from './auth.ts';
+import { logStructuredError } from '../lib/domain/security-hardening.ts';
 
 const SECTION_CACHE_TTL_MS = 5_000;
 
@@ -133,7 +134,7 @@ export async function getPlatformSections(forceRefresh = false): Promise<Platfor
     sectionCache = { expiresAt: now + SECTION_CACHE_TTL_MS, rows: merged };
     return merged;
   } catch (err) {
-    console.error('Failed to read platform_sections; falling back to defaults:', err);
+    logStructuredError('section_guard.read_failed', err);
     return buildDefaultSectionStates();
   }
 }
@@ -234,8 +235,12 @@ export function requireSectionEnabled(sectionKey: NavSection) {
         }
         return next();
       } catch (err) {
-        console.error(`Section guard failure for ${sectionKey}:`, err);
-        return next();
+        logStructuredError('section_guard.middleware_error', err, { sectionKey });
+        return res.status(503).json({
+          error: 'Section access policy could not be verified right now. Please retry shortly.',
+          code: 'SECTION_CHECK_UNAVAILABLE',
+          sectionKey,
+        });
       }
     };
 

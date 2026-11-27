@@ -1,0 +1,1046 @@
+# KALI3977 — ULTIMATE MASTER DASHBOARD & 3D DRAGON COMPANION TRANSFORMATION
+
+## Complete White-Theme Gaming Dashboard, Living 3D Dragon Evolution, Player Customization, Interactive Cursor, CTF7-Inspired Experience and Personal Dashboard Editor
+
+Act as a principal game designer, creative director, senior 3D character artist, Three.js developer, frontend architect, backend engineer, database architect and cybersecurity platform engineer.
+
+Your task is to transform the existing Kali3977 application into a premium, interactive cybersecurity gaming platform.
+
+I do not want a conventional SaaS dashboard, a generic AI-generated interface, or a collection of disconnected cards.
+
+I want Kali3977 to feel like a complete cybersecurity gaming universe. The player's dashboard should be an interactive environment where their dragon companion, achievements, missions, XP, leaderboard, activities and other game systems come together.
+
+Use CTF7 as a reference for overall product quality, dashboard composition, interactive elements, visual hierarchy and gaming experience. Do not directly copy its branding, assets, code or copyrighted designs. Create an original Kali3977 identity.
+
+**Most important:** The dragon must be integrated into the main dashboard. Do not create a separate 3D character section or an isolated character viewer as the primary experience.
+
+---
+
+# PART 1 — DESIGN VISION AND VISUAL IDENTITY
+
+## 1.1 Overall design direction
+
+I want a predominantly WHITE dashboard.
+
+The visual direction should combine:
+- Premium gaming platform.
+- Modern interactive game lobby.
+- Clean and elegant white UI.
+- Expressive 3D dragon companion.
+- Cybersecurity-themed visual identity.
+- CTF7-inspired dashboard composition and interaction quality.
+- Professional typography and carefully designed layouts.
+
+### Color palette
+
+Primary:
+- White.
+- Off-white.
+- Light grey.
+- Charcoal and dark text.
+- Green cybersecurity accents.
+
+Secondary:
+- Orange for important actions and highlights.
+- Red for critical alerts.
+- Other accent colors where appropriate.
+
+Use subtle shadows, refined borders, layered surfaces and carefully controlled gradients.
+
+### Strictly avoid
+- Full black or dark military-style dashboard.
+- Excessive neon.
+- Generic robot aesthetics.
+- Generic SaaS dashboard templates.
+- Excessive glowing borders.
+- Excessive gradients.
+- Unnecessary decorative elements.
+- A background filled with grid lines behind the dragon.
+
+The dashboard must feel bright, premium, playful and professional at the same time.
+
+## 1.2 No grid background behind the dragon
+
+This is a strict visual requirement.
+
+Do not place technical grid lines, graph-paper patterns, wireframe floors or visible grid overlays behind or beneath the 3D dragon.
+
+Instead, use a visually appealing environment such as:
+- A clean studio-like environment.
+- A soft atmospheric background.
+- A floating island or fantasy-inspired environment.
+- A minimal fantasy arena.
+- A subtle environmental scene that complements the dragon.
+
+The background must not compete with the dragon.
+
+The player should be able to clearly see the character and its details.
+
+---
+
+# PART 2 — THE 3D DRAGON COMPANION
+
+## 2.1 Character concept
+
+Replace the robot-like humanoid character with an original 3D dragon companion.
+
+The dragon should be:
+- Cute and adorable when young.
+- Expressive and full of personality.
+- Visually recognizable.
+- Detailed but not unnecessarily complicated.
+- A proper 3D character with actual geometry, materials, lighting and depth.
+- Suitable for a cybersecurity gaming universe.
+
+The dragon should have:
+- Large expressive eyes.
+- A recognizable face.
+- Detailed scales.
+- Wings.
+- Horns.
+- Claws.
+- Tail.
+- Distinctive body proportions.
+- Animated facial expressions.
+- Natural body movement.
+
+Its design must evolve as the player gains XP.
+
+It should begin as a small, cute baby dragon and eventually become a large, powerful and intimidating dragon.
+
+Do not use:
+- Humanoid robots.
+- Mechanical mannequins.
+- Generic robotic characters.
+- Flat 2D illustrations.
+- Static images pretending to be 3D.
+- A simple primitive object presented as a finished dragon.
+
+Create or integrate actual 3D dragon assets. Use optimized GLB/GLTF models or properly constructed 3D geometry with suitable rigging and animations.
+
+## 2.2 XP-based dragon evolution
+
+The dragon must evolve with the player's existing XP progression.
+
+Create five evolution stages:
+
+<escape>Stage 1 — BABY DRAGON</escape>
+- Small and extremely cute.
+- Large head and expressive eyes.
+- Small wings.
+- Short horns.
+- Playful idle animations.
+- Gentle movements.
+
+<escape>Stage 2 — GROWING DRAGON</escape>
+- Larger body.
+- More developed wings.
+- Visible scale details.
+- Longer tail.
+- More confident expressions.
+- New animation possibilities.
+
+<escape>Stage 3 — YOUNG WARRIOR DRAGON</escape>
+- Noticeably larger.
+- Stronger body proportions.
+- More developed horns and claws.
+- Larger wings.
+- More powerful movement.
+- More confident personality.
+
+<escape>Stage 4 — ELDER DRAGON</escape>
+- Large and intimidating.
+- Detailed scales and armor-compatible body.
+- Powerful wings.
+- Distinctive horns.
+- Impressive animations.
+- Strong visual identity.
+
+<escape>Stage 5 — LEGENDARY DRAGON</escape>
+- Huge, dangerous and visually impressive.
+- Fully developed wings, horns and claws.
+- Distinctive legendary appearance.
+- Powerful idle and interaction animations.
+- Special visual effects and evolution animations.
+
+These stages are design directions, not a requirement to use arbitrary XP thresholds.
+
+Use the existing XP and progression architecture to determine when each stage unlocks. Make thresholds configurable by Super Admin.
+
+### Evolution behavior
+
+When the player reaches a new stage:
+- Show a meaningful evolution notification.
+- Play a short evolution animation.
+- Visually transform the dragon.
+- Unlock appropriate customization options.
+- Preserve the player's previously selected colors and compatible equipment.
+- Show the new evolution stage on the dashboard and profile.
+
+Evolution must be persistent.
+
+Do not reset or modify existing player XP, levels or progress.
+
+Do not award XP simply because the dragon is being viewed or customized.
+
+## 2.3 Natural dragon animations
+
+The dragon must feel alive.
+
+Implement:
+- Idle breathing.
+- Eye blinking.
+- Head movement.
+- Tail movement.
+- Wing movement.
+- Small body movements.
+- Natural reactions to mouse movement.
+- Contextual celebration animations.
+- Evolution animations.
+- Optional interaction animations.
+
+Animations should be subtle and polished.
+
+Do not make the dragon continuously rotate.
+
+Do not make the character spin automatically.
+
+---
+
+# PART 3 — CURSOR-AWARE DRAGON INTERACTION
+
+This is a critical requirement.
+
+The dragon must react naturally to the player's cursor.
+
+## 3.1 Cursor tracking
+
+When the player moves the mouse:
+- The dragon's eyes should follow the cursor.
+- Its head should subtly turn toward the cursor.
+- Its upper body may make a small corresponding adjustment.
+- It should look toward different areas of the dashboard naturally.
+- Movements should be smooth and responsive.
+
+Use interpolation and sensible movement limits.
+
+The dragon should mostly face the player.
+
+### Movement rules
+
+- No automatic 360-degree rotation.
+- No constant spinning.
+- No aggressive body rotation.
+- No sudden movements.
+- No unnatural head twisting.
+- No exaggerated tracking.
+
+The dragon should return smoothly to its neutral position when the pointer leaves its interaction area.
+
+Support optional manual drag-to-rotate interaction, but make cursor-aware looking the default behavior.
+
+On mobile, use touch interaction or a neutral idle state.
+
+Respect reduced-motion settings.
+
+## 3.2 Dragon personality
+
+Give the dragon a recognizable personality.
+
+Examples:
+- Occasionally blink.
+- Look toward the pointer.
+- React when the player clicks or interacts nearby.
+- Show excitement when XP is earned.
+- Celebrate achievements.
+- React to evolution.
+- Occasionally perform small idle movements.
+
+Do not over-animate it.
+
+The dragon should feel like a companion, not a constantly moving advertisement.
+
+---
+
+# PART 4 — DRAGON COLOR AND APPEARANCE CUSTOMIZATION
+
+Players must have control over their dragon's appearance.
+
+## 4.1 Color customization
+
+Allow players to customize supported color regions independently.
+
+Examples:
+- Main body.
+- Scales.
+- Wings.
+- Horns.
+- Eyes.
+- Claws.
+- Tail.
+- Belly.
+- Decorative markings.
+
+Provide:
+- Preset color combinations.
+- Individual color selection.
+- Live 3D preview.
+- Reset appearance option.
+- Save and apply option.
+
+The selected colors must be visible immediately on the 3D model.
+
+Do not make every color change require a page reload.
+
+## 4.2 Dragon equipment and accessories
+
+Players should be able to add optional equipment as they progress.
+
+Equipment should unlock through XP progression and other legitimate game achievements where configured.
+
+Examples:
+- Armor.
+- Helmets.
+- Crowns.
+- Horn accessories.
+- Necklaces.
+- Backpacks.
+- Wings and wing accessories.
+- Claw accessories.
+- Tail accessories.
+- Special markings.
+- Cosmetic effects.
+- Special evolution decorations.
+
+Equipment should have different visual designs and rarity levels, such as:
+- Common.
+- Uncommon.
+- Rare.
+- Epic.
+- Legendary.
+
+These are cosmetic rarity categories, not competitive advantages.
+
+### Player choice is mandatory
+
+Unlocking equipment does not mean it must automatically be equipped.
+
+Players must be able to:
+- Equip unlocked items.
+- Remove equipped items.
+- Change combinations.
+- Preview equipment.
+- Save their appearance.
+- Restore previous appearances.
+
+Do not force equipment onto the dragon when it evolves.
+
+Preserve compatible equipment across evolution stages. Clearly indicate when an item is incompatible with a particular stage.
+
+## 4.3 XP-based customization unlocks
+
+XP should unlock additional customization possibilities.
+
+Examples:
+- New colors.
+- New scale patterns.
+- New horns.
+- New armor.
+- New accessories.
+- New cosmetic effects.
+- New visual customization options.
+
+Keep customization optional.
+
+Do not sell competitive advantages or make players pay to gain an advantage.
+
+Do not create a duplicate XP system.
+
+---
+
+# PART 5 — MAIN DASHBOARD EXPERIENCE
+
+## 5.1 The dragon belongs inside the main dashboard
+
+Do not create a separate character page as the primary experience.
+
+Do not make players navigate to another section just to see their dragon.
+
+The main player dashboard must directly display the dragon as its visual centerpiece.
+
+Create a unified dashboard composition inspired by the quality and visual arrangement of CTF7.
+
+The dragon should feel naturally integrated into the environment rather than placed inside a generic card.
+
+## 5.2 Dashboard layout
+
+Build a visually balanced layout around the dragon.
+
+Possible elements:
+
+**Player identity**
+- Username.
+- Avatar/profile identity.
+- Player level.
+- XP.
+- Skill rating.
+- Evolution stage.
+
+**Progress**
+- XP progression.
+- Level progress.
+- Achievement progress.
+- Skill mastery.
+- Streak.
+
+**Competitive activity**
+- Live leaderboard.
+- Recent CTF activity.
+- Competition status.
+- Personal ranking.
+- Recent flags and achievements.
+
+**Operations**
+- Active missions.
+- Daily challenges.
+- Available labs.
+- Recent activities.
+- Notifications.
+- Rewards and unlocked items.
+
+**Dragon information**
+- Current evolution stage.
+- Dragon level/progression information where applicable.
+- Available customization unlocks.
+- Equipped items.
+- Appearance preview.
+
+Do not invent statistics or display fake activity.
+
+Use existing application data and APIs.
+
+## 5.3 Visual hierarchy
+
+The dragon should be the main visual focus.
+
+The supporting information panels should be positioned around it without overcrowding the screen.
+
+The player should be able to understand their progress and important activities quickly.
+
+Do not make the dragon so large that it hides important dashboard information.
+
+Avoid excessive scrolling on desktop.
+
+Use responsive layouts on smaller devices.
+
+---
+
+# PART 6 — CUSTOM CYBER CURSOR
+
+I do not want the ordinary browser arrow cursor to be the primary visual experience on the desktop dashboard.
+
+Create an original custom cursor inspired by the interactive quality of CTF7.
+
+Do not simply add a glowing circle around the normal arrow.
+
+## 6.1 Cursor design
+
+Create a distinctive cybersecurity cursor using:
+- Hexagonal or geometric targeting design.
+- A precise central pointer or target indicator.
+- Subtle green and orange accents.
+- A refined outer ring.
+- Small geometric details.
+- A restrained motion trail.
+- Smooth movement.
+
+It must look like a deliberate part of Kali3977's identity.
+
+Avoid an oversized cursor that obstructs text or buttons.
+
+## 6.2 Cursor interaction
+
+Implement contextual behavior:
+
+- Normal movement: smooth tracking.
+- Hover over buttons: selection/targeting animation.
+- Hover over links: interactive state.
+- Click: brief pulse or targeting feedback.
+- Dragging widgets: active drag indicator.
+- Hover over customization options: clear selection feedback.
+- Disabled controls: visibly different state.
+
+The custom cursor must work with the entire dashboard's interactive elements.
+
+## 6.3 Accessibility and performance
+
+- Keep the actual pointer as a fallback.
+- Support disabling the custom cursor.
+- Disable it on touch devices.
+- Respect reduced-motion preferences.
+- Do not block clicks.
+- Do not interfere with text selection.
+- Do not break drag-and-drop.
+- Avoid excessive particles and effects.
+- Ensure smooth performance.
+
+---
+
+# PART 7 — PERSONAL DASHBOARD EDITOR
+
+This is a mandatory feature.
+
+Every player should be able to customize their own dashboard.
+
+Create a clear **Edit Dashboard** control.
+
+When activated, enter a dashboard editing mode.
+
+## 7.1 Player customization features
+
+Players must be able to:
+
+1. Drag and rearrange supported widgets.
+2. Hide widgets.
+3. Restore hidden widgets.
+4. Resize supported widgets.
+5. Select from available layouts.
+6. Change supported dashboard themes.
+7. Save their layout.
+8. Reset to the default dashboard.
+9. Preview changes before saving.
+
+Provide a widget library.
+
+Possible widgets:
+- Dragon companion.
+- XP progression.
+- Skill rating.
+- Leaderboard.
+- Active missions.
+- Recent achievements.
+- CTF activity.
+- Competition status.
+- Daily challenges.
+- Notifications.
+- Recent activity.
+- Dragon customization/unlock summary.
+
+The dragon widget must remain available and cannot be permanently removed if it is designated as a core dashboard element.
+
+Do not allow users to hide essential navigation, account security or legal controls.
+
+## 7.2 Persistent personal layouts
+
+Save each player's dashboard preferences independently.
+
+When the player logs out and logs in again, restore their saved configuration.
+
+Use the existing database and authentication architecture.
+
+Use additive, backward-compatible migrations if new tables or fields are required.
+
+Do not store player layouts in a shared global configuration.
+
+## 7.3 Dashboard layout presets
+
+Provide multiple layout presets, for example:
+- Default Game Lobby.
+- Competitive Player.
+- Mission Focus.
+- Minimal.
+- Dragon Showcase.
+
+Players can choose a preset and further customize it.
+
+---
+
+# PART 8 — DASHBOARD THEMES
+
+The default dashboard must use the white theme.
+
+Provide optional visual themes, such as:
+
+1. Kali3977 White.
+2. Tactical Light.
+3. Cyber Green.
+4. Competitive Arena.
+5. Minimal.
+
+These themes must be professionally designed.
+
+Themes should change the presentation, not the underlying functionality.
+
+The Super Admin should be able to:
+- Configure available themes.
+- Set the default theme.
+- Enable or disable optional themes.
+- Preview themes.
+
+Players should be able to select from the themes enabled by the administrator.
+
+---
+
+# PART 9 — EXISTING KALI3977 FUNCTIONALITY
+
+This transformation must integrate with the existing platform.
+
+Do not build duplicate systems.
+
+Reuse the existing:
+- Firebase authentication.
+- User accounts.
+- PostgreSQL database.
+- XP and level progression.
+- Skill rating.
+- CTF Arena.
+- CTF challenges and submissions.
+- Hints and scoring.
+- Live scoreboard.
+- Raw Ops and CVSS 4.0.
+- Games Arena.
+- Multiplayer functionality.
+- Academy.
+- Books Library.
+- Learn KALI.
+- CyberLabs.
+- Missions.
+- Tournaments.
+- CYBER WAR.
+- Notifications.
+- Player profiles.
+- Owner Control Centre.
+- Existing RBAC.
+
+The redesigned dashboard must link naturally to these systems.
+
+The dashboard must display genuine information from existing APIs.
+
+Do not create fake player data, fake leaderboard entries or fake achievements.
+
+Do not remove or replace the existing dedicated sections.
+
+The dashboard is the central player experience, not a replacement for the rest of Kali3977.
+
+---
+
+# PART 10 — CHARACTER STUDIO AND ADMIN CONTROLS
+
+Create a Super Admin-only Character Studio inside the existing Owner Control Centre.
+
+Do not expose it as a separate player-facing navigation section.
+
+## 10.1 Character Studio capabilities
+
+Authorized administrators should be able to:
+- Configure dragon evolution stages.
+- Configure XP thresholds.
+- Manage 3D dragon assets.
+- Upload supported GLB/GLTF assets.
+- Manage compatible animations.
+- Configure customization categories.
+- Manage colors and patterns.
+- Manage equipment and accessories.
+- Configure item rarity.
+- Configure unlock conditions.
+- Preview the dragon.
+- Preview evolution stages.
+- Publish changes.
+- Roll back to a previous configuration.
+- Restore defaults.
+- Enable or disable supported cosmetic items.
+
+## 10.2 Asset requirements
+
+For uploaded assets:
+- Validate file type.
+- Validate size.
+- Validate asset structure where possible.
+- Use safe storage.
+- Optimize assets.
+- Avoid exposing private storage credentials.
+- Prevent untrusted files from being executed.
+
+Do not accept arbitrary executable files as character assets.
+
+## 10.3 Security
+
+Enforce permissions on the backend.
+
+Hiding a button in the frontend is not sufficient.
+
+Only Super Admin should have global Character Studio control unless a specific permission is explicitly delegated.
+
+Maintain audit logs for administrative changes.
+
+---
+
+# PART 11 — RESPONSIVE DESIGN AND PERFORMANCE
+
+The interface must work on laptops, desktops, tablets and mobile devices.
+
+## Desktop
+- Full dashboard composition.
+- Large dragon presentation.
+- Floating or positioned information panels.
+- Custom cursor.
+- Drag-and-drop customization.
+- Smooth 3D interaction.
+
+## Tablet
+- Reorganized panels.
+- Appropriately scaled dragon.
+- Touch-friendly controls.
+- No overlapping widgets.
+
+## Mobile
+- Compact dragon presentation.
+- Stacked or horizontally arranged dashboard widgets.
+- Touch-based interaction.
+- No custom desktop cursor.
+- Reduced 3D rendering cost.
+- No horizontal overflow.
+
+## Performance requirements
+
+Optimize the 3D system:
+- Use optimized GLB/GLTF assets.
+- Use appropriate texture sizes.
+- Avoid unnecessary high-polygon models.
+- Avoid unnecessary render loops.
+- Use efficient animation updates.
+- Pause or reduce rendering when appropriate.
+- Lazy-load nonessential assets.
+- Provide a graceful fallback if WebGL is unavailable.
+
+The dashboard must remain usable on ordinary laptops.
+
+Do not make the dragon's rendering consume excessive CPU, GPU or memory.
+
+Respect reduced-motion settings.
+
+---
+
+# PART 12 — DATA MODEL AND BACKEND DESIGN
+
+Before modifying the database, inspect the existing schema and data relationships.
+
+Design only the minimum additional schema required.
+
+Possible new entities include:
+- Player dragon profile.
+- Dragon evolution configuration.
+- Dragon asset definitions.
+- Player customization preferences.
+- Equipment catalog.
+- Equipment unlock records.
+- Equipped item records.
+- Dashboard layout preferences.
+- Dashboard theme preferences.
+- Character configuration versions.
+
+These are conceptual examples, not instructions to create duplicate tables if equivalent structures already exist.
+
+Use:
+- Existing user IDs.
+- Existing XP and progression.
+- Existing database architecture.
+- Proper foreign keys.
+- Appropriate indexes.
+- Server-side validation.
+- Backward-compatible migrations.
+
+Never trust XP, item unlocks, rarity or ownership values submitted directly by the frontend.
+
+Validate unlock eligibility on the server.
+
+Ensure one player's customization cannot modify another player's dragon.
+
+---
+
+# PART 13 — APPLICATION SECURITY
+
+Review security as part of the implementation.
+
+Check:
+- Authentication and session handling.
+- Server-side RBAC.
+- IDOR and ownership validation.
+- SQL injection.
+- XSS.
+- CSRF where applicable.
+- File upload validation.
+- Asset storage access.
+- API authorization.
+- WebSocket authorization.
+- Database access.
+- Sensitive information exposure.
+
+Do not expose:
+- Database passwords.
+- Firebase private credentials.
+- API keys.
+- Secret tokens.
+- Internal configuration.
+- Private user data.
+
+Do not introduce insecure shortcuts for faster implementation.
+
+---
+
+# PART 14 — IMPLEMENTATION WORKFLOW
+
+Do not try to implement the entire transformation in one unverified code-generation pass.
+
+Work in controlled phases while preserving the existing project.
+
+### Phase 0 — Inspect the current implementation
+
+Inspect:
+- Existing dashboard.
+- Existing 3D character implementation.
+- Rendering library.
+- Existing character assets.
+- XP and level system.
+- Player profile.
+- Theme architecture.
+- Cursor implementation.
+- Database schema.
+- Admin architecture.
+- API routes.
+- Authentication and RBAC.
+
+Identify reusable components and existing functionality.
+
+Do not assume a feature exists just because a previous implementation report claimed it.
+
+### Phase 1 — Dashboard visual transformation
+
+Implement:
+- White theme.
+- New dashboard composition.
+- CTF7-inspired visual quality.
+- No grid background behind the dragon.
+- Responsive dashboard layout.
+- Existing data integration.
+
+### Phase 2 — Dragon character and evolution
+
+Implement:
+- Original 3D dragon.
+- Five evolution stages.
+- XP integration.
+- Natural idle animations.
+- Cursor-aware head and eye tracking.
+- No continuous rotation.
+- Evolution animations.
+
+### Phase 3 — Dragon customization
+
+Implement:
+- Color customization.
+- Equipment catalog.
+- XP-based unlocks.
+- Rarity.
+- Equip and unequip.
+- Live preview.
+- Persistent customization.
+
+### Phase 4 — Custom cursor
+
+Implement:
+- Original geometric cyber cursor.
+- Hover states.
+- Click effects.
+- Drag interaction.
+- Accessibility and mobile fallback.
+
+### Phase 5 — Personal dashboard editor
+
+Implement:
+- Edit Mode.
+- Drag-and-drop widgets.
+- Resizing.
+- Visibility controls.
+- Layout presets.
+- Themes.
+- Save and restore.
+
+### Phase 6 — Character Studio and administration
+
+Implement:
+- Super Admin controls.
+- Asset management.
+- Evolution configuration.
+- Equipment management.
+- Publish and rollback.
+- Audit logs.
+- Backend permission enforcement.
+
+### Phase 7 — Testing and refinement
+
+Perform actual end-to-end tests.
+
+Fix issues before reporting completion.
+
+Do not move to a dependent phase while critical failures in the current phase remain unresolved.
+
+---
+
+# PART 15 — STRICT PROJECT PRESERVATION RULES
+
+This is an existing production-oriented project.
+
+The following rules are mandatory:
+
+1. Do not rebuild Kali3977 from scratch.
+2. Do not delete existing functionality.
+3. Do not delete or overwrite existing users.
+4. Do not reset XP or player progression.
+5. Do not delete CTF challenges or submissions.
+6. Do not delete games or learning content.
+7. Do not delete CYBER WAR history or competition data.
+8. Do not replace the existing database architecture unnecessarily.
+9. Do not introduce duplicate authentication or progression systems.
+10. Do not weaken RBAC.
+11. Do not change CYBER WAR from its existing solo format.
+12. Do not introduce paid infrastructure without approval.
+13. Do not deploy without explicit approval.
+14. Do not expose secrets.
+15. Do not claim features are complete without verification.
+
+Use additive migrations and backward-compatible changes.
+
+If a change could damage existing production data, stop and explain the risk before proceeding.
+
+---
+
+# PART 16 — ACCEPTANCE TESTS
+
+The transformation is not complete until the following are demonstrated in the actual running application.
+
+## Dashboard
+- [ ] Dashboard uses the intended predominantly white design.
+- [ ] Dashboard has a premium game-like composition.
+- [ ] Dragon is integrated into the main dashboard.
+- [ ] No separate character page is required to see the dragon.
+- [ ] No grid lines appear behind the dragon.
+- [ ] Existing player data is displayed correctly.
+- [ ] Existing navigation and features still work.
+
+## Dragon
+- [ ] Actual 3D dragon model renders.
+- [ ] Dragon begins as a small, cute baby dragon.
+- [ ] Dragon visibly changes across five XP-based stages.
+- [ ] Dragon has natural idle animations.
+- [ ] Dragon follows cursor movement with its eyes and head.
+- [ ] Dragon does not continuously rotate.
+- [ ] Evolution animation works.
+- [ ] Dragon is visible in the main dashboard.
+
+## Customization
+- [ ] Players can change supported dragon colors.
+- [ ] Changes appear immediately in the 3D preview.
+- [ ] XP unlocks optional equipment.
+- [ ] Players can equip and remove unlocked equipment.
+- [ ] Rarity is displayed correctly.
+- [ ] Equipment compatibility is handled.
+- [ ] Appearance persists after login.
+
+## Cursor
+- [ ] Custom cyber cursor is visible on supported desktop devices.
+- [ ] Cursor has distinctive geometry and interaction states.
+- [ ] Buttons and links work normally.
+- [ ] Drag-and-drop still works.
+- [ ] Text selection still works.
+- [ ] Mobile uses normal touch interaction.
+- [ ] Accessibility settings work.
+
+## Dashboard editor
+- [ ] Edit Dashboard works.
+- [ ] Widgets can be rearranged.
+- [ ] Supported widgets can be resized.
+- [ ] Widgets can be hidden and restored.
+- [ ] Layout presets work.
+- [ ] Themes work.
+- [ ] Layout is saved per player.
+- [ ] Layout restores after login.
+- [ ] Reset to default works.
+
+## Administration and security
+- [ ] Character Studio is Super Admin-only.
+- [ ] Backend permissions are enforced.
+- [ ] Asset uploads are validated.
+- [ ] Unlock conditions are validated server-side.
+- [ ] Audit logs work.
+- [ ] Existing RBAC remains intact.
+
+## Technical verification
+- [ ] TypeScript checks pass.
+- [ ] Production build passes.
+- [ ] Relevant tests pass.
+- [ ] Database migrations are validated.
+- [ ] Desktop preview is tested.
+- [ ] Mobile preview is tested.
+- [ ] No critical console errors.
+- [ ] No horizontal overflow.
+- [ ] Existing features remain functional.
+
+---
+
+# PART 17 — FINAL DELIVERY REPORT
+
+After implementation, provide:
+
+1. Summary of completed work.
+2. Exact files created and modified.
+3. Database migrations and schema changes.
+4. APIs added or modified.
+5. Dragon assets and rendering approach.
+6. XP evolution logic.
+7. Customization and equipment logic.
+8. Dashboard customization implementation.
+9. Cursor implementation.
+10. Security changes.
+11. Tests actually executed and their results.
+12. Screenshots of the real running dashboard.
+13. Remaining limitations and blocked features.
+
+Use these status labels:
+
+- Completed and verified.
+- Implemented but not fully verified.
+- Partially implemented.
+- Blocked by infrastructure.
+- Not started.
+- Failed.
+
+Do not describe a component as completed simply because its source code exists.
+
+Do not claim browser verification without actually opening and testing the running application.
+
+Do not fabricate screenshots, test results or performance numbers.
+
+---
+
+# FINAL CREATIVE DIRECTION
+
+The final Kali3977 experience should have these defining characteristics:
+
+**A premium white cybersecurity gaming dashboard.**
+
+**A cute baby dragon that grows into a huge, powerful and dangerous legendary dragon as the player earns XP.**
+
+**A dragon that naturally looks toward the player's cursor instead of constantly spinning.**
+
+**Player-controlled dragon colors, optional XP-unlocked equipment and appearance customization.**
+
+**A distinctive CTF7-inspired custom cyber cursor.**
+
+**A fully customizable player dashboard with movable, resizable and hideable widgets.**
+
+**One unified experience in which the dragon, missions, achievements, leaderboard, XP and competitive activities belong together.**
+
+The result must feel like an actual game platform, not a conventional dashboard with a 3D model added to it.
+
+Start by inspecting the existing application, then implement the phases in order. Preserve all existing data and functionality. Do not deploy without my explicit approval.

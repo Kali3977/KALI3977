@@ -45,14 +45,23 @@ export const AdminSecurityNotice: React.FC<{
           </h2>
         </div>
         {acknowledged && (
-          <span className="inline-flex items-center gap-1 font-mono text-[11px] font-medium text-emerald-500">
-            <CheckCircle2 className="h-3.5 w-3.5" />
+          <span className="inline-flex items-center gap-1 font-mono text-[11px] font-medium text-emerald-800 dark:text-emerald-300">
+            <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
             Policy Acknowledged
           </span>
         )}
       </div>
 
-      <div className={`space-y-2 text-xs leading-relaxed text-slate-600 dark:text-slate-300 ${compact ? 'max-h-40 overflow-y-auto pr-1' : ''}`}>
+      <div
+        tabIndex={compact ? 0 : undefined}
+        role={compact ? 'region' : undefined}
+        aria-label={compact ? 'Administration and security notice details' : undefined}
+        className={`space-y-2 text-xs leading-relaxed text-slate-700 dark:text-slate-300 ${
+          compact
+            ? 'max-h-40 overflow-y-auto pr-2 rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500'
+            : ''
+        }`}
+      >
         <p>
           KALI3977 administrators may access team and competition management information, including Room Codes, Team Codes, membership records, and relevant activity logs, when required for platform administration, security investigations, competition management, or suspected suspicious activity.
         </p>
@@ -98,7 +107,7 @@ export const AdminSecurityNotice: React.FC<{
               </button>
             </>
           ) : (
-            <p className="text-[11px] font-mono text-slate-500">
+            <p className="text-[11px] font-mono text-slate-700 dark:text-kali-muted">
               Recorded on {user?.policyAcknowledgedAt ? new Date(user.policyAcknowledgedAt).toLocaleString() : 'file'}.
             </p>
           )}

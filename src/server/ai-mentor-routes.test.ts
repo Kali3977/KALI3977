@@ -44,6 +44,7 @@ function makeFakeUser(overrides: Partial<DbUser> = {}): DbUser {
     lastActiveDate: null,
     mfaEnabled: false,
     mfaSecret: null,
+    mfaLastUsedStep: null,
     isSuspended: false,
     isBanned: false,
     suspensionReason: null,

@@ -1,0 +1,1490 @@
+# KALI3977 — ULTIMATE MASTER TRANSFORMATION PROMPT V4
+
+## Complete Cybersecurity Universe | Advanced 3D Dragon Evolution | Premium Dashboard | Integrated Linux Terminal | Game Performance | Admin Premium Mode | Security | Full QA
+
+Act as a principal software architect, senior full-stack engineer, cybersecurity engineer, application security specialist, game developer, 3D technical artist, UI/UX designer, creative director, database architect and QA automation engineer.
+
+Your task is to transform the EXISTING KALI3977 application into a premium, professional, immersive cybersecurity learning and competitive gaming universe.
+
+This is a complete product-quality transformation, not merely a cosmetic redesign.
+
+Combine:
+- Professional cybersecurity learning.
+- Advanced CTF competitions.
+- Interactive practical labs.
+- Gaming experiences.
+- A living 3D dragon companion.
+- XP-based progression.
+- An integrated terminal.
+- Premium dashboard design.
+- Advanced administrative controls.
+- Reliable performance and security.
+
+Use CTF7 as a reference for product quality, competitive experience, functionality and UI/UX polish. Do not copy its branding, assets or proprietary code.
+
+# PART 1 — CRITICAL DEVELOPMENT INSTRUCTIONS
+
+Before implementation:
+
+1. Inspect the complete existing codebase.
+2. Understand the existing frontend, backend, APIs, database, authentication and WebSocket architecture.
+3. Inspect the existing dragon implementation and 3D assets.
+4. Inspect every existing game and identify performance problems.
+5. Inspect the existing dashboard and top-bar components.
+6. Identify existing broken features and incomplete integrations.
+7. Preserve all working functionality.
+8. Create a dependency-aware implementation plan.
+9. Implement changes directly in the existing application.
+10. Test the actual implementation.
+
+Do not:
+- Create a separate demo.
+- Replace the entire application unnecessarily.
+- Remove working modules.
+- Introduce fake functionality.
+- Use mock data where backend integration is required.
+- Hide errors instead of fixing them.
+- Replace working infrastructure without justification.
+
+Do not claim that a feature works unless it has actually been tested.
+
+# PART 2 — COMPLETE VISUAL IDENTITY
+
+## 2.1 Overall design
+
+Create a distinctive visual identity combining:
+
+- Premium modern SaaS design.
+- Cybersecurity and hacker culture.
+- Competitive gaming aesthetics.
+- Cinematic fantasy elements.
+- Professional educational presentation.
+
+Avoid generic dashboards, excessive empty space, unnecessary gradients, childish gaming graphics and excessive animations.
+
+## 2.2 Light-dominant hybrid theme
+
+The default theme must be a premium light-dominant hybrid.
+
+Use:
+
+- White and off-white primary backgrounds.
+- Light grey secondary surfaces.
+- Charcoal and deep graphite gaming environments.
+- Emerald green primary accents.
+- Gold secondary achievement accents.
+- Subtle shadows and carefully controlled depth.
+
+Apply themes according to the purpose of each section.
+
+| Section | Theme |
+|---|---|
+| Main dashboard | Light |
+| Navigation | Light |
+| Academy | Light |
+| Books | Light |
+| Learning | Light |
+| CTF | Light/dark hybrid |
+| Arena | Cinematic dark |
+| Tournaments | Hybrid |
+| Games | Gaming-focused |
+| Dragon environment | Cinematic |
+| Profile | Light |
+| Admin Control Centre | Professional light |
+
+Do not randomly alternate dark and light cards.
+
+Provide manual:
+- Light mode.
+- Dark mode.
+- System mode.
+
+Persist theme preferences and ensure all components respect the selected theme.
+
+# PART 3 — TOP BAR REDESIGN
+
+Redesign the existing top navigation.
+
+The top bar must be compact, modern, responsive and consistent across the application.
+
+## 3.1 Required elements
+
+Include:
+
+- KALI3977 logo.
+- Navigation menu.
+- Online-player count.
+- Search icon.
+- Notifications.
+- Player profile.
+- Theme control.
+- Layout control.
+- Player streak.
+- Integrated terminal icon.
+
+## 3.2 Remove unnecessary text
+
+Make these specific changes:
+
+**Theme selector**
+- Remove visible theme names.
+- Display only an appropriate theme icon.
+- Open theme selection through an icon-based menu.
+- Show the currently selected mode through the icon or tooltip.
+
+**Skill-level selector**
+- Completely remove the Beginner / Intermediate / Advanced selector from the top bar.
+- Do not display those three options in the top navigation.
+- Preserve the existing learning-level adaptation system elsewhere where required.
+
+**Layout selector**
+- Remove the visible layout name.
+- Display only a suitable layout icon.
+- Open layout controls when clicked.
+
+**Player streak**
+- Add a streak indicator to the top bar.
+- Display the player's actual current streak.
+- Use an attractive fire or streak icon.
+- Provide a tooltip or compact details showing streak information.
+- Calculate streaks using actual activity records and a clearly defined timezone policy.
+- Do not use hardcoded streak numbers.
+
+## 3.3 Responsive top bar
+
+On mobile, ensure all important actions remain accessible.
+
+Use a compact arrangement, appropriate icon spacing and an accessible overflow menu when necessary.
+
+Do not allow top-bar elements to overlap.
+
+# PART 4 — INTEGRATED TERMINAL
+
+## 4.1 Core feature
+
+Add a dedicated terminal icon directly to the top bar.
+
+When a player clicks it, open an integrated terminal in a side window.
+
+The player must be able to use the terminal simultaneously with other Kali3977 activities.
+
+Examples:
+
+- Solving CTF challenges.
+- Working in cybersecurity labs.
+- Learning Kali Linux.
+- Practising Linux commands.
+- Completing learning tasks.
+- Following terminal-based tutorials.
+
+The terminal must not require navigating away from the current activity.
+
+## 4.2 Side-window interface
+
+Create a professional integrated terminal panel.
+
+Required functionality:
+
+- Open and close.
+- Resize horizontally.
+- Dock or undock where supported.
+- Maximize.
+- Restore.
+- Minimize.
+- Terminal session indicator.
+- Clear terminal.
+- Command history.
+- Copy and paste.
+- Proper scrolling.
+- Keyboard shortcuts.
+- Responsive mobile presentation.
+
+On desktop, it should open as a side panel without replacing the main page.
+
+On mobile, use a suitable expandable or full-screen terminal presentation.
+
+## 4.3 Simultaneous operation
+
+The terminal must work while the player is interacting with the rest of the platform.
+
+For example:
+
+A player should be able to read a CTF challenge on the main screen, open the terminal beside it, execute commands, inspect results and submit the flag without losing their current challenge state.
+
+Preserve sessions across navigation where technically appropriate.
+
+Do not interrupt the current task when opening or closing the terminal.
+
+## 4.4 Real terminal functionality
+
+Provide a genuine command-line environment.
+
+Support an appropriate Linux environment for educational and cybersecurity exercises.
+
+Where appropriate, provide Kali-compatible tools and commands through properly managed lab images.
+
+Do not simulate command output or create a fake terminal.
+
+## 4.5 Terminal security
+
+This requirement is mandatory.
+
+Never execute untrusted player commands directly on:
+
+- The main application server.
+- The Cloud Run application container.
+- The production database server.
+- The administrator's machine.
+
+Use isolated, disposable execution environments.
+
+Implement:
+
+- Container or microVM isolation.
+- Resource limits.
+- CPU and memory quotas.
+- Execution timeouts.
+- Network restrictions.
+- Storage restrictions.
+- Session expiration.
+- Authentication.
+- Command auditing where appropriate.
+- Secure cleanup.
+- Abuse prevention.
+
+Use a proper isolated execution service.
+
+Do not expose Docker or container-management sockets to players.
+
+If the external execution infrastructure is not available, clearly identify the integration requirement instead of pretending the terminal is fully operational.
+
+# PART 5 — COMPLETE DASHBOARD REDESIGN
+
+The existing dashboard must be structurally redesigned.
+
+Do not simply change colours and borders.
+
+The current layout contains oversized sections, excessive vertical stacking and ordinary-looking learning cards.
+
+Create a more sophisticated information hierarchy.
+
+## 5.1 Dashboard priorities
+
+Prioritize:
+
+1. Active competitions.
+2. Upcoming tournaments.
+3. CTF challenges.
+4. Leaderboards.
+5. Player progression.
+6. Learning continuation.
+7. Missions and achievements.
+8. Dragon companion.
+
+The dragon must be visually distinctive but must not dominate the entire dashboard.
+
+## 5.2 Main dashboard components
+
+Include:
+
+### Player introduction
+- Username.
+- Level.
+- XP progress.
+- Current streak.
+- Skill rating when available.
+- Current activity.
+
+### Competition panel
+- Live events.
+- Registration status.
+- Upcoming competitions.
+- Countdown.
+- Join controls.
+
+### Leaderboard
+- Rank.
+- Username.
+- Score.
+- Relevant competition information.
+
+### Continue learning
+- Course title.
+- Category.
+- Difficulty.
+- Progress.
+- Estimated duration.
+- Continue button.
+
+Display a limited number of relevant courses.
+
+### Missions and achievements
+- Active missions.
+- Progress.
+- Rewards.
+- Completed achievements.
+
+### Dragon companion
+Integrate the dragon into the dashboard without giving it excessive screen space.
+
+## 5.3 Dashboard editing permissions
+
+ONLY SUPER ADMIN / OWNER can edit the global dashboard.
+
+Regular players must never be able to:
+
+- Add global dashboard sections.
+- Remove global sections.
+- Reorder global sections.
+- Modify shared widgets.
+- Change global dashboard configuration.
+- Change visibility rules.
+
+Super Admin must have a dashboard editor supporting:
+
+- Section visibility.
+- Section ordering.
+- Layout configuration.
+- Widget configuration.
+- Preview.
+- Save and publish.
+- Change history.
+
+Enforce all permissions on the backend.
+
+Regular players may change their own permitted personal preferences, but never the global dashboard.
+
+# PART 6 — COMPLETE 3D DRAGON IMPROVEMENT
+
+## 6.1 Preserve the current improved model
+
+The current dragon has a substantially improved overall body structure.
+
+Keep this current model as the starting foundation.
+
+Do not unnecessarily replace the complete model again.
+
+The remaining problems are primarily:
+
+- Face quality.
+- Mouth and jaw structure.
+- Texture quality.
+- Scale detailing.
+- Anatomical details.
+- Wing detailing.
+
+Improve these areas substantially.
+
+## 6.2 Face transformation
+
+The face is one of the highest-priority improvements.
+
+Create a convincing fantasy dragon face.
+
+Improve:
+
+- Head shape.
+- Skull proportions.
+- Brow structure.
+- Muzzle length.
+- Upper jaw.
+- Lower jaw.
+- Cheeks.
+- Nostrils.
+- Facial scales.
+- Horn attachment.
+- Eye sockets.
+- Teeth and fangs.
+
+The face must look like a real fantasy dragon rather than a generic reptile or mechanical creature.
+
+Avoid an excessively flat or narrow muzzle.
+
+Ensure the face has proper volume and depth.
+
+## 6.3 Mouth and jaw
+
+Completely improve the mouth construction.
+
+Requirements:
+
+- Clearly defined upper and lower jaws.
+- Natural mouth shape.
+- Proper jaw articulation.
+- Detailed teeth.
+- Distinctive fangs.
+- Realistic tongue.
+- Natural inner-mouth materials.
+- Appropriate mouth depth.
+- Smooth opening and closing animation.
+
+The mouth must not look like a flat line or an artificial geometric opening.
+
+Teeth must be properly attached and aligned.
+
+Jaw movement must look anatomically convincing.
+
+## 6.4 Eyes
+
+Improve the eyes with:
+
+- Detailed irises.
+- Defined pupils.
+- Natural reflections.
+- Proper eye sockets.
+- Expressive appearance.
+- Subtle eye movement.
+- Natural blinking.
+
+The dragon should feel alive and observant.
+
+## 6.5 Texture transformation
+
+Improve the texture quality across the entire model.
+
+Add:
+
+- Individual overlapping scales.
+- Detailed scale patterns.
+- Natural skin roughness.
+- Fine surface variation.
+- Subtle colour variation.
+- Realistic material response.
+- Appropriate highlights.
+- Detailed horns and claws.
+- Fine wing textures.
+
+Avoid smooth plastic-looking surfaces.
+
+Do not simply add a repeating scale texture that looks artificial.
+
+The scales must follow the actual body anatomy and change appropriately around joints, the face, neck, belly and wings.
+
+## 6.6 Body detailing
+
+Add realistic:
+
+- Muscle definition.
+- Shoulder structure.
+- Leg anatomy.
+- Joint details.
+- Claws.
+- Tail scales.
+- Neck scales.
+- Natural skin folds.
+- Belly texture.
+
+Ensure the body remains solid and anatomically connected.
+
+## 6.7 Wing detailing
+
+Improve:
+
+- Wing bones.
+- Wing membrane.
+- Membrane texture.
+- Fine veins.
+- Natural folds.
+- Wing joints.
+- Structural attachment.
+
+Wings must look functional and anatomically integrated.
+
+## 6.8 Dragon appearance
+
+Maintain the emerald-green and gold visual identity as the default.
+
+Use cinematic lighting and suitable environmental details.
+
+Avoid:
+- Giant empty white platforms.
+- Grid lines behind the dragon.
+- Toy-like surfaces.
+- Hollow anatomy.
+- Floating armour pieces.
+- Unnecessarily decorative objects.
+
+The dragon must look powerful, detailed and premium.
+
+## 6.9 Natural animations
+
+Implement:
+
+- Breathing.
+- Eye blinking.
+- Head movement.
+- Tail movement.
+- Wing movement.
+- Body adjustments.
+- Natural idle animation.
+- Contextual reactions.
+
+Do not continuously rotate the dragon.
+
+The dragon must react naturally to cursor movement.
+
+Cursor interaction should influence head and eye direction with smooth interpolation.
+
+Provide:
+
+- Pause/resume.
+- Recenter.
+- Zoom in.
+- Zoom out.
+- Manual rotation.
+- Gaze on/off.
+
+Optimize rendering and stop unnecessary animation when the model is not visible.
+
+# PART 7 — DRAGON EGG AND XP EVOLUTION
+
+This is a mandatory progression change.
+
+## 7.1 Starting state: Scaled Dragon Egg
+
+When a new player joins Kali3977 and has exactly 0 XP, the player must have a Dragon Egg instead of a hatched dragon.
+
+The egg must be a proper 3D model.
+
+### Egg appearance
+
+Create:
+
+- Natural egg proportions.
+- Detailed emerald-green scales.
+- Overlapping scale patterns.
+- Realistic material texture.
+- Subtle gold accents.
+- Small surface details.
+- Natural lighting.
+- Magical energy effects.
+
+The egg must look like a dragon egg, not an ordinary smooth egg with a green colour.
+
+The initial egg must be visually attractive and detailed.
+
+## 7.2 First XP triggers hatching
+
+The egg must hatch as soon as the player's XP becomes greater than zero.
+
+Exact rule:
+
+- XP = 0: Dragon Egg.
+- XP > 0: Baby Dragon.
+
+Do not require level 2, 10 XP, 100 XP or any additional milestone.
+
+The first successful XP reward triggers hatching.
+
+## 7.3 Hatching animation
+
+Create a cinematic one-time hatching experience.
+
+Sequence:
+
+1. The egg begins glowing.
+2. Magical energy appears around it.
+3. Small cracks appear.
+4. Cracks spread naturally.
+5. The egg begins shaking.
+6. The shell breaks open.
+7. A baby dragon emerges.
+8. The baby dragon performs an introductory animation.
+9. A hatching reward notification appears.
+
+Use appropriate sound effects only when permitted by the user's audio settings.
+
+The animation must not be unnecessarily long.
+
+## 7.4 One-time event
+
+Hatching must happen only once for each player's progression.
+
+Do not replay the complete hatching sequence on every login.
+
+Store the hatching state persistently in the backend.
+
+If the player closes the application during hatching, restore the appropriate completed or resumable state safely.
+
+## 7.5 Five post-hatching evolution stages
+
+After hatching, retain five progression forms:
+
+1. Baby.
+2. Awakened.
+3. Battle.
+4. Ancient.
+5. Legendary.
+
+Each stage must have meaningful visual differences.
+
+Improve:
+
+- Size and proportions.
+- Body anatomy.
+- Horns.
+- Wings.
+- Facial details.
+- Scale complexity.
+- Physical appearance.
+- Animations.
+
+Evolution must be connected to real XP and progression data.
+
+Do not simply scale the same model to create every stage.
+
+## 7.6 Evolution transitions
+
+When a player reaches the next evolution requirement:
+
+- Show a progression notification.
+- Play an appropriate evolution animation.
+- Transition to the new dragon form.
+- Save the new stage.
+- Preserve customization where compatible.
+
+Use a clearly configured progression system.
+
+## 7.7 Dragon customization
+
+Allow players to customize:
+
+- Primary body colour.
+- Secondary body colour.
+- Accent colour.
+- Eyes.
+- Horns.
+- Wings.
+- Other supported materials.
+
+Create a dedicated Dragon Gear Studio.
+
+Support:
+
+- Equipment previews.
+- Unlocked cosmetics.
+- Locked cosmetics.
+- XP requirements.
+- Equipping and unequipping.
+- Saving changes.
+- Resetting appearance.
+
+### Optional equipment
+
+XP progression unlocks optional cosmetic equipment.
+
+Examples:
+
+- Horn accessories.
+- Neck accessories.
+- Armour.
+- Wing accessories.
+- Tail accessories.
+- Special cosmetic effects.
+
+Unlocking equipment must never automatically equip it.
+
+Players decide what their dragon wears.
+
+Ensure equipment fits the model properly without floating, clipping or intersecting incorrectly.
+
+# PART 8 — SUPER ADMIN PREMIUM MODE
+
+Implement a complete Admin Premium Privilege System.
+
+This is an administrative privilege, not a paid subscription.
+
+## 8.1 Unlimited unlocks
+
+Super Admin / Owner must be able to access everything without earning XP.
+
+This includes:
+
+### Dragon system
+- All five dragon evolution stages.
+- Baby, Awakened, Battle, Ancient and Legendary.
+- Dragon Egg.
+- All colours.
+- All customization options.
+- All equipment.
+- All cosmetic items.
+- All special effects.
+
+### Platform progression
+- All XP-locked rewards.
+- All achievements.
+- All courses.
+- All progression-gated content.
+- All locked challenges.
+- All unlockable features.
+- All other progression-based items.
+
+The Owner must not have to grind XP to access anything.
+
+## 8.2 Admin Premium Mode interface
+
+Add an administrative section in the Super Admin Control Centre.
+
+Include:
+
+- Enable/disable Admin Premium Mode.
+- Unlock everything.
+- Unlock all dragon stages.
+- Unlock all dragon cosmetics.
+- Unlock all platform rewards.
+- View locked and unlocked items.
+- Reset administrative unlock settings.
+- Preview all unlockable content.
+
+## 8.3 Strict separation
+
+Regular players must continue using the normal XP progression system.
+
+Admin privileges must never automatically unlock content for everyone.
+
+Do not modify normal players':
+
+- XP.
+- Levels.
+- Achievements.
+- Leaderboard scores.
+- Dragon progression.
+- Competition records.
+
+Enforce all privileges server-side.
+
+Verify the actual authenticated Owner role rather than trusting frontend role information.
+
+Log administrative unlock actions.
+
+# PART 9 — COMPLETE CYBERSECURITY PLATFORM
+
+Preserve and improve all existing modules.
+
+The platform includes:
+
+1. Academy.
+2. Books.
+3. Labs.
+4. CTF.
+5. Arena.
+6. Games.
+7. Tournaments.
+8. AI Mentor.
+9. Community.
+10. Career.
+
+## 9.1 Academy
+
+Create structured learning paths covering:
+
+- Computer science foundations.
+- Operating systems.
+- Linux.
+- Networking.
+- Programming.
+- Cybersecurity fundamentals.
+- Web security.
+- Ethical hacking.
+- Advanced cybersecurity.
+
+Support beginner, intermediate and advanced learning content without placing the level selector in the top bar.
+
+Include lessons, exercises, progress, XP and completion records.
+
+## 9.2 Books
+
+Support:
+
+- Categories.
+- Search.
+- Bookmarks.
+- Reading progress.
+- Chapters.
+- Learning resources.
+
+## 9.3 Labs
+
+Support:
+
+- Lab objectives.
+- Instructions.
+- Difficulty.
+- Environment status.
+- Launch.
+- Verification.
+- Completion.
+- XP rewards.
+
+The existing application reports that an external microVM runner is not connected.
+
+Do not claim that isolated labs are operational until the runner is properly integrated.
+
+Never execute untrusted commands directly on the production application server.
+
+## 9.4 CTF challenges
+
+Support:
+
+- Web exploitation.
+- Cryptography.
+- Reverse engineering.
+- Digital forensics.
+- Binary exploitation.
+- OSINT.
+- Network security.
+- Linux.
+- Miscellaneous challenges.
+
+Every challenge should have:
+
+- Title.
+- Description.
+- Category.
+- Difficulty.
+- Points.
+- Instructions.
+- Hints.
+- Flag submission.
+- Backend verification.
+- Completion status.
+- XP rewards.
+
+Implement server-authoritative flag verification.
+
+Support a wide range of challenge difficulties.
+
+## 9.5 Arena
+
+Create a competitive environment with:
+
+- Active competitions.
+- Player rankings.
+- Challenge information.
+- Competition status.
+- Participation history.
+- Relevant statistics.
+
+## 9.6 Games
+
+Preserve the existing Games module.
+
+Do not remove existing games to hide performance problems.
+
+Fix the existing games and improve their performance as specified in Part 10.
+
+## 9.7 Tournaments
+
+Support:
+
+- Tournament creation.
+- Registration.
+- Scheduling.
+- Participant management.
+- Competition rooms.
+- Start and end times.
+- Leaderboards.
+- Results.
+- Administrative controls.
+
+## 9.8 AI Mentor
+
+Keep the existing AI Mentor.
+
+Support:
+
+- Concept explanations.
+- Error explanations.
+- Progressive hints.
+- Learning assistance.
+- Beginner-friendly teaching.
+- Skill-adaptive explanations.
+
+Protect API credentials.
+
+Make AI usage limits configurable by Super Admin.
+
+## 9.9 Community and Career
+
+Preserve and improve community discussions, announcements, moderation, career guidance and cybersecurity learning resources.
+
+# PART 10 — GAMES PERFORMANCE AND RELIABILITY TRANSFORMATION
+
+This is a high-priority requirement.
+
+The existing games sometimes take too long to load, lag during gameplay or fail to open.
+
+Do not merely add loading animations.
+
+Find and fix the actual causes.
+
+## 10.1 Audit every game
+
+Inspect each existing game individually.
+
+Identify:
+
+- Failed launch requests.
+- JavaScript errors.
+- Rendering problems.
+- Asset loading failures.
+- Memory leaks.
+- Excessive rendering loops.
+- Heavy textures.
+- Unnecessary network requests.
+- Poor mobile compatibility.
+- Broken game-state initialization.
+- Failed save or restore operations.
+
+## 10.2 Performance improvements
+
+Implement:
+
+- Optimized assets.
+- Lazy loading.
+- Appropriate compression.
+- Efficient rendering.
+- Reduced unnecessary re-renders.
+- Memory management.
+- Proper cleanup.
+- Efficient state updates.
+- Appropriate frame-rate management.
+- Mobile performance optimization.
+
+Do not load every game and all its assets when the user opens the main dashboard.
+
+Load game resources when needed.
+
+## 10.3 Game launching
+
+Every game must have a reliable launch flow.
+
+Verify:
+
+1. Game selection.
+2. Loading screen.
+3. Asset initialization.
+4. Game startup.
+5. Controls.
+6. Gameplay.
+7. Pause/resume.
+8. Exit.
+9. Score saving where applicable.
+10. Reopening the game.
+
+If a game fails, display a useful error and allow recovery.
+
+Do not leave users stuck on an infinite loading screen.
+
+## 10.4 Performance testing
+
+Test games individually on:
+
+- Mobile browsers.
+- Tablets.
+- Desktop browsers.
+
+Check performance under realistic conditions.
+
+Do not claim all games are fixed until each has been tested.
+
+# PART 11 — COMPETITIONS AND EVENTS
+
+Improve the existing event-management system.
+
+Super Admin must be able to:
+
+- Create events.
+- Edit events.
+- Schedule events.
+- Open registration.
+- Close registration.
+- Reopen registration.
+- Start competitions.
+- End competitions.
+- Configure rules.
+- Set participant limits.
+- Manage event staff.
+- Export results.
+- View analytics.
+
+Support solo and team formats where configured.
+
+Registration must remain simple and its visibility controlled by event settings.
+
+Implement:
+
+- Server-authoritative scoring.
+- Reliable flag verification.
+- Submission history.
+- Rate limiting.
+- Duplicate submission handling.
+- Audit logs.
+- Competition integrity checks.
+
+AI and internet access policies should be configurable per event.
+
+# PART 12 — ROLE AND PERMISSION SYSTEM
+
+Preserve existing roles:
+
+- Guest.
+- Player.
+- Team Captain.
+- Moderator.
+- Event Admin.
+- Owner / Super Admin.
+
+Only Owner / Super Admin has complete platform authority.
+
+Rules:
+
+1. Only Super Admin can edit the global dashboard.
+2. Only Super Admin can configure Admin Premium Mode.
+3. Only Super Admin can activate maintenance mode.
+4. Event staff receive only assigned event permissions.
+5. Moderators cannot access owner-level settings.
+6. Players cannot access administrative functionality.
+7. Backend authorization is mandatory.
+
+Create and enforce a consistent permission matrix.
+
+# PART 13 — MAINTENANCE MODE
+
+Implement a complete maintenance system.
+
+Only Super Admin can enable or disable maintenance mode.
+
+Support:
+
+- Manual activation.
+- Manual deactivation.
+- Scheduled maintenance.
+- Custom maintenance messages.
+- Expected reopening time.
+- Maintenance status.
+- Audit history.
+
+When enabled:
+
+- Regular players cannot access protected platform features.
+- Protected API requests are rejected.
+- WebSocket connections respect maintenance restrictions.
+- Direct URLs cannot bypass maintenance.
+- A professional maintenance page is displayed.
+
+Super Admin must retain access to the Admin Control Centre.
+
+Preserve user records, XP, learning progress and competition data.
+
+Handle ongoing submissions safely.
+
+# PART 14 — ADMIN CONTROL CENTRE
+
+Improve the existing Owner Control Centre.
+
+Provide:
+
+- Platform overview.
+- User management.
+- Role management.
+- Dashboard editor.
+- Module configuration.
+- Theme configuration.
+- Online-player settings.
+- Admin Premium Mode.
+- Dragon unlock management.
+- Maintenance mode.
+- Event management.
+- Competition management.
+- AI Mentor settings.
+- Feature visibility.
+- Analytics.
+- Audit logs.
+- Security settings.
+- System health.
+
+Use professional navigation and consistent visual design.
+
+All privileged actions must be authorized and recorded.
+
+# PART 15 — TECHNICAL ARCHITECTURE
+
+Preserve the existing technical infrastructure.
+
+Current architecture:
+
+- Google Cloud Run.
+- Node.js.
+- Express.
+- Vite.
+- PostgreSQL.
+- Cloud SQL.
+- Drizzle ORM.
+- Firebase Authentication.
+- WebSockets.
+
+Existing Cloud Run region: asia-east1.
+
+Existing Cloud SQL region: asia-southeast1.
+
+Existing APIs include:
+
+- /api
+- /api/games
+- /api/mentor
+- /ws
+
+Existing lab endpoint:
+
+- /api/labs/:labId/launch
+
+PostgreSQL is the primary application database.
+
+Firebase Authentication is active.
+
+Firestore is configured but not currently connected through the application code. Do not assume it is the primary database.
+
+Maintain existing API contracts wherever possible.
+
+Implement database migrations safely.
+
+Avoid destructive schema changes.
+
+Use transactions, validation, indexes and appropriate error handling.
+
+Do not hardcode credentials or expose secrets.
+
+## External execution architecture
+
+The integrated terminal and practical labs require secure execution infrastructure.
+
+Design them to integrate with an isolated runner service.
+
+Do not put player command execution inside the main Cloud Run application container.
+
+If the runner is not connected, clearly report the required infrastructure rather than using a fake terminal.
+
+# PART 16 — SECURITY HARDENING
+
+Implement:
+
+- Server-side authorization.
+- Role-based access control.
+- Input validation.
+- Output sanitization.
+- Secure authentication.
+- Session security.
+- Rate limiting.
+- SQL injection protection.
+- XSS prevention.
+- CSRF protection where applicable.
+- Secure file handling.
+- Secure flag verification.
+- Secret management.
+- API access restrictions.
+- WebSocket authentication.
+- Audit logging.
+
+Protect the terminal and lab execution infrastructure against unauthorized access and resource abuse.
+
+Never trust frontend-only permission checks.
+
+# PART 17 — PERFORMANCE AND RESPONSIVENESS
+
+Support:
+
+- Android.
+- iPhone.
+- Tablets.
+- Laptops.
+- Desktop computers.
+
+Do not simply shrink desktop layouts on mobile.
+
+Optimize:
+
+- Initial application loading.
+- Navigation.
+- API responses.
+- Database queries.
+- Image loading.
+- Game rendering.
+- 3D dragon rendering.
+- WebSocket updates.
+- Terminal interactions.
+- Memory consumption.
+
+## Dragon optimization
+
+Use:
+
+- Optimized models.
+- Compressed textures.
+- Appropriate texture resolution.
+- Lazy loading.
+- Animation throttling.
+- Rendering cleanup.
+- Reduced motion support.
+- Device-aware quality settings.
+
+Avoid continuous rendering when the dragon is not visible.
+
+## Game optimization
+
+Load resources only when necessary.
+
+Avoid unnecessary rendering and background processing.
+
+Maintain responsive controls and stable gameplay.
+
+# PART 18 — COMPLETE TESTING AND QUALITY ASSURANCE
+
+Do not consider the transformation complete simply because the application renders.
+
+Test actual workflows.
+
+## 18.1 Dragon tests
+
+Verify:
+
+1. New player starts with a Dragon Egg at 0 XP.
+2. Egg displays detailed scales and correct materials.
+3. First XP triggers hatching.
+4. Egg does not hatch before XP becomes greater than zero.
+5. Hatching plays only once.
+6. Baby Dragon appears correctly.
+7. Further XP progression works.
+8. All five post-hatching forms work.
+9. Customization saves correctly.
+10. Equipment unlocks correctly.
+11. Players can choose which equipment to equip.
+12. Super Admin can unlock all stages and cosmetics immediately.
+
+## 18.2 Terminal tests
+
+Verify:
+
+1. Terminal icon appears in the top bar.
+2. Clicking opens the side window.
+3. Terminal can be resized.
+4. Terminal can be maximized.
+5. Terminal can be restored.
+6. Terminal works alongside CTF challenges.
+7. Terminal works alongside learning modules.
+8. Terminal sessions behave correctly during navigation.
+9. Commands execute in the isolated environment.
+10. Unauthorized execution is rejected.
+11. Resource limits work.
+12. Sessions clean up correctly.
+
+## 18.3 Top-bar tests
+
+Verify:
+
+- Theme names are not displayed.
+- Theme control uses an icon.
+- Beginner / Intermediate / Advanced selector is removed.
+- Layout name is replaced with an icon.
+- Streak displays actual data.
+- Terminal icon works.
+- Mobile layout does not overflow.
+
+## 18.4 Game tests
+
+Test every existing game individually.
+
+Verify:
+
+- Launch.
+- Loading.
+- Asset initialization.
+- Gameplay.
+- Controls.
+- Pause/resume.
+- Exit.
+- Score saving.
+- Reopening.
+
+Investigate and resolve all identified loading and performance problems.
+
+## 18.5 Dashboard and permission tests
+
+Verify:
+
+- Dashboard layout works.
+- Super Admin can edit the global dashboard.
+- Regular users cannot edit global configuration.
+- Theme switching works.
+- All responsive layouts work.
+- Existing modules remain accessible.
+
+## 18.6 Admin Premium tests
+
+Verify:
+
+- Owner can access everything without XP.
+- Regular players cannot bypass XP.
+- Administrative unlocks do not change player progression.
+- Backend rejects unauthorized requests.
+
+## 18.7 Competition and maintenance tests
+
+Verify:
+
+- Registration.
+- Competition lifecycle.
+- Flag verification.
+- Scoring.
+- Leaderboard updates.
+- Maintenance activation.
+- Maintenance restrictions.
+- Super Admin access during maintenance.
+
+## 18.8 Regression tests
+
+Check:
+
+- Browser console errors.
+- Failed API requests.
+- WebSocket failures.
+- Database errors.
+- Authentication problems.
+- Broken navigation.
+- Responsive layout issues.
+- Rendering errors.
+- Memory leaks.
+- Permission bypasses.
+
+Do not hide errors with empty catch blocks or fake success notifications.
+
+Do not report unexecuted tests as passed.
+
+# PART 19 — IMPLEMENTATION PHASES
+
+Implement in a dependency-aware order.
+
+**Phase 1 — Full audit**
+Inspect existing code, database, APIs, dragon, dashboard, games and broken functionality.
+
+**Phase 2 — Design system**
+Create the hybrid theme, typography, spacing and shared components.
+
+**Phase 3 — Top bar**
+Implement the compact icon-based top bar, streak and terminal entry point.
+
+**Phase 4 — Dashboard**
+Redesign the dashboard and implement Super Admin-only editing.
+
+**Phase 5 — Dragon**
+Improve the existing model's face, mouth, eyes, scales, textures, wings and anatomy.
+
+**Phase 6 — Dragon evolution**
+Implement the scaled egg, first-XP hatching, five evolution forms and customization.
+
+**Phase 7 — Admin Premium**
+Implement unrestricted Owner unlock privileges.
+
+**Phase 8 — Integrated terminal**
+Implement the side-window interface and isolated execution integration.
+
+**Phase 9 — Games**
+Audit and repair all games, optimize loading and test individual gameplay.
+
+**Phase 10 — Platform modules**
+Improve Academy, Books, Labs, CTF, Arena, Games, Tournaments, AI Mentor, Community and Career.
+
+**Phase 11 — Administration and security**
+Implement maintenance mode, permissions, auditing and security hardening.
+
+**Phase 12 — Performance and QA**
+Run end-to-end, integration, regression, responsive and security testing.
+
+Do not leave disconnected features or unfinished interfaces.
+
+# PART 20 — FINAL ACCEPTANCE CRITERIA
+
+The project must satisfy these requirements:
+
+1. Existing application functionality is preserved.
+2. Premium light-dominant hybrid design is implemented.
+3. Light, dark and system themes work.
+4. Top bar is redesigned with icons.
+5. Theme names are removed from the top bar.
+6. Skill-level selector is removed from the top bar.
+7. Layout name is replaced by an icon.
+8. Player streak appears in the top bar.
+9. Terminal icon appears in the top bar.
+10. Integrated terminal opens in a side window.
+11. Terminal supports resizing and maximization.
+12. Terminal runs in an isolated environment.
+13. Dashboard is completely redesigned.
+14. Only Super Admin can edit the global dashboard.
+15. Existing dragon model is improved rather than unnecessarily replaced.
+16. Dragon face and mouth have convincing anatomy.
+17. Dragon textures and scales have substantially more detail.
+18. Dragon animations feel natural.
+19. New players start with a detailed Dragon Egg at 0 XP.
+20. The egg hatches immediately after the first XP is earned.
+21. Hatching is a one-time event.
+22. Five post-hatching evolution stages work.
+23. Dragon customization works.
+24. Optional equipment is unlocked through XP and equipped by player choice.
+25. Super Admin can unlock everything without XP.
+26. Normal player progression remains unchanged.
+27. Existing games load reliably.
+28. Game performance problems are investigated and fixed.
+29. CTF and lab functionality is preserved and improved.
+30. Event management works.
+31. Maintenance mode is enforced.
+32. Backend authorization is secure.
+33. Mobile and desktop layouts work.
+34. No critical known errors remain.
+35. Actual test results are documented.
+
+# FINAL INSTRUCTIONS
+
+Do not prioritize screenshots over real functionality.
+
+Do not use placeholder models as the final dragon.
+
+Do not use fake terminal output.
+
+Do not use artificial loading animations to hide performance problems.
+
+Do not grant administrative privileges to regular players.
+
+Do not force cosmetic equipment onto dragons.
+
+Do not change the egg-hatching rule: the first XP triggers hatching.
+
+Do not remove existing working modules.
+
+Do not claim zero defects without evidence.
+
+When implementation is complete, provide a report containing:
+
+1. Changes implemented.
+2. Features newly created.
+3. Existing features preserved.
+4. Bugs fixed.
+5. Tests actually executed.
+6. Test results.
+7. Remaining issues.
+8. External infrastructure requirements.
+9. Asset licensing requirements.
+10. Deployment instructions.
+
+## ULTIMATE OBJECTIVE
+
+Transform KALI3977 into a distinctive, premium, secure and responsive cybersecurity universe.
+
+It must combine a professional CTF platform, advanced cybersecurity learning, practical Linux environments, an integrated terminal, reliable games, a sophisticated dashboard and a genuinely impressive living dragon companion.
+
+The dragon must evolve from a detailed scaled egg into a powerful legendary creature through player progression.
+
+The Owner must have unrestricted premium administrative access to everything.
+
+Regular players must have a meaningful XP-based progression experience.
+
+**Build a real, reliable and polished product—not just an attractive frontend demonstration.**

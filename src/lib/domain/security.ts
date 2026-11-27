@@ -2,8 +2,54 @@ import crypto from 'node:crypto';
 
 const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 
+let warnedAboutFlagSecretFallback = false;
+let ephemeralDevFlagSecret: string | null = null;
+
 export function getFlagHmacSecret(): string {
-  return process.env.FLAG_HMAC_SECRET || 'kali3977-dev-ephemeral-flag-secret-change-in-prod';
+  const configured = process.env.FLAG_HMAC_SECRET?.trim();
+  if (configured && configured.length >= 16) {
+    return configured;
+  }
+
+  // When FLAG_HMAC_SECRET is not explicitly injected (e.g. managed Cloud Run rollouts),
+  // derive a deterministic 256-bit key from server-only deployment secrets provisioned in
+  // the container environment so flag hashes and encrypted MFA secrets stay consistent
+  // across restarts and replicas without using a hardcoded production literal.
+  const runtimeSecretParts = [
+    process.env.SQL_PASSWORD?.trim(),
+    process.env.SQL_DB_NAME?.trim(),
+    process.env.GEMINI_API_KEY?.trim(),
+  ].filter((part): part is string => Boolean(part));
+
+  if (runtimeSecretParts.length > 0) {
+    if (!warnedAboutFlagSecretFallback && process.env.NODE_ENV !== 'test') {
+      warnedAboutFlagSecretFallback = true;
+      console.warn(
+        '[SECURITY WARNING] FLAG_HMAC_SECRET is not explicitly set; using a deterministic key derived from server runtime secrets. Set a dedicated 32+ byte FLAG_HMAC_SECRET in Secret Manager for key separation.',
+      );
+    }
+    return crypto
+      .createHmac('sha256', runtimeSecretParts.join('|'))
+      .update('kali3977:flag-hmac-secret:v1', 'utf8')
+      .digest('hex');
+  }
+
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error(
+      'FLAG_HMAC_SECRET (minimum 16 characters) is required in production. Configure it via Secret Manager before starting the server.',
+    );
+  }
+
+  if (!ephemeralDevFlagSecret) {
+    ephemeralDevFlagSecret = crypto.randomBytes(32).toString('hex');
+    if (!warnedAboutFlagSecretFallback && process.env.NODE_ENV !== 'test') {
+      warnedAboutFlagSecretFallback = true;
+      console.warn(
+        '[SECURITY WARNING] FLAG_HMAC_SECRET is not set; generated an ephemeral per-process development secret. Set a 32+ byte FLAG_HMAC_SECRET in Secret Manager before production launch.',
+      );
+    }
+  }
+  return ephemeralDevFlagSecret;
 }
 
 export function hashFlag(flag: string, secret: string = getFlagHmacSecret()): string {
@@ -44,6 +90,37 @@ export function generateSecureCode(prefix: string, segments: number = 2): string
     parts.push(seg);
   }
   return parts.join('-');
+}
+
+export function validateCustomRoomCode(raw: string): {
+  valid: boolean;
+  code: string;
+  error?: string;
+} {
+  const normalized = sanitizeText(String(raw || '').toUpperCase(), 32);
+  if (normalized.length < 8 || normalized.length > 32) {
+    return {
+      valid: false,
+      code: normalized,
+      error: 'Custom room codes must be between 8 and 32 characters long.',
+    };
+  }
+  if (!/^[A-Z0-9-]+$/.test(normalized)) {
+    return {
+      valid: false,
+      code: normalized,
+      error: 'Custom room codes may only contain uppercase letters, digits, and hyphens.',
+    };
+  }
+  const alnumCount = normalized.replace(/-/g, '').length;
+  if (alnumCount < 8) {
+    return {
+      valid: false,
+      code: normalized,
+      error: 'Custom room codes must contain at least 8 alphanumeric characters for adequate entropy.',
+    };
+  }
+  return { valid: true, code: normalized };
 }
 
 export function base32Encode(buffer: Buffer): string {
@@ -104,17 +181,33 @@ export function generateTotpCode(secret: string, timeMs: number = Date.now(), st
   return (binary % 1000000).toString().padStart(6, '0');
 }
 
-export function verifyTotpCode(secret: string, token: string, timeMs: number = Date.now()): boolean {
+export function verifyTotpCodeDetailed(
+  secret: string,
+  token: string,
+  opts?: { timeMs?: number; lastUsedStep?: number | null; stepSeconds?: number },
+): { valid: boolean; matchedStep?: number; replayed?: boolean } {
   const cleaned = token.replace(/\s+/g, '');
-  if (!/^\d{6}$/.test(cleaned)) return false;
+  if (!/^\d{6}$/.test(cleaned)) return { valid: false };
+
+  const timeMs = opts?.timeMs ?? Date.now();
+  const stepSeconds = opts?.stepSeconds ?? 30;
+  const baseStep = Math.floor(timeMs / 1000 / stepSeconds);
 
   for (const drift of [-1, 0, 1]) {
-    const expected = generateTotpCode(secret, timeMs + drift * 30_000);
+    const candidateStep = baseStep + drift;
+    const expected = generateTotpCode(secret, candidateStep * stepSeconds * 1000, stepSeconds);
     if (crypto.timingSafeEqual(Buffer.from(cleaned), Buffer.from(expected))) {
-      return true;
+      if (typeof opts?.lastUsedStep === 'number' && candidateStep <= opts.lastUsedStep) {
+        return { valid: false, replayed: true };
+      }
+      return { valid: true, matchedStep: candidateStep };
     }
   }
-  return false;
+  return { valid: false };
+}
+
+export function verifyTotpCode(secret: string, token: string, timeMs: number = Date.now()): boolean {
+  return verifyTotpCodeDetailed(secret, token, { timeMs }).valid;
 }
 
 export function buildTotpOtpAuthUri(email: string, secret: string, issuer: string = 'KALI3977'): string {

@@ -34,6 +34,7 @@ function makeFakeUser(overrides: Partial<DbUser> = {}): DbUser {
     lastActiveDate: null,
     mfaEnabled: false,
     mfaSecret: null,
+    mfaLastUsedStep: null,
     isSuspended: false,
     isBanned: false,
     suspensionReason: null,
@@ -147,7 +148,10 @@ test('Room Code and Team Code remain strictly separated on validation & RBAC blo
   app.use((req: AuthRequest, _res, next) => {
     const role = req.headers['x-role'];
     if (role === 'player') req.dbUser = makeFakeUser({ role: 'player' });
-    if (role === 'owner') req.dbUser = makeFakeUser({ role: 'owner', mfaEnabled: true });
+    if (role === 'owner') {
+      req.dbUser = makeFakeUser({ role: 'owner', mfaEnabled: true });
+      req.sessionMfaVerified = true;
+    }
     next();
   });
   app.get('/api/games/admin/overview', requirePermission('admin:manage_rooms'), (_req, res) => {

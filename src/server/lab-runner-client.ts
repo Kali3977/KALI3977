@@ -1,4 +1,8 @@
 import crypto from 'node:crypto';
+import {
+  isSafeOutboundUrl,
+  verifySignedPayloadWithReplayGuard,
+} from '../lib/domain/security-hardening.ts';
 
 export interface ExternalLabRunnerConfigStatus {
   configured: boolean;
@@ -40,7 +44,7 @@ export function getFutureRunnerArchitecturePlan(): LabRunnerProvisionPlan {
     estimatedMonthlyCostUsd:
       '$35–$120/month depending on concurrent warm n2-standard-2/4 nested-KVM workers (0 USD while unprovisioned).',
     securityControls: [
-      'Server-to-server Bearer token + HMAC-SHA256 proof attestation',
+      'Server-to-server Bearer token + HMAC-SHA256 proof attestation with timestamp & nonce replay protection',
       'Per-session ephemeral MicroVM rootfs wiped immediately on timeout/reset',
       'Zero access from sandbox subnet to Cloud SQL or production credentials',
       'Hard CPU (500m-1000m), RAM (512MB-1024MB), storage, and egress-block enforcement',
@@ -67,6 +71,31 @@ export function verifyRunnerProofSignature(
   return crypto.timingSafeEqual(a, b);
 }
 
+/**
+ * Replay-resistant signed webhook/callback verifier (HMAC-SHA256 + timestamp skew + nonce deduplication).
+ */
+export function verifySignedWebhookPayload(params: {
+  payload: string;
+  signatureHex: string;
+  timestampSeconds: number;
+  nonce?: string;
+  secret?: string;
+  maxSkewSeconds?: number;
+}): { valid: boolean; reason?: string } {
+  const secret = (params.secret ?? process.env.LAB_PROOF_HMAC_SECRET ?? '').trim();
+  if (!secret) {
+    return { valid: false, reason: 'Webhook HMAC secret is not configured.' };
+  }
+  return verifySignedPayloadWithReplayGuard({
+    payload: params.payload,
+    signatureHex: params.signatureHex,
+    timestampSeconds: params.timestampSeconds,
+    nonce: params.nonce,
+    secret,
+    maxSkewSeconds: params.maxSkewSeconds ?? 300,
+  });
+}
+
 export async function probeExternalRunnerHealth(): Promise<{
   connected: boolean;
   reason: string;
@@ -81,14 +110,24 @@ export async function probeExternalRunnerHealth(): Promise<{
     };
   }
 
+  const rawUrl = String(process.env.LAB_RUNNER_URL).trim();
+  if (!isSafeOutboundUrl(rawUrl)) {
+    return {
+      connected: false,
+      reason: 'External MicroVM runner URL blocked by SSRF policy (HTTPS public endpoint required).',
+      status,
+    };
+  }
+
   try {
-    const baseUrl = String(process.env.LAB_RUNNER_URL).replace(/\/+$/, '');
+    const baseUrl = rawUrl.replace(/\/+$/, '');
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 3000);
     const resp = await fetch(`${baseUrl}/health`, {
       headers: {
         Authorization: `Bearer ${process.env.LAB_RUNNER_AUTH_TOKEN}`,
       },
+      redirect: 'manual',
       signal: controller.signal,
     });
     clearTimeout(timer);

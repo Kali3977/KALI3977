@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Activity,
   AlertTriangle,
   Award,
   Bell,
@@ -20,12 +21,27 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useFeatureControls } from '../context/FeatureControlContext';
 import { useLayout } from '../context/LayoutContext';
+import { useToast } from '../context/ToastContext';
 import { ConfirmDialog } from './ConfirmDialog';
 import { AdminSecurityNotice } from './AdminSecurityNotice';
 import { LoadErrorState, LoadingState } from './LoadingState';
+import { PlayerOperativeShowcase } from './character/PlayerOperativeShowcase';
 import { LAYOUT_OPTIONS, formatDetectionSummary } from '../lib/domain/responsive-layout';
-import type { Campus, LayoutPreference, LearningExperience, NavSection } from '../types/kali';
+import { formatApiFailureMessage, loadOverviewSingleFlight } from '../lib/api/overview-loader';
+import {
+  LANDING_PAGE_OPTIONS,
+  PLATFORM_LANGUAGE_OPTIONS,
+} from '../lib/domain/platform-defaults';
+import type {
+  Campus,
+  LandingPageSection,
+  LayoutPreference,
+  LearningExperience,
+  NavSection,
+  PlatformLanguage,
+} from '../types/kali';
 
 interface OverviewProfileSummary {
   campuses: Campus[];
@@ -94,8 +110,23 @@ export const ProfileView: React.FC<{ onNavigate?: (section: NavSection) => void 
     refreshProfile,
     apiFetch,
   } = useAuth();
+  const { isFeatureEnabled } = useFeatureControls();
+  const { notify } = useToast();
+  const activityFeedEnabled = isFeatureEnabled('activityFeed');
   const [campuses, setCampuses] = useState<Campus[]>([]);
   const [summary, setSummary] = useState<OverviewProfileSummary['playerDashboard']>(null);
+  const [profileLoading, setProfileLoading] = useState(true);
+  const [profileError, setProfileError] = useState<string | null>(null);
+  const [activityItems, setActivityItems] = useState<
+    Array<{
+      id: string;
+      type: string;
+      title: string;
+      detail: string;
+      status: string;
+      timestamp: string;
+    }>
+  >([]);
   const [verifRequests, setVerifRequests] = useState<CampusVerifRequest[]>([]);
   const [appeals, setAppeals] = useState<AppealRecord[]>([]);
   const [appealScope, setAppealScope] = useState<
@@ -135,21 +166,39 @@ export const ProfileView: React.FC<{ onNavigate?: (section: NavSection) => void 
   } | null>(null);
 
   const loadData = async () => {
-    const ov = await apiFetch<OverviewProfileSummary>('/api/overview');
-    setCampuses(ov.campuses);
-    setSummary(ov.playerDashboard);
-    if (user) {
-      const [vr, ap] = await Promise.all([
-        apiFetch<{ requests: CampusVerifRequest[] }>('/api/campus/verify-requests'),
-        apiFetch<{ appeals: AppealRecord[] }>('/api/appeals'),
-      ]);
-      setVerifRequests(vr.requests);
-      setAppeals(ap.appeals || []);
+    setProfileLoading(true);
+    setProfileError(null);
+    try {
+      const cacheKey = `overview:${user?.id ?? 'guest'}`;
+      const ov = await loadOverviewSingleFlight(cacheKey, () =>
+        apiFetch<OverviewProfileSummary>('/api/overview'),
+      );
+      setCampuses(ov.campuses || []);
+      setSummary(ov.playerDashboard);
+      if (user) {
+        const [vr, ap, act] = await Promise.all([
+          apiFetch<{ requests: CampusVerifRequest[] }>('/api/campus/verify-requests'),
+          apiFetch<{ appeals: AppealRecord[] }>('/api/appeals'),
+          activityFeedEnabled
+            ? apiFetch<{ enabled: boolean; items: typeof activityItems }>('/api/profile/activity').catch(() => ({
+                enabled: false,
+                items: [],
+              }))
+            : Promise.resolve({ enabled: false, items: [] }),
+        ]);
+        setVerifRequests(vr.requests || []);
+        setAppeals(ap.appeals || []);
+        setActivityItems(act.items || []);
+      }
+    } catch (err) {
+      setProfileError(formatApiFailureMessage(err, 'Unable to load profile overview and records.'));
+    } finally {
+      setProfileLoading(false);
     }
   };
 
   useEffect(() => {
-    loadData();
+    void loadData();
   }, [user?.id]);
 
   useEffect(() => {
@@ -175,6 +224,11 @@ export const ProfileView: React.FC<{ onNavigate?: (section: NavSection) => void 
     });
     await refreshProfile();
     setSaveMsg('Profile updated.');
+    notify({
+      title: 'Profile Saved',
+      description: 'Your display name, bio, and visibility settings have been updated.',
+      variant: 'success',
+    });
   };
 
   const handleCampusVerify = async (e: React.FormEvent) => {
@@ -247,8 +301,10 @@ export const ProfileView: React.FC<{ onNavigate?: (section: NavSection) => void 
         </p>
       </div>
 
+      <PlayerOperativeShowcase variant="profile" />
+
       {!user ? (
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-8 text-center space-y-3">
+        <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-8 text-center space-y-3">
           <p className="text-sm text-slate-500 dark:text-slate-400">
             Sign in with Google to view and customize your KALI3977 profile.
           </p>
@@ -265,12 +321,29 @@ export const ProfileView: React.FC<{ onNavigate?: (section: NavSection) => void 
         <>
           <AdminSecurityNotice compact />
 
+          {profileLoading && !summary && (
+            <LoadingState
+              compact
+              title="Loading Profile Summary..."
+              subtitle="Fetching campus affiliation, progress metrics, and issued credentials."
+              onRetry={() => void loadData()}
+            />
+          )}
+
+          {profileError && (
+            <LoadErrorState
+              title="Unable to load Profile Summary"
+              message={profileError}
+              onRetry={() => void loadData()}
+            />
+          )}
+
           <div className="grid gap-6 lg:grid-cols-12">
             <form
               onSubmit={handleSaveProfile}
-              className="lg:col-span-7 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-6 space-y-4"
+              className="lg:col-span-7 rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-6 space-y-4"
             >
-              <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-4">
+              <div className="flex items-center justify-between border-b border-slate-200 dark:border-kali-border pb-4">
                 <div>
                   <p className="font-display text-lg font-semibold">{user.displayName}</p>
                   <p className="font-mono text-xs text-slate-500">
@@ -295,7 +368,7 @@ export const ProfileView: React.FC<{ onNavigate?: (section: NavSection) => void 
                     type="text"
                     value={displayName}
                     onChange={(e) => setDisplayName(e.target.value)}
-                    className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2 text-sm"
+                    className="w-full rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2 text-sm"
                   />
                 </div>
                 <div>
@@ -307,7 +380,7 @@ export const ProfileView: React.FC<{ onNavigate?: (section: NavSection) => void 
                     type="text"
                     value={country}
                     onChange={(e) => setCountry(e.target.value)}
-                    className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2 text-sm"
+                    className="w-full rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2 text-sm"
                   />
                 </div>
               </div>
@@ -320,7 +393,7 @@ export const ProfileView: React.FC<{ onNavigate?: (section: NavSection) => void 
                   id="prof-vis"
                   value={visibility}
                   onChange={(e) => setVisibility(e.target.value as 'public' | 'private')}
-                  className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2 text-sm"
+                  className="w-full rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2 text-sm"
                 >
                   <option value="public">Public (Visible on Leaderboards)</option>
                   <option value="private">Private (Hidden from Public Directory)</option>
@@ -337,7 +410,7 @@ export const ProfileView: React.FC<{ onNavigate?: (section: NavSection) => void 
                   value={bio}
                   onChange={(e) => setBio(e.target.value)}
                   placeholder="Share your security interests, defensive focus, or competition roles..."
-                  className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] p-3 text-sm"
+                  className="w-full rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg p-3 text-sm"
                 />
               </div>
 
@@ -352,7 +425,7 @@ export const ProfileView: React.FC<{ onNavigate?: (section: NavSection) => void 
             </form>
 
             {/* Campus Affiliation Verification Workflow */}
-            <div className="lg:col-span-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-6 space-y-4">
+            <div className="lg:col-span-5 rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-6 space-y-4">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <Building2 className="h-4 w-4 text-cyan-500" />
@@ -371,12 +444,12 @@ export const ProfileView: React.FC<{ onNavigate?: (section: NavSection) => void 
                 . Campus affiliation cannot be freely edited; verify via institutional email domain or organizer review.
               </p>
 
-              <form onSubmit={handleCampusVerify} className="space-y-2.5 border-t border-slate-200 dark:border-slate-800 pt-3">
+              <form onSubmit={handleCampusVerify} className="space-y-2.5 border-t border-slate-200 dark:border-kali-border pt-3">
                 <select
                   aria-label="Select campus to verify"
                   value={reqCampusId}
                   onChange={(e) => setReqCampusId(e.target.value ? Number(e.target.value) : '')}
-                  className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2 text-xs"
+                  className="w-full rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2 text-xs"
                   required
                 >
                   <option value="">Choose Campus...</option>
@@ -390,7 +463,7 @@ export const ProfileView: React.FC<{ onNavigate?: (section: NavSection) => void 
                   aria-label="Campus verification method"
                   value={reqMethod}
                   onChange={(e) => setReqMethod(e.target.value as typeof reqMethod)}
-                  className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2 text-xs"
+                  className="w-full rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2 text-xs"
                 >
                   <option value="institutional_email">Verified Institutional Email Domain</option>
                   <option value="organizer_approval">Organizer / Admin Manual Review</option>
@@ -402,7 +475,7 @@ export const ProfileView: React.FC<{ onNavigate?: (section: NavSection) => void 
                   value={reqEvidence}
                   onChange={(e) => setReqEvidence(e.target.value)}
                   placeholder="Student ID ref, faculty note, or invite code..."
-                  className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2 text-xs"
+                  className="w-full rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2 text-xs"
                 />
                 {verifMsg && <p className="text-xs text-cyan-500">{verifMsg}</p>}
                 <button
@@ -414,7 +487,7 @@ export const ProfileView: React.FC<{ onNavigate?: (section: NavSection) => void 
               </form>
 
               {verifRequests.length > 0 && (
-                <div className="border-t border-slate-200 dark:border-slate-800 pt-3 space-y-1.5 text-xs">
+                <div className="border-t border-slate-200 dark:border-kali-border pt-3 space-y-1.5 text-xs">
                   <p className="font-semibold text-slate-500">Verification History</p>
                   {verifRequests.slice(0, 3).map((r) => (
                     <div key={r.id} className="flex justify-between">
@@ -429,9 +502,12 @@ export const ProfileView: React.FC<{ onNavigate?: (section: NavSection) => void 
 
           {/* Learning Progress, Competition History, Achievements & Certificates */}
           <div className="grid gap-6 lg:grid-cols-3">
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 space-y-3">
+            <div
+              id="profile-progress"
+              className="scroll-mt-20 rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-5 space-y-3"
+            >
               <h2 className="font-display text-base font-semibold">Progress & Team History</h2>
-              <div className="grid grid-cols-3 gap-2 text-center font-mono text-xs border-b border-slate-200 dark:border-slate-800 pb-3">
+              <div className="grid grid-cols-3 gap-2 text-center font-mono text-xs border-b border-slate-200 dark:border-kali-border pb-3">
                 <div>
                   <p className="text-lg font-bold text-emerald-500">{summary?.completedLessonsCount ?? 0}</p>
                   <p className="text-slate-500">Lessons</p>
@@ -450,7 +526,7 @@ export const ProfileView: React.FC<{ onNavigate?: (section: NavSection) => void 
               ) : (
                 <ul className="space-y-2 text-xs">
                   {memberships.map((m) => (
-                    <li key={m.teamId} className="rounded-lg border border-slate-200 dark:border-slate-800 p-2.5">
+                    <li key={m.teamId} className="rounded-lg border border-slate-200 dark:border-kali-border p-2.5">
                       <p className="font-semibold">{m.teamName}</p>
                       <p className="font-mono text-slate-500">Role: {m.roleInTeam}</p>
                     </li>
@@ -459,14 +535,17 @@ export const ProfileView: React.FC<{ onNavigate?: (section: NavSection) => void 
               )}
             </div>
 
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 space-y-3">
+            <div
+              id="profile-achievements"
+              className="scroll-mt-20 rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-5 space-y-3"
+            >
               <h2 className="font-display text-base font-semibold">Earned Achievements</h2>
               {!summary || summary.achievements.length === 0 ? (
                 <p className="text-xs text-slate-500">Complete lessons, labs, or CTF flags to unlock achievements.</p>
               ) : (
                 <ul className="space-y-2 text-xs">
                   {summary.achievements.map((a) => (
-                    <li key={a.id} className="rounded-lg border border-slate-200 dark:border-slate-800 p-2.5">
+                    <li key={a.id} className="rounded-lg border border-slate-200 dark:border-kali-border p-2.5">
                       <p className="font-semibold text-emerald-500">{a.title}</p>
                       <p className="text-slate-500">{a.description}</p>
                     </li>
@@ -475,7 +554,7 @@ export const ProfileView: React.FC<{ onNavigate?: (section: NavSection) => void 
               )}
             </div>
 
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 space-y-3">
+            <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-5 space-y-3">
               <h2 className="font-display text-base font-semibold">Issued Certificates</h2>
               {!summary || summary.certificates.length === 0 ? (
                 <p className="text-xs text-slate-500">Finish Learning Academy course assessments to earn verified certificates.</p>
@@ -487,7 +566,7 @@ export const ProfileView: React.FC<{ onNavigate?: (section: NavSection) => void 
                       className={`rounded-lg border p-2.5 ${
                         c.isRevoked
                           ? 'border-rose-500/40 bg-rose-500/5'
-                          : 'border-slate-200 dark:border-slate-800'
+                          : 'border-slate-200 dark:border-kali-border'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2">
@@ -511,8 +590,51 @@ export const ProfileView: React.FC<{ onNavigate?: (section: NavSection) => void 
             </div>
           </div>
 
+          {/* Genuine Database-Backed Recent Activity Timeline */}
+          {activityFeedEnabled && (
+            <section className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Activity className="h-4 w-4 text-emerald-600 dark:text-kali-accent" />
+                  <h2 className="font-display text-base font-semibold">Recent Account Activity</h2>
+                </div>
+                <span className="font-mono text-[11px] text-slate-500 dark:text-kali-muted">
+                  Verified DB History · Logins, Submissions, Registrations &amp; Achievements
+                </span>
+              </div>
+              {activityItems.length === 0 ? (
+                <p className="text-xs text-slate-500 dark:text-kali-muted">
+                  No recent activity recorded yet. Your sign-ins, CTF submissions, competition registrations, and earned badges will appear here as they happen.
+                </p>
+              ) : (
+                <ol className="divide-y divide-slate-200 dark:divide-kali-border max-h-[340px] overflow-y-auto pr-1">
+                  {activityItems.map((item) => (
+                    <li key={item.id} className="flex items-start justify-between gap-4 py-2.5 text-xs">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="rounded bg-slate-100 dark:bg-kali-elevated px-1.5 py-0.5 font-mono text-[10px] uppercase text-slate-600 dark:text-kali-muted">
+                            {item.type}
+                          </span>
+                          <span className="font-semibold text-slate-900 dark:text-kali-text truncate">
+                            {item.title}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-[11px] text-slate-500 dark:text-kali-muted">
+                          {item.detail}
+                        </p>
+                      </div>
+                      <span className="font-mono text-[11px] text-slate-400 dark:text-kali-muted whitespace-nowrap shrink-0">
+                        {new Date(item.timestamp).toLocaleString()}
+                      </span>
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </section>
+          )}
+
           {/* Disciplinary Status & Appeals */}
-          <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-6 space-y-4">
+          <section className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-6 space-y-4">
             <div className="flex items-center gap-2">
               <Gavel className="h-4 w-4 text-amber-500" />
               <h2 className="font-display text-base font-semibold">Disciplinary Status &amp; Appeals</h2>
@@ -576,7 +698,7 @@ export const ProfileView: React.FC<{ onNavigate?: (section: NavSection) => void 
 
             <form
               onSubmit={handleSubmitAppeal}
-              className="grid gap-3 md:grid-cols-12 border-t border-slate-200 dark:border-slate-800 pt-4"
+              className="grid gap-3 md:grid-cols-12 border-t border-slate-200 dark:border-kali-border pt-4"
             >
               <div className="md:col-span-4">
                 <label htmlFor="appeal-scope" className="block text-xs font-semibold mb-1">
@@ -586,7 +708,7 @@ export const ProfileView: React.FC<{ onNavigate?: (section: NavSection) => void 
                   id="appeal-scope"
                   value={appealScope}
                   onChange={(e) => setAppealScope(e.target.value as typeof appealScope)}
-                  className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2 text-xs"
+                  className="w-full rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2 text-xs"
                 >
                   <option value="team_removal">Team Removal</option>
                   <option value="competition_removal">Competition Removal</option>
@@ -605,7 +727,7 @@ export const ProfileView: React.FC<{ onNavigate?: (section: NavSection) => void 
                   value={appealTargetId}
                   onChange={(e) => setAppealTargetId(e.target.value)}
                   placeholder="e.g. 12"
-                  className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2 text-xs"
+                  className="w-full rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2 text-xs"
                 />
               </div>
               <div className="md:col-span-5 flex items-end">
@@ -628,19 +750,19 @@ export const ProfileView: React.FC<{ onNavigate?: (section: NavSection) => void 
                   value={appealReason}
                   onChange={(e) => setAppealReason(e.target.value)}
                   placeholder="Provide factual context, verification details, or steps taken to resolve the issue..."
-                  className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] p-3 text-xs"
+                  className="w-full rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg p-3 text-xs"
                 />
               </div>
               {appealMsg && <p className="md:col-span-12 text-xs text-cyan-500">{appealMsg}</p>}
             </form>
 
             {appeals.length > 0 && (
-              <div className="border-t border-slate-200 dark:border-slate-800 pt-3 space-y-2 text-xs">
+              <div className="border-t border-slate-200 dark:border-kali-border pt-3 space-y-2 text-xs">
                 <p className="font-semibold text-slate-500">Submitted Appeals History</p>
                 {appeals.map((a) => (
                   <div
                     key={a.id}
-                    className="rounded-lg border border-slate-200 dark:border-slate-800 p-3 flex flex-wrap items-start justify-between gap-2"
+                    className="rounded-lg border border-slate-200 dark:border-kali-border p-3 flex flex-wrap items-start justify-between gap-2"
                   >
                     <div>
                       <p className="font-semibold">
@@ -672,7 +794,7 @@ export const ProfileView: React.FC<{ onNavigate?: (section: NavSection) => void 
       )}
 
       {/* Saved Bookmarks & Learning Shortcuts (Available to all learners) */}
-      <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-6 space-y-4">
+      <section className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Bookmark className="h-4 w-4 text-emerald-500" />
@@ -685,7 +807,7 @@ export const ProfileView: React.FC<{ onNavigate?: (section: NavSection) => void 
         </div>
 
         {progressionSummary && (
-          <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] p-3.5 text-xs space-y-2">
+          <div className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg p-3.5 text-xs space-y-2">
             <div className="flex items-center justify-between">
               <span>
                 {progressionSummary.nextTier
@@ -696,7 +818,7 @@ export const ProfileView: React.FC<{ onNavigate?: (section: NavSection) => void 
                 {progressionSummary.xpProgressPct}%
               </span>
             </div>
-            <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+            <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-kali-elevated overflow-hidden">
               <div
                 className="h-full rounded-full bg-emerald-500 transition-all"
                 style={{ width: `${progressionSummary.xpProgressPct}%` }}
@@ -723,7 +845,7 @@ export const ProfileView: React.FC<{ onNavigate?: (section: NavSection) => void 
               return (
                 <div
                   key={`${b.type}:${b.slug}`}
-                  className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2.5 text-xs"
+                  className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2.5 text-xs"
                 >
                   <button
                     type="button"
@@ -749,7 +871,7 @@ export const ProfileView: React.FC<{ onNavigate?: (section: NavSection) => void 
       </section>
 
       {/* Public Certificate Verification */}
-      <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-6 space-y-4">
+      <section className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-6 space-y-4">
         <div className="flex items-center gap-2">
           <Award className="h-4 w-4 text-emerald-500" />
           <h2 className="font-display text-base font-semibold">Public Certificate Verification</h2>
@@ -761,7 +883,7 @@ export const ProfileView: React.FC<{ onNavigate?: (section: NavSection) => void 
             onChange={(e) => setVerifyId(e.target.value)}
             placeholder="Enter Certificate Verification ID (e.g. KALI3977-ACAD-1-...)"
             aria-label="Certificate Verification ID"
-            className="w-full sm:w-auto sm:flex-1 min-w-0 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3.5 py-2 font-mono text-xs"
+            className="w-full sm:w-auto sm:flex-1 min-w-0 rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3.5 py-2 font-mono text-xs"
           />
           <button
             type="submit"
@@ -875,7 +997,7 @@ export const NotificationsView: React.FC = () => {
       </div>
 
       {!user ? (
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-8 text-center space-y-3">
+        <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-8 text-center space-y-3">
           <p className="text-sm text-slate-500">Sign in to view your notifications.</p>
           <button
             type="button"
@@ -899,12 +1021,12 @@ export const NotificationsView: React.FC = () => {
           onRetry={() => void load()}
         />
       ) : items.length === 0 ? (
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-8 text-center text-sm text-slate-500">
+        <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-8 text-center text-sm text-slate-500">
           <Bell className="mx-auto mb-2 h-6 w-6 text-slate-400" />
           No notifications yet.
         </div>
       ) : (
-        <div className="divide-y divide-slate-200 dark:divide-slate-800 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F]">
+        <div className="divide-y divide-slate-200 dark:divide-kali-border rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface">
           {items.map((n) => (
             <div key={n.id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 p-4">
               <div className="min-w-0">
@@ -917,7 +1039,7 @@ export const NotificationsView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => void markRead(n.id)}
-                  className="inline-flex items-center justify-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap shrink-0 self-start sm:self-center"
+                  className="inline-flex items-center justify-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs hover:bg-slate-100 dark:hover:bg-kali-elevated whitespace-nowrap shrink-0 self-start sm:self-center"
                 >
                   <Check className="h-3.5 w-3.5 text-emerald-500" />
                   Mark Read
@@ -939,10 +1061,16 @@ export const SettingsView: React.FC<{ onOpenOnboarding?: () => void }> = ({ onOp
     theme,
     learningExperience,
     progressionMode,
+    preferredLang,
+    landingPage,
+    platformDefaults,
     learningConfig,
     setAppearanceTheme,
     setLearningExperience,
     setProgressionMode,
+    setPreferredLang,
+    setLandingPage,
+    resetPreferencesToDefaults,
     authPending,
     loginWithGoogle,
     refreshProfile,
@@ -960,6 +1088,8 @@ export const SettingsView: React.FC<{ onOpenOnboarding?: () => void }> = ({ onOp
     achievements: true,
   });
   const [prefsMsg, setPrefsMsg] = useState<string | null>(null);
+  const [defaultsResetMsg, setDefaultsResetMsg] = useState<string | null>(null);
+  const [resettingDefaults, setResettingDefaults] = useState(false);
 
   useEffect(() => {
     if (user?.notificationPrefs) {
@@ -969,20 +1099,28 @@ export const SettingsView: React.FC<{ onOpenOnboarding?: () => void }> = ({ onOp
 
   const handleSavePrefs = async (next: typeof prefs) => {
     setPrefs(next);
-    await apiFetch('/api/profile', {
-      method: 'PATCH',
-      body: JSON.stringify({ notificationPrefs: next }),
-    });
-    setPrefsMsg('Notification preferences saved.');
-    await refreshProfile();
+    try {
+      await apiFetch('/api/profile', {
+        method: 'PATCH',
+        body: JSON.stringify({ notificationPrefs: next }),
+      });
+      setPrefsMsg('Notification preferences saved.');
+      await refreshProfile();
+    } catch (err) {
+      setPrefsMsg(err instanceof Error ? err.message : 'Unable to save notification preferences.');
+    }
   };
 
   const handleEnrollMfa = async () => {
-    const res = await apiFetch<{ secret: string; otpauthUri: string }>('/api/auth/mfa/enroll', {
-      method: 'POST',
-    });
-    setMfaSetup(res);
-    setMfaMsg(null);
+    try {
+      const res = await apiFetch<{ secret: string; otpauthUri: string }>('/api/auth/mfa/enroll', {
+        method: 'POST',
+      });
+      setMfaSetup(res);
+      setMfaMsg(null);
+    } catch (err) {
+      setMfaMsg(err instanceof Error ? err.message : 'Unable to start MFA enrollment.');
+    }
   };
 
   const handleVerifyMfa = async (e: React.FormEvent) => {
@@ -1003,11 +1141,16 @@ export const SettingsView: React.FC<{ onOpenOnboarding?: () => void }> = ({ onOp
 
   const handleConfirmRevoke = async () => {
     if (!revokeTarget) return;
-    await apiFetch(`/api/auth/sessions/${encodeURIComponent(revokeTarget)}/revoke`, {
-      method: 'POST',
-    });
-    setRevokeTarget(null);
-    await refreshProfile();
+    try {
+      await apiFetch(`/api/auth/sessions/${encodeURIComponent(revokeTarget)}/revoke`, {
+        method: 'POST',
+      });
+      setRevokeTarget(null);
+      await refreshProfile();
+    } catch (err) {
+      setPrefsMsg(err instanceof Error ? err.message : 'Unable to revoke session.');
+      setRevokeTarget(null);
+    }
   };
 
   return (
@@ -1024,7 +1167,7 @@ export const SettingsView: React.FC<{ onOpenOnboarding?: () => void }> = ({ onOp
       {/* 0. Display & Layout (Device-Adaptive Automatic / Manual Override — Independent from Colors & Skill Level) */}
       <section
         aria-label="Display and Layout Settings"
-        className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 space-y-4"
+        className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-5 space-y-4"
       >
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex items-start gap-3">
@@ -1039,7 +1182,7 @@ export const SettingsView: React.FC<{ onOpenOnboarding?: () => void }> = ({ onOp
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono">
-            <span className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0A0D12] px-2.5 py-1 text-slate-600 dark:text-slate-300">
+            <span className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-kali-bg px-2.5 py-1 text-slate-600 dark:text-slate-300">
               Detected: {formatDetectionSummary(layout)}
             </span>
             <span className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-emerald-600 dark:text-emerald-400 capitalize">
@@ -1068,7 +1211,7 @@ export const SettingsView: React.FC<{ onOpenOnboarding?: () => void }> = ({ onOp
                 className={`rounded-xl border p-3.5 text-left transition-colors ${
                   active
                     ? 'border-emerald-500 bg-emerald-500/10'
-                    : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                    : 'border-slate-200 dark:border-kali-border hover:border-slate-300 dark:hover:border-kali-border-strong'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
@@ -1094,7 +1237,7 @@ export const SettingsView: React.FC<{ onOpenOnboarding?: () => void }> = ({ onOp
       </section>
 
       {/* 1. Appearance Theme (Dark / Light — Independent from Learning Experience) */}
-      <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 space-y-4">
+      <section className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <SunMoon className="h-5 w-5 text-cyan-500" />
@@ -1112,7 +1255,7 @@ export const SettingsView: React.FC<{ onOpenOnboarding?: () => void }> = ({ onOp
               className={`rounded-lg border px-3.5 py-2 text-xs font-semibold transition-colors ${
                 theme === 'dark'
                   ? 'border-emerald-500 bg-emerald-500 text-slate-950'
-                  : 'border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  : 'border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-kali-elevated'
               }`}
             >
               Dark Mode
@@ -1123,7 +1266,7 @@ export const SettingsView: React.FC<{ onOpenOnboarding?: () => void }> = ({ onOp
               className={`rounded-lg border px-3.5 py-2 text-xs font-semibold transition-colors ${
                 theme === 'light'
                   ? 'border-emerald-500 bg-emerald-500 text-slate-950'
-                  : 'border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  : 'border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-kali-elevated'
               }`}
             >
               Light Mode
@@ -1133,7 +1276,7 @@ export const SettingsView: React.FC<{ onOpenOnboarding?: () => void }> = ({ onOp
       </section>
 
       {/* 2. Learning Experience Theme & Automatic vs Manual Progression */}
-      <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 space-y-5">
+      <section className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-5 space-y-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="flex items-center gap-3">
             <Sparkles className="h-5 w-5 text-emerald-500" />
@@ -1148,7 +1291,7 @@ export const SettingsView: React.FC<{ onOpenOnboarding?: () => void }> = ({ onOp
             <button
               type="button"
               onClick={onOpenOnboarding}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-medium hover:bg-slate-100 dark:hover:bg-kali-elevated"
             >
               <Compass className="h-3.5 w-3.5 text-cyan-500" />
               Re-open Quick Start Tour
@@ -1183,7 +1326,7 @@ export const SettingsView: React.FC<{ onOpenOnboarding?: () => void }> = ({ onOp
               className={`rounded-xl border p-3.5 text-left transition-colors ${
                 learningExperience === opt.id
                   ? 'border-emerald-500 bg-emerald-500/10'
-                  : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                  : 'border-slate-200 dark:border-kali-border hover:border-slate-300 dark:hover:border-kali-border-strong'
               }`}
             >
               <p className="text-xs font-bold text-slate-900 dark:text-white">{opt.title}</p>
@@ -1192,7 +1335,7 @@ export const SettingsView: React.FC<{ onOpenOnboarding?: () => void }> = ({ onOp
           ))}
         </div>
 
-        <div className="border-t border-slate-200 dark:border-slate-800 pt-4 space-y-2">
+        <div className="border-t border-slate-200 dark:border-kali-border pt-4 space-y-2">
           <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
             Progression Mode
           </p>
@@ -1203,7 +1346,7 @@ export const SettingsView: React.FC<{ onOpenOnboarding?: () => void }> = ({ onOp
               className={`rounded-xl border p-3.5 text-left transition-colors ${
                 progressionMode === 'automatic'
                   ? 'border-cyan-500 bg-cyan-500/10'
-                  : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                  : 'border-slate-200 dark:border-kali-border hover:border-slate-300 dark:hover:border-kali-border-strong'
               }`}
             >
               <p className="text-xs font-bold text-slate-900 dark:text-white">Automatic Progression</p>
@@ -1218,7 +1361,7 @@ export const SettingsView: React.FC<{ onOpenOnboarding?: () => void }> = ({ onOp
               className={`rounded-xl border p-3.5 text-left transition-colors ${
                 progressionMode === 'manual'
                   ? 'border-cyan-500 bg-cyan-500/10'
-                  : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                  : 'border-slate-200 dark:border-kali-border hover:border-slate-300 dark:hover:border-kali-border-strong'
               }`}
             >
               <p className="text-xs font-bold text-slate-900 dark:text-white">Manual Selection</p>
@@ -1230,8 +1373,90 @@ export const SettingsView: React.FC<{ onOpenOnboarding?: () => void }> = ({ onOp
         </div>
       </section>
 
+      {/* 3. Language, Landing Page & Reset to Platform Defaults */}
+      <section className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              Language, Landing Page &amp; Platform Defaults
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Personalize your preferred language and login landing view, or restore current admin-configured platform defaults.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={resettingDefaults}
+            onClick={async () => {
+              setResettingDefaults(true);
+              setDefaultsResetMsg(null);
+              try {
+                await resetPreferencesToDefaults();
+                setDefaultsResetMsg('Preferences restored to current platform defaults.');
+              } catch (err) {
+                setDefaultsResetMsg(err instanceof Error ? err.message : 'Unable to reset preferences.');
+              } finally {
+                setResettingDefaults(false);
+              }
+            }}
+            className="rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-kali-elevated disabled:opacity-60"
+          >
+            {resettingDefaults ? 'Restoring...' : 'Reset to Platform Defaults'}
+          </button>
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div>
+            <label
+              htmlFor="user-preferred-language"
+              className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5"
+            >
+              Platform Language (Platform Default: {platformDefaults.defaultLanguage.toUpperCase()})
+            </label>
+            <select
+              id="user-preferred-language"
+              value={preferredLang}
+              onChange={(e) => void setPreferredLang(e.target.value as PlatformLanguage)}
+              className="w-full rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
+            >
+              {PLATFORM_LANGUAGE_OPTIONS.map((lang) => (
+                <option key={lang.id} value={lang.id}>
+                  {lang.nativeLabel}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label
+              htmlFor="user-landing-page"
+              className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5"
+            >
+              Landing Page After Login (Platform Default:{' '}
+              {LANDING_PAGE_OPTIONS.find((o) => o.id === platformDefaults.defaultLandingPage)?.label ||
+                platformDefaults.defaultLandingPage}
+              )
+            </label>
+            <select
+              id="user-landing-page"
+              value={landingPage}
+              onChange={(e) => void setLandingPage(e.target.value as LandingPageSection)}
+              className="w-full rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
+            >
+              {LANDING_PAGE_OPTIONS.map((opt) => (
+                <option key={opt.id} value={opt.id}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        {defaultsResetMsg && <p className="text-xs text-emerald-500">{defaultsResetMsg}</p>}
+      </section>
+
       {!user ? (
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-8 text-center space-y-3">
+        <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-8 text-center space-y-3">
           <p className="text-sm text-slate-500">Sign in to manage notification preferences, MFA, sessions, and login history.</p>
           <button
             type="button"
@@ -1245,7 +1470,7 @@ export const SettingsView: React.FC<{ onOpenOnboarding?: () => void }> = ({ onOp
       ) : (
         <>
           {/* Notification Preferences */}
-          <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-6 space-y-3">
+          <section className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-6 space-y-3">
             <div className="flex items-center gap-2">
               <Bell className="h-4 w-4 text-emerald-500" />
               <h2 className="text-base font-semibold">Notification Preferences</h2>
@@ -1259,7 +1484,7 @@ export const SettingsView: React.FC<{ onOpenOnboarding?: () => void }> = ({ onOp
               ].map((item) => {
                 const k = item.key as keyof typeof prefs;
                 return (
-                  <label key={k} className="flex items-center justify-between rounded-lg border border-slate-200 dark:border-slate-800 px-3.5 py-2.5 text-xs">
+                  <label key={k} className="flex items-center justify-between rounded-lg border border-slate-200 dark:border-kali-border px-3.5 py-2.5 text-xs">
                     <span>{item.label}</span>
                     <input
                       type="checkbox"
@@ -1275,7 +1500,7 @@ export const SettingsView: React.FC<{ onOpenOnboarding?: () => void }> = ({ onOp
           </section>
 
           {/* TOTP MFA */}
-          <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-6 space-y-4">
+          <section className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div className="flex items-center gap-3">
                 <KeyRound className="h-5 w-5 text-emerald-500" />
@@ -1300,7 +1525,7 @@ export const SettingsView: React.FC<{ onOpenOnboarding?: () => void }> = ({ onOp
             {mfaSetup && (
               <form
                 onSubmit={handleVerifyMfa}
-                className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] p-4 space-y-3"
+                className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg p-4 space-y-3"
               >
                 <p className="text-xs">
                   Add this secret key to your authenticator app:{' '}
@@ -1313,7 +1538,7 @@ export const SettingsView: React.FC<{ onOpenOnboarding?: () => void }> = ({ onOp
                     onChange={(e) => setTotpCode(e.target.value)}
                     placeholder="Enter 6-digit code"
                     aria-label="6-digit TOTP verification code"
-                    className="w-full sm:w-auto min-w-0 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] px-3 py-2 font-mono text-xs"
+                    className="w-full sm:w-auto min-w-0 rounded-lg border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface px-3 py-2 font-mono text-xs"
                     required
                   />
                   <button
@@ -1330,14 +1555,14 @@ export const SettingsView: React.FC<{ onOpenOnboarding?: () => void }> = ({ onOp
           </section>
 
           {/* Active Sessions */}
-          <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-6 space-y-4">
+          <section className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-6 space-y-4">
             <div className="flex items-center gap-2">
               <Laptop className="h-4 w-4 text-cyan-500" />
               <h2 className="text-base font-semibold">Active Sessions & Login History</h2>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
-                <thead className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
+                <thead className="border-b border-slate-200 dark:border-kali-border text-slate-500">
                   <tr>
                     <th className="py-2 pr-4 font-medium">IP Address</th>
                     <th className="py-2 pr-4 font-medium">Device / Agent</th>
@@ -1345,7 +1570,7 @@ export const SettingsView: React.FC<{ onOpenOnboarding?: () => void }> = ({ onOp
                     <th className="py-2 font-medium text-right">Action</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                <tbody className="divide-y divide-slate-200 dark:divide-kali-border">
                   {sessions.map((s) => (
                     <tr key={s.id} className="h-10">
                       <td className="pr-4 font-mono">{s.ipAddress}</td>
@@ -1371,7 +1596,7 @@ export const SettingsView: React.FC<{ onOpenOnboarding?: () => void }> = ({ onOp
             </div>
 
             {loginHistory.length > 0 && (
-              <div className="pt-3 border-t border-slate-200 dark:border-slate-800 text-xs text-slate-500">
+              <div className="pt-3 border-t border-slate-200 dark:border-kali-border text-xs text-slate-500">
                 Recent Sign-Ins: {loginHistory.slice(0, 3).map((l) => `${l.ipAddress} (${l.status})`).join(' · ')}
               </div>
             )}

@@ -25,6 +25,19 @@ import { AiMentorAdminPanel } from './AiMentorAdminPanel';
 import { SectionManagementAdminPanel } from './SectionManagementAdminPanel';
 import { LabsAdminPanel } from './LabsAdminPanel';
 import { LearnKaliAdminPanel } from './LearnKaliAdminPanel';
+import {
+  OnlinePlayersAdminPanel,
+  type AdminPresenceAnalyticsPayload,
+} from './OnlinePlayersAdminPanel';
+import { AppearanceThemeDefaultsCard } from './AppearanceThemeDefaultsCard';
+import { ManageDefaultsAdminPanel } from './ManageDefaultsAdminPanel';
+import { CyberWarOpsAdmin } from './cyber-war/CyberWarOpsAdmin';
+import { FeatureControlsAdminPanel } from './FeatureControlsAdminPanel';
+import { CharacterStudioAdminPanel } from './character/CharacterStudioAdminPanel';
+import { DashboardStudioAdminPanel } from './dashboard/DashboardStudioAdminPanel';
+import { MaintenanceAdminPanel } from './MaintenanceAdminPanel';
+import { AdminPremiumAdminPanel } from './AdminPremiumAdminPanel';
+import { TerminalAdminPanel } from './TerminalAdminPanel';
 
 interface AdminOverview {
   metrics: {
@@ -298,6 +311,14 @@ interface AdminOverview {
     createdAt: string;
     updatedAt: string;
   }>;
+  roleScope?: {
+    role: string;
+    isOwner: boolean;
+    assignedEventIds: number[];
+    canManageUsers: boolean;
+    canViewSecurity: boolean;
+    canManageSettings: boolean;
+  };
   securityPosture?: {
     sourcemapDisabledInBuild: boolean;
     xPoweredByDisabled: boolean;
@@ -323,15 +344,111 @@ type AdminTab =
   | 'ai_mentor'
   | 'sections'
   | 'labs'
-  | 'learn_kali';
+  | 'learn_kali'
+  | 'online_players'
+  | 'manage_defaults'
+  | 'cyber_war'
+  | 'feature_controls'
+  | 'character_studio'
+  | 'dashboard_studio'
+  | 'maintenance'
+  | 'admin_premium'
+  | 'terminal_ops';
+
+interface AdminUserDetail {
+  user: {
+    id: number;
+    email: string;
+    emailVerified: boolean;
+    username: string;
+    displayName: string;
+    role: string;
+    campusId: number | null;
+    campusName: string | null;
+    campusVerificationStatus: string;
+    campusVerificationMethod: string | null;
+    xp: number;
+    ctfPoints: number;
+    dailyStreak: number;
+    mfaEnabled: boolean;
+    isSuspended: boolean;
+    isBanned: boolean;
+    suspensionReason: string | null;
+    lastActiveDate: string | null;
+    createdAt: string;
+    updatedAt: string;
+  };
+  stats: {
+    solvedChallenges: number;
+    completedLessons: number;
+    completedLabs: number;
+    activeSessions: number;
+  };
+  sessions: Array<{
+    id: number;
+    sessionId: string;
+    userAgent: string;
+    ipAddress: string;
+    revoked: boolean;
+    mfaVerified: boolean;
+    expiresAt: string;
+    createdAt: string;
+  }>;
+  loginHistory: Array<{
+    id: number;
+    ipAddress: string;
+    userAgent: string;
+    status: string;
+    createdAt: string;
+  }>;
+  memberships: Array<{
+    teamId: number;
+    teamName: string;
+    teamCode: string;
+    roleInTeam: string;
+    removalStatus: string;
+    competitionId: number | null;
+  }>;
+  recentAudit: Array<{
+    id: number;
+    action: string;
+    actorEmail: string | null;
+    resourceType: string;
+    resourceId: string;
+    createdAt: string;
+  }>;
+}
+
+const OVERVIEW_BACKED_TABS: ReadonlySet<AdminTab> = new Set([
+  'overview',
+  'users',
+  'competitions',
+  'campuses',
+  'learning',
+  'moderation',
+  'security',
+]);
+
+const USERS_PER_PAGE = 20;
 
 export const OwnerControlCentre: React.FC = () => {
-  const { user, apiFetch } = useAuth();
+  const { user, apiFetch, lastWsEvent } = useAuth();
   const { refreshSections } = useSections();
   const [data, setData] = useState<AdminOverview | null>(null);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [mfaRequired, setMfaRequired] = useState<boolean>(false);
+  const [mfaCode, setMfaCode] = useState('');
+  const [mfaBusy, setMfaBusy] = useState(false);
+  const [mfaError, setMfaError] = useState<string | null>(null);
+  const [presenceSummary, setPresenceSummary] = useState<AdminPresenceAnalyticsPayload | null>(null);
+  const [showOnlineCounterDraft, setShowOnlineCounterDraft] = useState<boolean>(true);
   const [tab, setTab] = useState<AdminTab>('overview');
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState<string>('all');
+  const [usersPage, setUsersPage] = useState<number>(1);
+  const [inspectedUserDetail, setInspectedUserDetail] = useState<AdminUserDetail | null>(null);
+  const [inspectUserLoading, setInspectUserLoading] = useState<boolean>(false);
+  const [inspectUserError, setInspectUserError] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -503,45 +620,133 @@ export const OwnerControlCentre: React.FC = () => {
     }
   };
 
-  const loadAdmin = async () => {
+  const inspectUserDetail = async (userId: number) => {
+    setInspectUserLoading(true);
+    setInspectUserError(null);
     try {
+      const res = await apiFetch<AdminUserDetail>(`/api/admin/users/${userId}`);
+      setInspectedUserDetail(res);
+    } catch (err) {
+      setInspectUserError(err instanceof Error ? err.message : 'Unable to load user details.');
+      setInspectedUserDetail(null);
+    } finally {
+      setInspectUserLoading(false);
+    }
+  };
+
+  const loadAdmin = async (queryOverride?: string) => {
+    const activeSearch = queryOverride !== undefined ? queryOverride : search;
+    setLoading(true);
+    try {
+      const trimmed = activeSearch.trim();
       const res = await apiFetch<AdminOverview>(
-        `/api/admin/overview${search ? `?q=${encodeURIComponent(search)}` : ''}`,
+        `/api/admin/overview${trimmed ? `?q=${encodeURIComponent(trimmed)}` : ''}`,
       );
       setData(res);
-      if (res.competitions.length > 0 && newRoomCompId === 0) {
+      setMfaRequired(false);
+      if (res.competitions?.length > 0 && newRoomCompId === 0) {
         setNewRoomCompId(res.competitions[0].id);
       }
-      if (res.courses.length > 0 && !lessonForm.courseId) {
+      if (res.courses?.length > 0 && !lessonForm.courseId) {
         setLessonForm((prev) => ({ ...prev, courseId: String(res.courses[0].id) }));
       }
       setSettingsDraft({
-        registrationOpen: Boolean(res.settings.registrationOpen ?? true),
-        maintenanceMode: Boolean(res.settings.maintenanceMode ?? false),
-        disableAiMentor: Boolean(res.settings.disableAiMentor ?? false),
-        disableCommunity: Boolean(res.settings.disableCommunity ?? false),
-        aiDailyQuotaPerUser: Number(res.settings.aiDailyQuotaPerUser ?? 20),
-        labMaxMinutes: Number(res.settings.labMaxMinutes ?? 60),
-        requireMfaForAdmins: Boolean(res.settings.requireMfaForAdmins ?? true),
-        globalAnnouncement: String(res.settings.globalAnnouncement ?? ''),
+        registrationOpen: Boolean(res.settings?.registrationOpen ?? true),
+        maintenanceMode: Boolean(res.settings?.maintenanceMode ?? false),
+        disableAiMentor: Boolean(res.settings?.disableAiMentor ?? false),
+        disableCommunity: Boolean(res.settings?.disableCommunity ?? false),
+        aiDailyQuotaPerUser: Number(res.settings?.aiDailyQuotaPerUser ?? 20),
+        labMaxMinutes: Number(res.settings?.labMaxMinutes ?? 60),
+        requireMfaForAdmins: Boolean(res.settings?.requireMfaForAdmins ?? true),
+        globalAnnouncement: String(res.settings?.globalAnnouncement ?? ''),
       });
       if (res.permissionsMatrix && Object.keys(res.permissionsMatrix).length > 0) {
         setPermMatrixDraft((prev) => ({ ...prev, ...res.permissionsMatrix }));
       }
+      const presenceRes = await apiFetch<AdminPresenceAnalyticsPayload>('/api/admin/presence').catch(() => null);
+      if (presenceRes) {
+        setPresenceSummary(presenceRes);
+        setShowOnlineCounterDraft(presenceRes.config.showOnlineCounter);
+      }
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load Admin Panel.');
+      const errCode = typeof err === 'object' && err !== null && 'code' in err ? String((err as { code?: unknown }).code) : '';
+      const errMessage = err instanceof Error ? err.message : 'Unable to load Admin Panel.';
+      if (errCode === 'auth/mfa-required' || /MFA verification is required|auth\/mfa-required/i.test(errMessage)) {
+        setMfaRequired(true);
+        setError(null);
+      } else {
+        setMfaRequired(false);
+        setError(errMessage);
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleVerifyAdminMfa = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = mfaCode.trim();
+    if (!cleaned) {
+      setMfaError('Enter the 6-digit code from your authenticator app.');
+      return;
+    }
+    setMfaBusy(true);
+    setMfaError(null);
+    try {
+      await apiFetch('/api/auth/mfa/verify', {
+        method: 'POST',
+        body: JSON.stringify({ token: cleaned }),
+      });
+      setMfaCode('');
+      setMfaRequired(false);
+      setStatusMsg('TOTP MFA verified for this administrative session.');
+      await loadAdmin();
+    } catch (err) {
+      setMfaError(err instanceof Error ? err.message : 'Invalid TOTP verification code.');
+    } finally {
+      setMfaBusy(false);
     }
   };
 
   useEffect(() => {
-    loadAdmin();
+    void loadAdmin();
   }, [user?.id]);
+
+  useEffect(() => {
+    setUsersPage(1);
+  }, [roleFilter, search]);
+
+  useEffect(() => {
+    if (!lastWsEvent || lastWsEvent.type !== 'presence:update') return;
+    void apiFetch<AdminPresenceAnalyticsPayload>('/api/admin/presence')
+      .then((presenceRes) => {
+        setPresenceSummary(presenceRes);
+        setShowOnlineCounterDraft(presenceRes.config.showOnlineCounter);
+      })
+      .catch(() => {});
+  }, [lastWsEvent, apiFetch]);
 
   const filteredUsers = useMemo(() => {
     if (!data) return [];
-    return data.users.filter((u) => (roleFilter === 'all' ? true : u.role === roleFilter));
-  }, [data, roleFilter]);
+    const needle = search.trim().toLowerCase();
+    return data.users.filter((u) => {
+      if (roleFilter !== 'all' && u.role !== roleFilter) return false;
+      if (!needle) return true;
+      return (
+        u.email.toLowerCase().includes(needle) ||
+        u.username.toLowerCase().includes(needle) ||
+        u.displayName.toLowerCase().includes(needle)
+      );
+    });
+  }, [data, roleFilter, search]);
+
+  const totalUserPages = Math.max(1, Math.ceil(filteredUsers.length / USERS_PER_PAGE));
+  const safeUsersPage = Math.min(usersPage, totalUserPages);
+  const paginatedUsers = useMemo(() => {
+    const startIdx = (safeUsersPage - 1) * USERS_PER_PAGE;
+    return filteredUsers.slice(startIdx, startIdx + USERS_PER_PAGE);
+  }, [filteredUsers, safeUsersPage]);
 
   const runAction = async (msg: string, fn: () => Promise<void>) => {
     try {
@@ -731,6 +936,16 @@ export const OwnerControlCentre: React.FC = () => {
         method: 'POST',
         body: JSON.stringify(settingsDraft),
       });
+      if (
+        user?.role === 'owner' &&
+        presenceSummary &&
+        showOnlineCounterDraft !== presenceSummary.config.showOnlineCounter
+      ) {
+        await apiFetch('/api/admin/presence/config', {
+          method: 'POST',
+          body: JSON.stringify({ showOnlineCounter: showOnlineCounterDraft }),
+        });
+      }
       await refreshSections();
     });
   };
@@ -773,8 +988,17 @@ export const OwnerControlCentre: React.FC = () => {
         <div className="flex items-center gap-2">
           <button
             type="button"
+            onClick={() => void loadAdmin()}
+            disabled={loading}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 px-3.5 py-2 text-xs font-medium hover:bg-slate-100 dark:hover:bg-kali-elevated disabled:opacity-60"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+            {loading ? 'Refreshing...' : 'Refresh'}
+          </button>
+          <button
+            type="button"
             onClick={handleDownloadCsv}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 px-3.5 py-2 text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 px-3.5 py-2 text-xs font-medium hover:bg-slate-100 dark:hover:bg-kali-elevated"
           >
             <Download className="h-3.5 w-3.5" />
             Export CSV
@@ -782,7 +1006,7 @@ export const OwnerControlCentre: React.FC = () => {
           <button
             type="button"
             onClick={() => window.print()}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 px-3.5 py-2 text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 px-3.5 py-2 text-xs font-medium hover:bg-slate-100 dark:hover:bg-kali-elevated"
           >
             <Printer className="h-3.5 w-3.5" />
             Print / PDF
@@ -808,42 +1032,188 @@ export const OwnerControlCentre: React.FC = () => {
         </div>
       )}
 
-      {/* 7-Section Navigation Tabs (A-G) */}
-      <div className="flex flex-wrap gap-1.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-1.5">
-        {[
-          { id: 'overview', label: 'A. Overview' },
-          { id: 'users', label: 'B. Users & Roles' },
-          { id: 'competitions', label: 'C. Competitions & Codes' },
-          { id: 'campuses', label: 'D. Campuses & Teams' },
-          { id: 'learning', label: 'E. Learning & CTF' },
-          { id: 'moderation', label: 'F. Moderation' },
-          { id: 'security', label: 'G. Security & Settings' },
-          { id: 'games', label: 'H. Games Arena' },
-          { id: 'ai_mentor', label: 'I. AI Cyber Mentor' },
-          { id: 'sections', label: 'J. Section Management' },
-          { id: 'labs', label: 'K. Cyber Labs Ops' },
-          { id: 'learn_kali', label: 'L. Learn KALI' },
-        ].map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            onClick={() => setTab(t.id as AdminTab)}
-            className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-              tab === t.id
-                ? 'bg-emerald-500 text-slate-950 font-semibold'
-                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
-            }`}
-          >
-            {t.label}
-          </button>
-        ))}
+      {user.role !== 'owner' && (
+        <div className="rounded-xl border border-cyan-500/35 bg-cyan-500/8 px-4 py-3 text-xs text-slate-800 dark:text-kali-text flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <strong className="font-semibold text-cyan-800 dark:text-kali-secondary">
+              Scoped Staff Access ({user.role === 'event_admin' ? 'Event Admin' : 'Event Manager'})
+            </strong>
+            <span className="ml-2 text-slate-600 dark:text-kali-muted">
+              Only sections and competitions explicitly authorized for your role are visible. Platform-wide Super Admin settings and unassigned events are restricted server-side.
+            </span>
+          </div>
+          {data?.roleScope?.assignedEventIds && data.roleScope.assignedEventIds.length > 0 ? (
+            <span className="font-mono text-[11px] font-semibold text-emerald-800 dark:text-kali-accent">
+              Assigned Event IDs: {data.roleScope.assignedEventIds.join(', ')}
+            </span>
+          ) : null}
+        </div>
+      )}
+
+      {/* Organized Admin Navigation Groups (Role-Scoped) */}
+      <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-3 space-y-2.5">
+        {(() => {
+          const isOwner = user.role === 'owner';
+          const isEventAdmin = user.role === 'event_admin';
+          const canManageUsers = isOwner || Boolean(data?.roleScope?.canManageUsers);
+          const canViewSecurity = isOwner || Boolean(data?.roleScope?.canViewSecurity);
+
+          const groups = [
+            {
+              group: 'Core & Governance',
+              items: [
+                { id: 'overview', label: 'A. Dashboard', allowed: true },
+                { id: 'users', label: 'B. Users & Roles', allowed: canManageUsers },
+                { id: 'feature_controls', label: 'P. Feature Controls', allowed: isOwner },
+                { id: 'character_studio', label: 'Q. 3D Character Studio', allowed: isOwner },
+                { id: 'dashboard_studio', label: 'R. Dashboard HUD Studio', allowed: isOwner },
+                { id: 'maintenance', label: 'S. Maintenance Mode', allowed: isOwner },
+                { id: 'admin_premium', label: 'T. Admin Premium Mode', allowed: isOwner },
+                { id: 'terminal_ops', label: 'U. Terminal & Sandbox', allowed: isOwner },
+                { id: 'sections', label: 'J. Platform Sections', allowed: isOwner },
+                { id: 'online_players', label: 'M. Live Online Players', allowed: isOwner },
+                { id: 'manage_defaults', label: 'N. Manage Defaults', allowed: isOwner },
+                { id: 'security', label: 'G. Security & Audit Logs', allowed: canViewSecurity },
+              ],
+            },
+            {
+              group: 'Competitions & Events',
+              items: [
+                { id: 'cyber_war', label: 'O. Events, Managers & Associates (CYBER WAR)', allowed: true },
+                { id: 'competitions', label: 'C. Competitions, Rooms & Registrations', allowed: isOwner || isEventAdmin },
+                { id: 'campuses', label: 'D. Campuses, Teams & Leaderboards', allowed: isOwner || isEventAdmin },
+              ],
+            },
+            {
+              group: 'Content, Labs & Safety',
+              items: [
+                { id: 'learning', label: 'E. Challenges & Learning', allowed: isOwner || isEventAdmin },
+                { id: 'labs', label: 'K. Cyber Labs Ops', allowed: isOwner || isEventAdmin },
+                { id: 'learn_kali', label: 'L. Learn KALI', allowed: isOwner || isEventAdmin },
+                { id: 'games', label: 'H. Games Arena', allowed: isOwner || isEventAdmin },
+                { id: 'ai_mentor', label: 'I. AI Cyber Mentor', allowed: isOwner },
+                { id: 'moderation', label: 'F. Notifications & Moderation', allowed: true },
+              ],
+            },
+          ]
+            .map((section) => ({
+              ...section,
+              items: section.items.filter((item) => item.allowed),
+            }))
+            .filter((section) => section.items.length > 0);
+
+          return groups.map((section) => (
+            <div key={section.group} className="flex flex-wrap items-center gap-1.5">
+              <span className="w-36 shrink-0 text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-kali-muted">
+                {section.group}
+              </span>
+              <div className="flex flex-wrap gap-1">
+                {section.items.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setTab(t.id as AdminTab)}
+                    className={`kali-btn-press rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                      tab === t.id
+                        ? 'bg-emerald-600 text-white dark:bg-kali-accent dark:text-kali-accent-ink font-semibold'
+                        : 'text-slate-600 dark:text-kali-muted hover:bg-slate-100 dark:hover:bg-kali-elevated'
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ));
+        })()}
       </div>
+
+      {/* SHARED LOADING / MFA GATE / ERROR FALLBACK FOR OVERVIEW-BACKED TABS */}
+      {OVERVIEW_BACKED_TABS.has(tab) && !data && (
+        <section className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-6">
+          {mfaRequired ? (
+            <form onSubmit={handleVerifyAdminMfa} className="max-w-md space-y-4">
+              <div className="flex items-start gap-3">
+                <Lock className="h-5 w-5 text-amber-500 shrink-0 mt-0.5" />
+                <div>
+                  <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
+                    Admin Session TOTP Verification Required
+                  </h2>
+                  <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
+                    Your account has Multi-Factor Authentication enabled. Enter a current 6-digit code from your
+                    authenticator app to unlock administrative telemetry and controls for this session.
+                  </p>
+                </div>
+              </div>
+              {mfaError && (
+                <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-500">
+                  {mfaError}
+                </div>
+              )}
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={8}
+                  value={mfaCode}
+                  onChange={(e) => setMfaCode(e.target.value)}
+                  placeholder="6-digit TOTP code"
+                  aria-label="6-digit TOTP verification code"
+                  className="w-44 rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2 font-mono text-xs"
+                />
+                <button
+                  type="submit"
+                  disabled={mfaBusy}
+                  className="rounded-lg bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-60"
+                >
+                  {mfaBusy ? 'Verifying...' : 'Verify & Unlock Admin Panel'}
+                </button>
+              </div>
+            </form>
+          ) : loading ? (
+            <div className="flex items-center gap-3 text-sm text-slate-600 dark:text-slate-300">
+              <RefreshCw className="h-4 w-4 animate-spin text-emerald-500 shrink-0" />
+              <span>Loading Admin Dashboard &amp; live platform telemetry...</span>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <div className="flex items-start gap-2.5 text-rose-500">
+                <ShieldAlert className="h-5 w-5 shrink-0 mt-0.5" />
+                <div>
+                  <h2 className="font-display text-sm font-semibold">Unable to Load Admin Panel Data</h2>
+                  <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">
+                    {error || 'The administrative overview endpoint did not return data.'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => void loadAdmin()}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                Retry Loading Admin Data
+              </button>
+            </div>
+          )}
+        </section>
+      )}
 
       {/* SECTION A: OVERVIEW */}
       {data && tab === 'overview' && (
         <div className="space-y-6">
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {[
+              {
+                label: 'Live Online Players',
+                val: presenceSummary?.overview.uniqueOnlinePlayers ?? 0,
+                icon: Users,
+                sub: presenceSummary
+                  ? `${presenceSummary.overview.activeSessions} sessions · Public ${presenceSummary.config.showOnlineCounter ? 'ON' : 'OFF'}`
+                  : 'Real-time presence monitor',
+                onOpen: () => setTab('online_players'),
+              },
               { label: 'Total Users', val: data.metrics.totalUsers, icon: Users, sub: `${data.metrics.activeUsersToday} active today` },
               { label: 'Verified Campuses', val: data.metrics.totalCampuses, icon: Building2, sub: `${data.campusVerificationRequests.filter((r) => r.status === 'pending').length} pending reviews` },
               { label: 'Active Rooms', val: data.metrics.activeRooms, icon: Lock, sub: `${data.competitions.filter((c) => c.status === 'active').length} live competitions` },
@@ -857,51 +1227,79 @@ export const OwnerControlCentre: React.FC = () => {
               return (
                 <div
                   key={card.label}
-                  className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-4"
+                  className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-4"
                 >
                   <div className="flex items-center justify-between">
                     <span className="text-xs text-slate-500">{card.label}</span>
                     <Icon className="h-4 w-4 text-emerald-500" />
                   </div>
                   <p className="mt-2 font-display text-2xl font-bold tabular-nums">{card.val}</p>
-                  <p className="mt-1 text-xs text-slate-500">{card.sub}</p>
+                  <div className="mt-1 flex items-center justify-between gap-2">
+                    <p className="text-xs text-slate-500">{card.sub}</p>
+                    {'onOpen' in card && card.onOpen && (
+                      <button
+                        type="button"
+                        onClick={card.onOpen}
+                        className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 hover:underline shrink-0"
+                      >
+                        Live View
+                      </button>
+                    )}
+                  </div>
                 </div>
               );
             })}
           </div>
 
-          <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 space-y-3">
+          <section className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-5 space-y-3">
             <h2 className="font-display text-base font-semibold">Recent Security & Audit Events</h2>
-            <div className="divide-y divide-slate-200 dark:divide-slate-800 text-xs">
-              {data.auditLogs.slice(0, 8).map((log) => (
-                <div key={log.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
-                  <div>
-                    <span className="font-mono font-semibold text-cyan-500">{log.action}</span>
-                    <span className="ml-2 text-slate-500">
-                      {log.actorEmail || 'system'} · {log.resourceType} #{log.resourceId}
+            {data.auditLogs.length === 0 ? (
+              <p className="text-xs text-slate-500">No security or audit events recorded yet.</p>
+            ) : (
+              <div className="divide-y divide-slate-200 dark:divide-kali-border text-xs">
+                {data.auditLogs.slice(0, 8).map((log) => (
+                  <div key={log.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+                    <div>
+                      <span className="font-mono font-semibold text-cyan-500">{log.action}</span>
+                      <span className="ml-2 text-slate-500">
+                        {log.actorEmail || 'system'} · {log.resourceType} #{log.resourceId}
+                      </span>
+                    </div>
+                    <span className="font-mono text-slate-500">
+                      {new Date(log.createdAt).toLocaleString()}
                     </span>
                   </div>
-                  <span className="font-mono text-slate-500">
-                    {new Date(log.createdAt).toLocaleString()}
-                  </span>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
           </section>
         </div>
       )}
 
       {/* SECTION B: USER MANAGEMENT */}
       {data && tab === 'users' && (
-        <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 space-y-4">
+        <section className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="font-display text-base font-semibold">User & Role Administration</h2>
-            <div className="flex flex-wrap gap-2">
+            <div>
+              <h2 className="font-display text-base font-semibold">User & Role Administration</h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Showing {filteredUsers.length === 0 ? 0 : (safeUsersPage - 1) * USERS_PER_PAGE + 1}–
+                {Math.min(safeUsersPage * USERS_PER_PAGE, filteredUsers.length)} of {filteredUsers.length} matched users (
+                {data.metrics.totalUsers} total registered)
+              </p>
+            </div>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void loadAdmin();
+              }}
+              className="flex flex-wrap gap-2"
+            >
               <select
                 aria-label="Filter users by role"
                 value={roleFilter}
                 onChange={(e) => setRoleFilter(e.target.value)}
-                className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-2.5 py-1.5 text-xs"
+                className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-2.5 py-1.5 text-xs"
               >
                 <option value="all">All roles</option>
                 <option value="owner">owner</option>
@@ -914,23 +1312,36 @@ export const OwnerControlCentre: React.FC = () => {
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search by email or handle..."
-                aria-label="Search users by email or username"
-                className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-1.5 text-xs"
+                placeholder="Search by email, name, or handle..."
+                aria-label="Search users by email, display name, or username"
+                className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-1.5 text-xs"
               />
               <button
-                type="button"
-                onClick={loadAdmin}
-                className="rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs hover:bg-slate-100 dark:hover:bg-slate-800"
+                type="submit"
+                className="rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs hover:bg-slate-100 dark:hover:bg-kali-elevated"
               >
                 Search
               </button>
-            </div>
+              {(search.trim() !== '' || roleFilter !== 'all') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearch('');
+                    setRoleFilter('all');
+                    setUsersPage(1);
+                    void loadAdmin('');
+                  }}
+                  className="rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-kali-elevated"
+                >
+                  Reset
+                </button>
+              )}
+            </form>
           </div>
 
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
+              <thead className="border-b border-slate-200 dark:border-kali-border text-slate-500">
                 <tr>
                   <th className="py-2 pr-4 font-medium">User</th>
                   <th className="py-2 pr-4 font-medium">Campus</th>
@@ -940,114 +1351,284 @@ export const OwnerControlCentre: React.FC = () => {
                   <th className="py-2 font-medium text-right">Controls</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                {filteredUsers.map((u) => (
-                  <tr key={u.id} className="h-12">
-                    <td className="pr-4">
-                      <p className="font-medium">{u.displayName}</p>
-                      <p className="font-mono text-slate-500">{u.email}</p>
+              <tbody className="divide-y divide-slate-200 dark:divide-kali-border">
+                {paginatedUsers.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="py-8 text-center text-slate-500">
+                      No users match the current search or role filter.
                     </td>
-                    <td className="pr-4">
-                      <p>{u.campusName || 'Independent'}</p>
-                      <p className="font-mono text-slate-500">{u.campusVerificationStatus}</p>
-                    </td>
-                    <td className="pr-4">
-                      {user.role === 'owner' && u.role !== 'owner' ? (
-                        <select
-                          aria-label={`Role for ${u.email}`}
-                          value={u.role}
-                          onChange={(e) => handleRoleChange(u.id, e.target.value)}
-                          className="rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0A0D12] px-2 py-1 text-xs"
-                        >
-                          <option value="player">player</option>
-                          <option value="team_captain">team_captain</option>
-                          <option value="moderator">moderator</option>
-                          <option value="event_admin">event_admin</option>
-                        </select>
-                      ) : (
-                        <span className="font-mono text-emerald-500">{u.role}</span>
-                      )}
-                    </td>
-                    <td className="pr-4 font-mono">
-                      {u.mfaEnabled ? 'MFA On' : 'MFA Off'} · {u.activeSessionsCount} sess
-                    </td>
-                    <td className="pr-4">
-                      <span
-                        className={
-                          u.isBanned
-                            ? 'text-rose-500 font-medium'
-                            : u.isSuspended
-                              ? 'text-amber-500 font-medium'
-                              : 'text-emerald-500'
-                        }
-                      >
-                        {u.isBanned ? 'Banned' : u.isSuspended ? 'Suspended' : 'Active'}
-                      </span>
-                    </td>
-                    <td className="text-right space-x-2 whitespace-nowrap">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          runAction(`Revoked active sessions for ${u.email}.`, async () => {
-                            await apiFetch(`/api/admin/users/${u.id}/revoke-sessions`, { method: 'POST' });
-                          })
-                        }
-                        className="text-cyan-500 hover:underline font-medium"
-                      >
-                        Revoke Sessions
-                      </button>
-                      {u.role !== 'owner' && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setConfirmAction({
-                                title: u.isSuspended ? 'Restore Account' : 'Suspend Account',
-                                desc: `Confirm ${u.isSuspended ? 'restoring' : 'suspending'} ${u.email}?`,
-                                run: async () => {
-                                  await apiFetch(`/api/admin/users/${u.id}/status`, {
-                                    method: 'POST',
-                                    body: JSON.stringify({
-                                      action: u.isSuspended ? 'restore' : 'suspend',
-                                    }),
-                                  });
-                                  await loadAdmin();
-                                },
-                              })
-                            }
-                            className="text-amber-500 hover:underline font-medium"
+                  </tr>
+                ) : (
+                  paginatedUsers.map((u) => (
+                    <tr key={u.id} className="h-12">
+                      <td className="pr-4">
+                        <p className="font-medium">{u.displayName}</p>
+                        <p className="font-mono text-slate-500">{u.email}</p>
+                      </td>
+                      <td className="pr-4">
+                        <p>{u.campusName || 'Independent'}</p>
+                        <p className="font-mono text-slate-500">{u.campusVerificationStatus}</p>
+                      </td>
+                      <td className="pr-4">
+                        {user.role === 'owner' && u.role !== 'owner' ? (
+                          <select
+                            aria-label={`Role for ${u.email}`}
+                            value={u.role}
+                            onChange={(e) => handleRoleChange(u.id, e.target.value)}
+                            className="rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-kali-bg px-2 py-1 text-xs"
                           >
-                            {u.isSuspended ? 'Restore' : 'Suspend'}
-                          </button>
-                          {!u.isBanned && (
+                            <option value="player">player</option>
+                            <option value="team_captain">team_captain</option>
+                            <option value="moderator">moderator</option>
+                            <option value="event_admin">event_admin</option>
+                          </select>
+                        ) : (
+                          <span className="font-mono text-emerald-500">{u.role}</span>
+                        )}
+                      </td>
+                      <td className="pr-4 font-mono">
+                        {u.mfaEnabled ? 'MFA On' : 'MFA Off'} · {u.activeSessionsCount} sess
+                      </td>
+                      <td className="pr-4">
+                        <span
+                          className={
+                            u.isBanned
+                              ? 'text-rose-500 font-medium'
+                              : u.isSuspended
+                                ? 'text-amber-500 font-medium'
+                                : 'text-emerald-500'
+                          }
+                        >
+                          {u.isBanned ? 'Banned' : u.isSuspended ? 'Suspended' : 'Active'}
+                        </span>
+                      </td>
+                      <td className="text-right space-x-2 whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => void inspectUserDetail(u.id)}
+                          className="text-emerald-600 dark:text-emerald-400 hover:underline font-medium"
+                        >
+                          Details
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            runAction(`Revoked active sessions for ${u.email}.`, async () => {
+                              await apiFetch(`/api/admin/users/${u.id}/revoke-sessions`, { method: 'POST' });
+                            })
+                          }
+                          className="text-cyan-500 hover:underline font-medium"
+                        >
+                          Revoke Sessions
+                        </button>
+                        {u.role !== 'owner' && (
+                          <>
                             <button
                               type="button"
                               onClick={() =>
                                 setConfirmAction({
-                                  title: 'Ban Account',
-                                  desc: `Permanently ban ${u.email} and revoke all active sessions?`,
+                                  title: u.isSuspended ? 'Restore Account' : 'Suspend Account',
+                                  desc: `Confirm ${u.isSuspended ? 'restoring' : 'suspending'} ${u.email}?`,
                                   run: async () => {
                                     await apiFetch(`/api/admin/users/${u.id}/status`, {
                                       method: 'POST',
-                                      body: JSON.stringify({ action: 'ban' }),
+                                      body: JSON.stringify({
+                                        action: u.isSuspended ? 'restore' : 'suspend',
+                                      }),
                                     });
                                     await loadAdmin();
                                   },
                                 })
                               }
-                              className="text-rose-500 hover:underline font-medium"
+                              className="text-amber-500 hover:underline font-medium"
                             >
-                              Ban
+                              {u.isSuspended ? 'Restore' : 'Suspend'}
                             </button>
-                          )}
-                        </>
-                      )}
-                    </td>
-                  </tr>
-                ))}
+                            {!u.isBanned && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setConfirmAction({
+                                    title: 'Ban Account',
+                                    desc: `Permanently ban ${u.email} and revoke all active sessions?`,
+                                    run: async () => {
+                                      await apiFetch(`/api/admin/users/${u.id}/status`, {
+                                        method: 'POST',
+                                        body: JSON.stringify({ action: 'ban' }),
+                                      });
+                                      await loadAdmin();
+                                    },
+                                  })
+                                }
+                                className="text-rose-500 hover:underline font-medium"
+                              >
+                                Ban
+                              </button>
+                            )}
+                          </>
+                        )}
+                      </td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           </div>
+
+          {filteredUsers.length > USERS_PER_PAGE && (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 dark:border-kali-border pt-3 text-xs">
+              <span className="text-slate-500">
+                Page {safeUsersPage} of {totalUserPages}
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={safeUsersPage <= 1}
+                  onClick={() => setUsersPage((p) => Math.max(1, p - 1))}
+                  className="rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1 hover:bg-slate-100 dark:hover:bg-kali-elevated disabled:opacity-50"
+                >
+                  Previous
+                </button>
+                <button
+                  type="button"
+                  disabled={safeUsersPage >= totalUserPages}
+                  onClick={() => setUsersPage((p) => Math.min(totalUserPages, p + 1))}
+                  className="rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1 hover:bg-slate-100 dark:hover:bg-kali-elevated disabled:opacity-50"
+                >
+                  Next
+                </button>
+              </div>
+            </div>
+          )}
+
+          {(inspectUserLoading || inspectUserError || inspectedUserDetail) && (
+            <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg p-4 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  User Account Details
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInspectedUserDetail(null);
+                    setInspectUserError(null);
+                  }}
+                  className="rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1 text-xs hover:bg-slate-200 dark:hover:bg-kali-elevated"
+                >
+                  Close
+                </button>
+              </div>
+
+              {inspectUserLoading && (
+                <p className="text-xs text-slate-500">Loading real-time user record from database...</p>
+              )}
+
+              {inspectUserError && (
+                <p className="text-xs text-rose-500">{inspectUserError}</p>
+              )}
+
+              {inspectedUserDetail && (
+                <div className="space-y-4 text-xs">
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                    <div className="rounded-lg border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-3">
+                      <p className="text-slate-500">Identity</p>
+                      <p className="mt-1 font-semibold">{inspectedUserDetail.user.displayName}</p>
+                      <p className="font-mono text-[11px] text-slate-500">
+                        @{inspectedUserDetail.user.username} · {inspectedUserDetail.user.email}
+                      </p>
+                    </div>
+                    <div className="rounded-lg border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-3">
+                      <p className="text-slate-500">Role &amp; Campus</p>
+                      <p className="mt-1 font-mono font-semibold text-emerald-500">
+                        {inspectedUserDetail.user.role}
+                      </p>
+                      <p className="text-[11px] text-slate-500">
+                        {inspectedUserDetail.user.campusName || 'Independent'} (
+                        {inspectedUserDetail.user.campusVerificationStatus})
+                      </p>
+                    </div>
+                    <div className="rounded-lg border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-3">
+                      <p className="text-slate-500">Progress &amp; Score</p>
+                      <p className="mt-1 font-mono font-semibold">
+                        {inspectedUserDetail.user.xp} XP · {inspectedUserDetail.user.ctfPoints} CTF pts
+                      </p>
+                      <p className="text-[11px] text-slate-500">
+                        {inspectedUserDetail.stats.solvedChallenges} CTFs · {inspectedUserDetail.stats.completedLessons}{' '}
+                        lessons · {inspectedUserDetail.stats.completedLabs} labs
+                      </p>
+                    </div>
+                    <div className="rounded-lg border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-3">
+                      <p className="text-slate-500">Security &amp; Activity</p>
+                      <p className="mt-1 font-mono font-semibold">
+                        {inspectedUserDetail.user.mfaEnabled ? 'MFA Enabled' : 'MFA Disabled'} ·{' '}
+                        {inspectedUserDetail.stats.activeSessions} active sess
+                      </p>
+                      <p className="text-[11px] text-slate-500">
+                        Joined {new Date(inspectedUserDetail.user.createdAt).toLocaleDateString()} · Streak{' '}
+                        {inspectedUserDetail.user.dailyStreak}d
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="grid gap-4 lg:grid-cols-2">
+                    <div className="rounded-lg border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-3 space-y-2">
+                      <p className="font-semibold">Recent Sessions &amp; Logins</p>
+                      {inspectedUserDetail.sessions.length === 0 ? (
+                        <p className="text-slate-500">No recorded sessions.</p>
+                      ) : (
+                        <div className="divide-y divide-slate-200 dark:divide-kali-border max-h-40 overflow-y-auto">
+                          {inspectedUserDetail.sessions.slice(0, 6).map((sess) => (
+                            <div key={sess.id} className="py-1.5 flex items-center justify-between gap-2">
+                              <span className="font-mono text-[11px] truncate">
+                                {sess.ipAddress || 'unknown IP'} · {sess.mfaVerified ? 'MFA OK' : 'No MFA'}
+                              </span>
+                              <span
+                                className={`font-mono text-[11px] ${
+                                  sess.revoked ? 'text-rose-500' : 'text-emerald-500'
+                                }`}
+                              >
+                                {sess.revoked ? 'Revoked' : 'Active'}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="rounded-lg border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-3 space-y-2">
+                      <p className="font-semibold">Team Memberships &amp; Audit Activity</p>
+                      {inspectedUserDetail.memberships.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5 pb-1">
+                          {inspectedUserDetail.memberships.map((m) => (
+                            <span
+                              key={`${m.teamId}-${m.competitionId ?? 'global'}`}
+                              className="rounded border border-slate-200 dark:border-slate-700 px-2 py-0.5 font-mono text-[11px]"
+                            >
+                              {m.teamName} ({m.roleInTeam})
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                      {inspectedUserDetail.recentAudit.length === 0 ? (
+                        <p className="text-slate-500">No recent audit events for this user.</p>
+                      ) : (
+                        <div className="divide-y divide-slate-200 dark:divide-kali-border max-h-36 overflow-y-auto">
+                          {inspectedUserDetail.recentAudit.slice(0, 6).map((ev) => (
+                            <div key={ev.id} className="py-1.5 flex items-center justify-between gap-2">
+                              <span className="font-mono text-cyan-500 truncate">{ev.action}</span>
+                              <span className="font-mono text-[11px] text-slate-500 shrink-0">
+                                {new Date(ev.createdAt).toLocaleString()}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </section>
       )}
 
@@ -1057,7 +1638,7 @@ export const OwnerControlCentre: React.FC = () => {
           {/* Create Competition */}
           <form
             onSubmit={handleCreateCompetition}
-            className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 space-y-4"
+            className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-5 space-y-4"
           >
             <h2 className="font-display text-base font-semibold">Create Competition Event</h2>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -1066,14 +1647,14 @@ export const OwnerControlCentre: React.FC = () => {
                 value={compName}
                 onChange={(e) => setCompName(e.target.value)}
                 placeholder="Competition Name"
-                className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2 text-xs sm:col-span-2"
+                className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2 text-xs sm:col-span-2"
                 required
               />
               <select
                 aria-label="Game Mode"
                 value={compMode}
                 onChange={(e) => setCompMode(e.target.value)}
-                className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2 text-xs"
+                className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2 text-xs"
               >
                 <option value="ctf_battle">CTF Battle</option>
                 <option value="red_blue">Red vs Blue</option>
@@ -1089,7 +1670,7 @@ export const OwnerControlCentre: React.FC = () => {
                 aria-label="Visibility"
                 value={compVisibility}
                 onChange={(e) => setCompVisibility(e.target.value as 'public' | 'private')}
-                className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2 text-xs"
+                className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2 text-xs"
               >
                 <option value="public">Public Access</option>
                 <option value="private">Private / Invite</option>
@@ -1098,7 +1679,7 @@ export const OwnerControlCentre: React.FC = () => {
                 aria-label="Scoring System"
                 value={compScoring}
                 onChange={(e) => setCompScoring(e.target.value as 'dynamic' | 'static')}
-                className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2 text-xs"
+                className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2 text-xs"
               >
                 <option value="dynamic">Dynamic Scoring</option>
                 <option value="static">Static Scoring</option>
@@ -1111,7 +1692,7 @@ export const OwnerControlCentre: React.FC = () => {
                     e.target.value as 'shared_team_code' | 'campus_verified' | 'invite_only',
                   )
                 }
-                className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2 text-xs"
+                className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2 text-xs"
               >
                 <option value="shared_team_code">Shared Team Code</option>
                 <option value="campus_verified">Verified Campus Only</option>
@@ -1123,7 +1704,7 @@ export const OwnerControlCentre: React.FC = () => {
                 onChange={(e) => setCompCap(Number(e.target.value))}
                 placeholder="Total Capacity"
                 aria-label="Total Capacity"
-                className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2 font-mono text-xs"
+                className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2 font-mono text-xs"
               />
               <input
                 type="number"
@@ -1131,7 +1712,7 @@ export const OwnerControlCentre: React.FC = () => {
                 onChange={(e) => setCompTeamCap(Number(e.target.value))}
                 placeholder="Per-Team Cap"
                 aria-label="Per Team Capacity"
-                className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2 font-mono text-xs"
+                className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2 font-mono text-xs"
               />
               <input
                 type="number"
@@ -1139,21 +1720,21 @@ export const OwnerControlCentre: React.FC = () => {
                 onChange={(e) => setCompDuration(Number(e.target.value))}
                 placeholder="Duration (mins)"
                 aria-label="Duration Minutes"
-                className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2 font-mono text-xs"
+                className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2 font-mono text-xs"
               />
               <input
                 type="datetime-local"
                 value={compDeadline}
                 onChange={(e) => setCompDeadline(e.target.value)}
                 aria-label="Registration Deadline"
-                className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2 text-xs"
+                className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2 text-xs"
               />
               <input
                 type="text"
                 value={compDesc}
                 onChange={(e) => setCompDesc(e.target.value)}
                 placeholder="Short competition description"
-                className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2 text-xs sm:col-span-2"
+                className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2 text-xs sm:col-span-2"
                 required
               />
               <input
@@ -1161,7 +1742,7 @@ export const OwnerControlCentre: React.FC = () => {
                 value={compRules}
                 onChange={(e) => setCompRules(e.target.value)}
                 placeholder="Competition rules & fair-play guidelines"
-                className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2 text-xs sm:col-span-2 lg:col-span-3"
+                className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2 text-xs sm:col-span-2 lg:col-span-3"
               />
               <button
                 type="submit"
@@ -1173,12 +1754,12 @@ export const OwnerControlCentre: React.FC = () => {
           </form>
 
           {/* Competitions & Lifecycle */}
-          <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 space-y-3">
+          <section className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-5 space-y-3">
             <h2 className="font-display text-base font-semibold">Competition Lifecycle, Rules & Capacity</h2>
             {data.competitions.map((c) => (
               <div
                 key={c.id}
-                className="rounded-lg border border-slate-200 dark:border-slate-800 p-4 text-xs space-y-3"
+                className="rounded-lg border border-slate-200 dark:border-kali-border p-4 text-xs space-y-3"
               >
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
@@ -1203,7 +1784,7 @@ export const OwnerControlCentre: React.FC = () => {
                             });
                           })
                         }
-                        className="rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1 capitalize hover:bg-slate-100 dark:hover:bg-slate-800"
+                        className="rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1 capitalize hover:bg-slate-100 dark:hover:bg-kali-elevated"
                       >
                         {act.replace('_', ' ')}
                       </button>
@@ -1233,7 +1814,7 @@ export const OwnerControlCentre: React.FC = () => {
                 </div>
 
                 {editingCompId === c.id && (
-                  <div className="grid gap-2 sm:grid-cols-4 pt-2 border-t border-slate-200 dark:border-slate-800">
+                  <div className="grid gap-2 sm:grid-cols-4 pt-2 border-t border-slate-200 dark:border-kali-border">
                     <input
                       type="number"
                       value={editCompPatch.totalCapacity}
@@ -1241,7 +1822,7 @@ export const OwnerControlCentre: React.FC = () => {
                         setEditCompPatch((p) => ({ ...p, totalCapacity: Number(e.target.value) }))
                       }
                       aria-label="Edit total capacity"
-                      className="rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0A0D12] px-2.5 py-1.5 font-mono"
+                      className="rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-kali-bg px-2.5 py-1.5 font-mono"
                     />
                     <input
                       type="number"
@@ -1250,13 +1831,13 @@ export const OwnerControlCentre: React.FC = () => {
                         setEditCompPatch((p) => ({ ...p, perTeamCapacity: Number(e.target.value) }))
                       }
                       aria-label="Edit per-team capacity"
-                      className="rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0A0D12] px-2.5 py-1.5 font-mono"
+                      className="rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-kali-bg px-2.5 py-1.5 font-mono"
                     />
                     <select
                       aria-label="Edit visibility"
                       value={editCompPatch.visibility}
                       onChange={(e) => setEditCompPatch((p) => ({ ...p, visibility: e.target.value }))}
-                      className="rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0A0D12] px-2.5 py-1.5"
+                      className="rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-kali-bg px-2.5 py-1.5"
                     >
                       <option value="public">Public</option>
                       <option value="private">Private</option>
@@ -1265,7 +1846,7 @@ export const OwnerControlCentre: React.FC = () => {
                       aria-label="Edit scoring"
                       value={editCompPatch.scoringSystem}
                       onChange={(e) => setEditCompPatch((p) => ({ ...p, scoringSystem: e.target.value }))}
-                      className="rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0A0D12] px-2.5 py-1.5"
+                      className="rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-kali-bg px-2.5 py-1.5"
                     >
                       <option value="dynamic">Dynamic</option>
                       <option value="static">Static</option>
@@ -1275,7 +1856,7 @@ export const OwnerControlCentre: React.FC = () => {
                       value={editCompPatch.rulesText}
                       onChange={(e) => setEditCompPatch((p) => ({ ...p, rulesText: e.target.value }))}
                       placeholder="Rules text"
-                      className="rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0A0D12] px-2.5 py-1.5 sm:col-span-3"
+                      className="rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-kali-bg px-2.5 py-1.5 sm:col-span-3"
                     />
                     <button
                       type="button"
@@ -1292,14 +1873,14 @@ export const OwnerControlCentre: React.FC = () => {
 
           <div className="grid gap-6 lg:grid-cols-2">
             {/* Room Codes */}
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 space-y-4">
+            <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-5 space-y-4">
               <h2 className="font-display text-base font-semibold">Room Codes Management</h2>
               <form onSubmit={handleCreateRoom} className="flex flex-wrap gap-2">
                 <select
                   aria-label="Room Competition"
                   value={newRoomCompId}
                   onChange={(e) => setNewRoomCompId(Number(e.target.value))}
-                  className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-2.5 py-1.5 text-xs"
+                  className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-2.5 py-1.5 text-xs"
                 >
                   {data.competitions.map((c) => (
                     <option key={c.id} value={c.id}>
@@ -1312,7 +1893,7 @@ export const OwnerControlCentre: React.FC = () => {
                   value={newRoomName}
                   onChange={(e) => setNewRoomName(e.target.value)}
                   placeholder="Room Name"
-                  className="flex-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-1.5 text-xs"
+                  className="flex-1 rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-1.5 text-xs"
                   required
                 />
                 <input
@@ -1320,7 +1901,7 @@ export const OwnerControlCentre: React.FC = () => {
                   value={newRoomCap}
                   onChange={(e) => setNewRoomCap(Number(e.target.value))}
                   aria-label="Room Capacity"
-                  className="w-20 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-2 py-1.5 font-mono text-xs"
+                  className="w-20 rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-2 py-1.5 font-mono text-xs"
                 />
                 <button
                   type="submit"
@@ -1329,7 +1910,7 @@ export const OwnerControlCentre: React.FC = () => {
                   Create
                 </button>
               </form>
-              <div className="divide-y divide-slate-200 dark:divide-slate-800 text-xs">
+              <div className="divide-y divide-slate-200 dark:divide-kali-border text-xs">
                 {data.rooms.map((r) => (
                   <div
                     key={r.id}
@@ -1409,13 +1990,13 @@ export const OwnerControlCentre: React.FC = () => {
                     </div>
 
                     {editingRoomId === r.id && (
-                      <div className="grid gap-2 sm:grid-cols-4 pt-2 border-t border-slate-200 dark:border-slate-800">
+                      <div className="grid gap-2 sm:grid-cols-4 pt-2 border-t border-slate-200 dark:border-kali-border">
                         <input
                           type="text"
                           value={roomDetailDraft.name}
                           onChange={(e) => setRoomDetailDraft((d) => ({ ...d, name: e.target.value }))}
                           aria-label="Room Name"
-                          className="rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0A0D12] px-2 py-1"
+                          className="rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-kali-bg px-2 py-1"
                         />
                         <input
                           type="number"
@@ -1425,7 +2006,7 @@ export const OwnerControlCentre: React.FC = () => {
                           }
                           aria-label="Room Usage Limit"
                           placeholder="Usage limit"
-                          className="rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0A0D12] px-2 py-1 font-mono"
+                          className="rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-kali-bg px-2 py-1 font-mono"
                         />
                         <input
                           type="datetime-local"
@@ -1434,7 +2015,7 @@ export const OwnerControlCentre: React.FC = () => {
                             setRoomDetailDraft((d) => ({ ...d, expiresAt: e.target.value }))
                           }
                           aria-label="Room Code Expiry"
-                          className="rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0A0D12] px-2 py-1"
+                          className="rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-kali-bg px-2 py-1"
                         />
                         <button
                           type="button"
@@ -1463,7 +2044,7 @@ export const OwnerControlCentre: React.FC = () => {
             </div>
 
             {/* Tournaments Management */}
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 space-y-4">
+            <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-5 space-y-4">
               <h2 className="font-display text-base font-semibold">Tournaments & Brackets</h2>
               <form onSubmit={handleCreateTournament} className="flex flex-wrap gap-2">
                 <input
@@ -1471,7 +2052,7 @@ export const OwnerControlCentre: React.FC = () => {
                   value={tournName}
                   onChange={(e) => setTournName(e.target.value)}
                   placeholder="Tournament Title"
-                  className="flex-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-1.5 text-xs"
+                  className="flex-1 rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-1.5 text-xs"
                   required
                 />
                 <select
@@ -1480,7 +2061,7 @@ export const OwnerControlCentre: React.FC = () => {
                   onChange={(e) =>
                     setTournFormat(e.target.value as 'knockout' | 'round_robin' | 'group_stage')
                   }
-                  className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-2.5 py-1.5 text-xs"
+                  className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-2.5 py-1.5 text-xs"
                 >
                   <option value="knockout">Knockout</option>
                   <option value="round_robin">Round Robin</option>
@@ -1491,7 +2072,7 @@ export const OwnerControlCentre: React.FC = () => {
                   value={tournMaxTeams}
                   onChange={(e) => setTournMaxTeams(Number(e.target.value))}
                   aria-label="Max Teams"
-                  className="w-16 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-2 py-1.5 font-mono text-xs"
+                  className="w-16 rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-2 py-1.5 font-mono text-xs"
                 />
                 <button
                   type="submit"
@@ -1500,7 +2081,7 @@ export const OwnerControlCentre: React.FC = () => {
                   Create
                 </button>
               </form>
-              <div className="divide-y divide-slate-200 dark:divide-slate-800 text-xs">
+              <div className="divide-y divide-slate-200 dark:divide-kali-border text-xs">
                 {data.tournaments.map((t) => (
                   <div key={t.id} className="flex items-center justify-between gap-2 py-3 first:pt-0 last:pb-0">
                     <div>
@@ -1529,14 +2110,14 @@ export const OwnerControlCentre: React.FC = () => {
           </div>
 
           {/* Competition Participants Roster */}
-          <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 space-y-3">
+          <section className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-5 space-y-3">
             <h2 className="font-display text-base font-semibold">Enrolled Participants Roster</h2>
             {data.participants.length === 0 ? (
               <p className="text-xs text-slate-500">No participants enrolled yet.</p>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
-                  <thead className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
+                  <thead className="border-b border-slate-200 dark:border-kali-border text-slate-500">
                     <tr>
                       <th className="py-2 pr-4">Handle</th>
                       <th className="py-2 pr-4">Email</th>
@@ -1545,7 +2126,7 @@ export const OwnerControlCentre: React.FC = () => {
                       <th className="py-2 text-right">Action</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                  <tbody className="divide-y divide-slate-200 dark:divide-kali-border">
                     {data.participants.map((p) => (
                       <tr key={p.id} className="h-10">
                         <td className="pr-4 font-mono">@{p.username}</td>
@@ -1587,7 +2168,7 @@ export const OwnerControlCentre: React.FC = () => {
       {data && tab === 'campuses' && (
         <div className="space-y-6">
           {/* Campus Verification Requests */}
-          <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 space-y-3">
+          <section className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-5 space-y-3">
             <div className="flex items-center gap-2">
               <UserCheck className="h-4 w-4 text-emerald-500" />
               <h2 className="font-display text-base font-semibold">Campus Membership Verification Queue</h2>
@@ -1595,7 +2176,7 @@ export const OwnerControlCentre: React.FC = () => {
             {data.campusVerificationRequests.length === 0 ? (
               <p className="text-xs text-slate-500">No campus verification requests submitted yet.</p>
             ) : (
-              <div className="divide-y divide-slate-200 dark:divide-slate-800 text-xs">
+              <div className="divide-y divide-slate-200 dark:divide-kali-border text-xs">
                 {data.campusVerificationRequests.map((req) => (
                   <div key={req.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
                     <div>
@@ -1647,7 +2228,7 @@ export const OwnerControlCentre: React.FC = () => {
 
           <div className="grid gap-6 lg:grid-cols-2">
             {/* Campuses CRUD */}
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 space-y-4">
+            <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-5 space-y-4">
               <h2 className="font-display text-base font-semibold">Registered Campuses</h2>
               <form onSubmit={handleCreateCampus} className="grid gap-2 sm:grid-cols-2">
                 <input
@@ -1655,7 +2236,7 @@ export const OwnerControlCentre: React.FC = () => {
                   value={campusForm.code}
                   onChange={(e) => setCampusForm((f) => ({ ...f, code: e.target.value }))}
                   placeholder="Code (e.g. MIT-SEC)"
-                  className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-1.5 text-xs"
+                  className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-1.5 text-xs"
                   required
                 />
                 <input
@@ -1663,7 +2244,7 @@ export const OwnerControlCentre: React.FC = () => {
                   value={campusForm.name}
                   onChange={(e) => setCampusForm((f) => ({ ...f, name: e.target.value }))}
                   placeholder="Campus Name"
-                  className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-1.5 text-xs"
+                  className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-1.5 text-xs"
                   required
                 />
                 <input
@@ -1671,7 +2252,7 @@ export const OwnerControlCentre: React.FC = () => {
                   value={campusForm.country}
                   onChange={(e) => setCampusForm((f) => ({ ...f, country: e.target.value }))}
                   placeholder="Country"
-                  className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-1.5 text-xs"
+                  className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-1.5 text-xs"
                   required
                 />
                 <input
@@ -1679,7 +2260,7 @@ export const OwnerControlCentre: React.FC = () => {
                   value={campusForm.city}
                   onChange={(e) => setCampusForm((f) => ({ ...f, city: e.target.value }))}
                   placeholder="City"
-                  className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-1.5 text-xs"
+                  className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-1.5 text-xs"
                   required
                 />
                 <input
@@ -1687,7 +2268,7 @@ export const OwnerControlCentre: React.FC = () => {
                   value={campusForm.emailDomain}
                   onChange={(e) => setCampusForm((f) => ({ ...f, emailDomain: e.target.value }))}
                   placeholder="Institutional domain (e.g. mit.edu)"
-                  className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-1.5 text-xs"
+                  className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-1.5 text-xs"
                 />
                 <button
                   type="submit"
@@ -1696,7 +2277,7 @@ export const OwnerControlCentre: React.FC = () => {
                   Add Campus
                 </button>
               </form>
-              <div className="divide-y divide-slate-200 dark:divide-slate-800 text-xs">
+              <div className="divide-y divide-slate-200 dark:divide-kali-border text-xs">
                 {data.campuses.map((c) => (
                   <div key={c.id} className="flex items-center justify-between gap-2 py-2.5">
                     <div>
@@ -1729,7 +2310,7 @@ export const OwnerControlCentre: React.FC = () => {
             </div>
 
             {/* Teams Management & Team Codes */}
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 space-y-4">
+            <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-5 space-y-4">
               <h2 className="font-display text-base font-semibold">Campus Teams & Team Codes</h2>
               <form onSubmit={handleCreateTeam} className="grid gap-2 sm:grid-cols-2">
                 <input
@@ -1737,14 +2318,14 @@ export const OwnerControlCentre: React.FC = () => {
                   value={newTeamName}
                   onChange={(e) => setNewTeamName(e.target.value)}
                   placeholder="Campus Team Name"
-                  className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-1.5 text-xs"
+                  className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-1.5 text-xs"
                   required
                 />
                 <select
                   aria-label="Team Campus"
                   value={newTeamCampusId}
                   onChange={(e) => setNewTeamCampusId(Number(e.target.value))}
-                  className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-2.5 py-1.5 text-xs"
+                  className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-2.5 py-1.5 text-xs"
                 >
                   <option value={0}>No Campus Link</option>
                   {data.campuses.map((c) => (
@@ -1758,7 +2339,7 @@ export const OwnerControlCentre: React.FC = () => {
                   value={newTeamCap}
                   onChange={(e) => setNewTeamCap(Number(e.target.value))}
                   aria-label="Team Max Members"
-                  className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-1.5 font-mono text-xs"
+                  className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-1.5 font-mono text-xs"
                 />
                 <button
                   type="submit"
@@ -1767,7 +2348,7 @@ export const OwnerControlCentre: React.FC = () => {
                   Create Team
                 </button>
               </form>
-              <div className="divide-y divide-slate-200 dark:divide-slate-800 text-xs">
+              <div className="divide-y divide-slate-200 dark:divide-kali-border text-xs">
                 {data.teams.map((t) => (
                   <div key={t.id} className="py-3 space-y-2 first:pt-0 last:pb-0">
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1845,7 +2426,7 @@ export const OwnerControlCentre: React.FC = () => {
                           value={editTeamDraft.name}
                           onChange={(e) => setEditTeamDraft((d) => ({ ...d, name: e.target.value }))}
                           aria-label="Edit Team Name"
-                          className="rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0A0D12] px-2 py-1"
+                          className="rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-kali-bg px-2 py-1"
                         />
                         <input
                           type="number"
@@ -1854,13 +2435,13 @@ export const OwnerControlCentre: React.FC = () => {
                             setEditTeamDraft((d) => ({ ...d, maxMembers: Number(e.target.value) }))
                           }
                           aria-label="Edit Max Members"
-                          className="rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0A0D12] px-2 py-1 font-mono"
+                          className="rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-kali-bg px-2 py-1 font-mono"
                         />
                         <select
                           aria-label="Assign Team Captain"
                           value={editTeamDraft.captainId}
                           onChange={(e) => setEditTeamDraft((d) => ({ ...d, captainId: e.target.value }))}
-                          className="rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0A0D12] px-2 py-1"
+                          className="rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-kali-bg px-2 py-1"
                         >
                           <option value="">Keep Captain</option>
                           {data.users.map((u) => (
@@ -1900,7 +2481,7 @@ export const OwnerControlCentre: React.FC = () => {
 
           {/* Inspected Team Roster & Temp/Perm Removal */}
           {inspectedTeam && (
-            <section className="rounded-xl border border-cyan-500/30 bg-white dark:bg-[#11161F] p-5 space-y-4">
+            <section className="rounded-xl border border-cyan-500/30 bg-white dark:bg-kali-surface p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 className="font-display text-base font-semibold">
@@ -1927,7 +2508,7 @@ export const OwnerControlCentre: React.FC = () => {
                   onChange={(e) => setRemovalReasonDraft(e.target.value)}
                   placeholder="Disciplinary reason for removal..."
                   aria-label="Removal Reason"
-                  className="sm:col-span-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-1.5"
+                  className="sm:col-span-2 rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-1.5"
                 />
                 <input
                   type="number"
@@ -1937,7 +2518,7 @@ export const OwnerControlCentre: React.FC = () => {
                   onChange={(e) => setRemovalHours(Number(e.target.value))}
                   aria-label="Temporary Removal Hours"
                   placeholder="Temp hours"
-                  className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-1.5 font-mono"
+                  className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-1.5 font-mono"
                 />
               </div>
 
@@ -1946,7 +2527,7 @@ export const OwnerControlCentre: React.FC = () => {
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs">
-                    <thead className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
+                    <thead className="border-b border-slate-200 dark:border-kali-border text-slate-500">
                       <tr>
                         <th className="py-2 pr-4">Member</th>
                         <th className="py-2 pr-4">Team Role</th>
@@ -1955,7 +2536,7 @@ export const OwnerControlCentre: React.FC = () => {
                         <th className="py-2 text-right">Disciplinary Controls</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                    <tbody className="divide-y divide-slate-200 dark:divide-kali-border">
                       {inspectedTeam.members.map((m) => (
                         <tr key={m.userId} className="h-10">
                           <td className="pr-4">
@@ -2044,7 +2625,7 @@ export const OwnerControlCentre: React.FC = () => {
           {/* Authorized Participant Transfer */}
           <form
             onSubmit={handleTransferParticipant}
-            className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 space-y-3"
+            className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-5 space-y-3"
           >
             <h2 className="font-display text-base font-semibold">Audited Participant Team Transfer</h2>
             <div className="grid gap-3 sm:grid-cols-4">
@@ -2052,7 +2633,7 @@ export const OwnerControlCentre: React.FC = () => {
                 aria-label="Participant to Transfer"
                 value={transferForm.userId}
                 onChange={(e) => setTransferForm((f) => ({ ...f, userId: e.target.value }))}
-                className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-1.5 text-xs"
+                className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-1.5 text-xs"
                 required
               >
                 <option value="">Select User</option>
@@ -2066,7 +2647,7 @@ export const OwnerControlCentre: React.FC = () => {
                 aria-label="Competition"
                 value={transferForm.competitionId}
                 onChange={(e) => setTransferForm((f) => ({ ...f, competitionId: e.target.value }))}
-                className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-1.5 text-xs"
+                className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-1.5 text-xs"
                 required
               >
                 <option value="">Select Competition</option>
@@ -2080,7 +2661,7 @@ export const OwnerControlCentre: React.FC = () => {
                 aria-label="Destination Team"
                 value={transferForm.toTeamId}
                 onChange={(e) => setTransferForm((f) => ({ ...f, toTeamId: e.target.value }))}
-                className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-1.5 text-xs"
+                className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-1.5 text-xs"
                 required
               >
                 <option value="">Destination Team</option>
@@ -2095,7 +2676,7 @@ export const OwnerControlCentre: React.FC = () => {
                 value={transferForm.reason}
                 onChange={(e) => setTransferForm((f) => ({ ...f, reason: e.target.value }))}
                 placeholder="Mandatory audit reason..."
-                className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-1.5 text-xs"
+                className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-1.5 text-xs"
                 required
               />
             </div>
@@ -2116,7 +2697,7 @@ export const OwnerControlCentre: React.FC = () => {
             {/* Course Authoring */}
             <form
               onSubmit={handleCreateCourse}
-              className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 space-y-3"
+              className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-5 space-y-3"
             >
               <h2 className="font-display text-base font-semibold">Create Course</h2>
               <input
@@ -2124,7 +2705,7 @@ export const OwnerControlCentre: React.FC = () => {
                 value={courseForm.titleEn}
                 onChange={(e) => setCourseForm((c) => ({ ...c, titleEn: e.target.value }))}
                 placeholder="Course Title"
-                className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2 text-xs"
+                className="w-full rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2 text-xs"
                 required
               />
               <textarea
@@ -2132,7 +2713,7 @@ export const OwnerControlCentre: React.FC = () => {
                 value={courseForm.summaryEn}
                 onChange={(e) => setCourseForm((c) => ({ ...c, summaryEn: e.target.value }))}
                 placeholder="Course learning summary"
-                className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2 text-xs"
+                className="w-full rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2 text-xs"
                 required
               />
               <div className="grid gap-2 sm:grid-cols-3">
@@ -2143,13 +2724,13 @@ export const OwnerControlCentre: React.FC = () => {
                   value={courseForm.stage}
                   onChange={(e) => setCourseForm((c) => ({ ...c, stage: Number(e.target.value) }))}
                   aria-label="Course Stage"
-                  className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-1.5 font-mono text-xs"
+                  className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-1.5 font-mono text-xs"
                 />
                 <select
                   aria-label="Course Difficulty"
                   value={courseForm.difficulty}
                   onChange={(e) => setCourseForm((c) => ({ ...c, difficulty: e.target.value }))}
-                  className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-2.5 py-1.5 text-xs"
+                  className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-2.5 py-1.5 text-xs"
                 >
                   <option>Beginner</option>
                   <option>Intermediate</option>
@@ -2160,7 +2741,7 @@ export const OwnerControlCentre: React.FC = () => {
                   value={courseForm.prerequisiteSlug}
                   onChange={(e) => setCourseForm((c) => ({ ...c, prerequisiteSlug: e.target.value }))}
                   placeholder="Prerequisite slug (optional)"
-                  className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-1.5 text-xs"
+                  className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-1.5 text-xs"
                 />
               </div>
               <button
@@ -2174,7 +2755,7 @@ export const OwnerControlCentre: React.FC = () => {
             {/* Lesson Authoring */}
             <form
               onSubmit={handleCreateLesson}
-              className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 space-y-3"
+              className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-5 space-y-3"
             >
               <h2 className="font-display text-base font-semibold">Add Lesson to Course</h2>
               <div className="grid gap-2 sm:grid-cols-2">
@@ -2182,7 +2763,7 @@ export const OwnerControlCentre: React.FC = () => {
                   aria-label="Target Course"
                   value={lessonForm.courseId}
                   onChange={(e) => setLessonForm((l) => ({ ...l, courseId: e.target.value }))}
-                  className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2 text-xs"
+                  className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2 text-xs"
                   required
                 >
                   {data.courses.map((c) => (
@@ -2196,7 +2777,7 @@ export const OwnerControlCentre: React.FC = () => {
                   value={lessonForm.titleEn}
                   onChange={(e) => setLessonForm((l) => ({ ...l, titleEn: e.target.value }))}
                   placeholder="Lesson Title"
-                  className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2 text-xs"
+                  className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2 text-xs"
                   required
                 />
               </div>
@@ -2205,7 +2786,7 @@ export const OwnerControlCentre: React.FC = () => {
                 value={lessonForm.contentEn}
                 onChange={(e) => setLessonForm((l) => ({ ...l, contentEn: e.target.value }))}
                 placeholder="Lesson body explanation"
-                className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2 text-xs"
+                className="w-full rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2 text-xs"
                 required
               />
               <input
@@ -2213,7 +2794,7 @@ export const OwnerControlCentre: React.FC = () => {
                 value={lessonForm.practicalExample}
                 onChange={(e) => setLessonForm((l) => ({ ...l, practicalExample: e.target.value }))}
                 placeholder="Practical command/code example (optional)"
-                className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-1.5 font-mono text-xs"
+                className="w-full rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-1.5 font-mono text-xs"
               />
               <button
                 type="submit"
@@ -2225,9 +2806,9 @@ export const OwnerControlCentre: React.FC = () => {
           </div>
 
           {/* Courses List with Publish/Unpublish */}
-          <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 space-y-3">
+          <section className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-5 space-y-3">
             <h2 className="font-display text-base font-semibold">Courses & Publish Controls</h2>
-            <div className="divide-y divide-slate-200 dark:divide-slate-800 text-xs">
+            <div className="divide-y divide-slate-200 dark:divide-kali-border text-xs">
               {data.courses.map((c) => (
                 <div key={c.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
                   <div>
@@ -2267,7 +2848,7 @@ export const OwnerControlCentre: React.FC = () => {
           <div className="grid gap-6 lg:grid-cols-2">
             <form
               onSubmit={handleCreateCtf}
-              className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 space-y-3"
+              className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-5 space-y-3"
             >
               <h2 className="font-display text-base font-semibold">Author CTF Challenge</h2>
               <div className="grid gap-2 sm:grid-cols-3">
@@ -2276,14 +2857,14 @@ export const OwnerControlCentre: React.FC = () => {
                   value={ctfTitle}
                   onChange={(e) => setCtfTitle(e.target.value)}
                   placeholder="Challenge Title"
-                  className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2 text-xs"
+                  className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2 text-xs"
                   required
                 />
                 <select
                   aria-label="Challenge Category"
                   value={ctfCat}
                   onChange={(e) => setCtfCat(e.target.value)}
-                  className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-2.5 py-2 text-xs"
+                  className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-2.5 py-2 text-xs"
                 >
                   <option>Linux Fundamentals</option>
                   <option>Networking & PCAP</option>
@@ -2304,7 +2885,7 @@ export const OwnerControlCentre: React.FC = () => {
                   aria-label="Challenge Difficulty"
                   value={ctfDifficulty}
                   onChange={(e) => setCtfDifficulty(e.target.value)}
-                  className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-2.5 py-2 text-xs"
+                  className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-2.5 py-2 text-xs"
                 >
                   <option>Beginner</option>
                   <option>Easy</option>
@@ -2319,7 +2900,7 @@ export const OwnerControlCentre: React.FC = () => {
                 value={ctfDesc}
                 onChange={(e) => setCtfDesc(e.target.value)}
                 placeholder="Challenge prompt and external documentation links"
-                className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] p-2.5 text-xs"
+                className="w-full rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg p-2.5 text-xs"
                 required
               />
               <div className="grid gap-2 sm:grid-cols-2">
@@ -2328,7 +2909,7 @@ export const OwnerControlCentre: React.FC = () => {
                   value={ctfFlag}
                   onChange={(e) => setCtfFlag(e.target.value)}
                   placeholder="Secret Flag (never stored plaintext)"
-                  className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2 font-mono text-xs"
+                  className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2 font-mono text-xs"
                   required
                 />
                 <input
@@ -2336,7 +2917,7 @@ export const OwnerControlCentre: React.FC = () => {
                   value={ctfPts}
                   onChange={(e) => setCtfPts(Number(e.target.value))}
                   aria-label="Base Points"
-                  className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2 font-mono text-xs"
+                  className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2 font-mono text-xs"
                 />
               </div>
               <div className="grid gap-2 sm:grid-cols-2">
@@ -2345,14 +2926,14 @@ export const OwnerControlCentre: React.FC = () => {
                   value={ctfAttachmentName}
                   onChange={(e) => setCtfAttachmentName(e.target.value)}
                   placeholder="Artifact filename (optional, e.g. trace.log)"
-                  className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-1.5 font-mono text-xs"
+                  className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-1.5 font-mono text-xs"
                 />
                 <input
                   type="text"
                   value={ctfAttachmentContent}
                   onChange={(e) => setCtfAttachmentContent(e.target.value)}
                   placeholder="Artifact text payload (optional)"
-                  className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-1.5 font-mono text-xs"
+                  className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-1.5 font-mono text-xs"
                 />
               </div>
               <button
@@ -2365,9 +2946,9 @@ export const OwnerControlCentre: React.FC = () => {
 
             {/* Challenge Status + Submissions */}
             <div className="space-y-4">
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 space-y-3">
+              <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-5 space-y-3">
                 <h2 className="font-display text-base font-semibold">CTF Challenge Controls</h2>
-                <div className="max-h-56 overflow-y-auto divide-y divide-slate-200 dark:divide-slate-800 text-xs">
+                <div className="max-h-56 overflow-y-auto divide-y divide-slate-200 dark:divide-kali-border text-xs">
                   {data.ctfChallenges.map((ch) => (
                     <div key={ch.id} className="flex items-center justify-between gap-2 py-2.5">
                       <div>
@@ -2401,9 +2982,9 @@ export const OwnerControlCentre: React.FC = () => {
                 </div>
               </div>
 
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 space-y-3">
+              <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-5 space-y-3">
                 <h2 className="font-display text-base font-semibold">Recent Flag Submissions</h2>
-                <div className="max-h-56 overflow-y-auto divide-y divide-slate-200 dark:divide-slate-800 text-xs">
+                <div className="max-h-56 overflow-y-auto divide-y divide-slate-200 dark:divide-kali-border text-xs">
                   {data.ctfSubmissions.map((sub) => (
                     <div key={sub.id} className="flex items-center justify-between gap-2 py-2">
                       <div>
@@ -2437,7 +3018,7 @@ export const OwnerControlCentre: React.FC = () => {
                   setBookForm((b) => ({ ...b, title: '', author: '', publisher: '', officialUrl: '', description: '' }));
                 });
               }}
-              className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 space-y-3"
+              className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-5 space-y-3"
             >
               <h2 className="font-display text-base font-semibold">Add Book to Knowledge Library</h2>
               <div className="grid gap-2 sm:grid-cols-2">
@@ -2446,7 +3027,7 @@ export const OwnerControlCentre: React.FC = () => {
                   value={bookForm.title}
                   onChange={(e) => setBookForm((b) => ({ ...b, title: e.target.value }))}
                   placeholder="Book Title"
-                  className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-1.5 text-xs"
+                  className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-1.5 text-xs"
                   required
                 />
                 <input
@@ -2454,7 +3035,7 @@ export const OwnerControlCentre: React.FC = () => {
                   value={bookForm.author}
                   onChange={(e) => setBookForm((b) => ({ ...b, author: e.target.value }))}
                   placeholder="Author(s)"
-                  className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-1.5 text-xs"
+                  className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-1.5 text-xs"
                   required
                 />
                 <input
@@ -2462,21 +3043,21 @@ export const OwnerControlCentre: React.FC = () => {
                   value={bookForm.category}
                   onChange={(e) => setBookForm((b) => ({ ...b, category: e.target.value }))}
                   placeholder="Category (e.g. Cryptography)"
-                  className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-1.5 text-xs"
+                  className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-1.5 text-xs"
                 />
                 <input
                   type="text"
                   value={bookForm.publisher}
                   onChange={(e) => setBookForm((b) => ({ ...b, publisher: e.target.value }))}
                   placeholder="Publisher / Standards Body"
-                  className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-1.5 text-xs"
+                  className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-1.5 text-xs"
                 />
                 <input
                   type="url"
                   value={bookForm.officialUrl}
                   onChange={(e) => setBookForm((b) => ({ ...b, officialUrl: e.target.value }))}
                   placeholder="https://official-publisher.example/book"
-                  className="sm:col-span-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-1.5 text-xs"
+                  className="sm:col-span-2 rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-1.5 text-xs"
                   required
                 />
                 <select
@@ -2492,7 +3073,7 @@ export const OwnerControlCentre: React.FC = () => {
                       canDownload: isOpen,
                     }));
                   }}
-                  className="sm:col-span-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-1.5 text-xs"
+                  className="sm:col-span-2 rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-1.5 text-xs"
                 >
                   <option>Open Access (Free Online Read & Download)</option>
                   <option>CC BY-NC-SA 4.0 Open Textbook</option>
@@ -2505,7 +3086,7 @@ export const OwnerControlCentre: React.FC = () => {
                 value={bookForm.description}
                 onChange={(e) => setBookForm((b) => ({ ...b, description: e.target.value }))}
                 placeholder="Book summary and learning scope..."
-                className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] p-2 text-xs"
+                className="w-full rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg p-2 text-xs"
               />
               <button
                 type="submit"
@@ -2515,11 +3096,11 @@ export const OwnerControlCentre: React.FC = () => {
               </button>
             </form>
 
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 space-y-3">
+            <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-5 space-y-3">
               <h2 className="font-display text-base font-semibold">
                 Library Catalog ({data.books?.length ?? 0} Books)
               </h2>
-              <div className="max-h-64 overflow-y-auto divide-y divide-slate-200 dark:divide-slate-800 text-xs">
+              <div className="max-h-64 overflow-y-auto divide-y divide-slate-200 dark:divide-kali-border text-xs">
                 {(data.books || []).map((bk) => (
                   <div key={bk.id} className="flex items-center justify-between gap-2 py-2.5">
                     <div className="min-w-0">
@@ -2567,7 +3148,7 @@ export const OwnerControlCentre: React.FC = () => {
       {/* SECTION F: COMMUNICATION & MODERATION */}
       {data && tab === 'moderation' && (
         <div className="grid gap-6 lg:grid-cols-2">
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 space-y-3">
+          <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-5 space-y-3">
             <div className="flex items-center gap-2">
               <MessageSquare className="h-4 w-4 text-cyan-500" />
               <h2 className="font-display text-base font-semibold">Reported Chat Messages & Channels</h2>
@@ -2577,7 +3158,7 @@ export const OwnerControlCentre: React.FC = () => {
               {data.chatChannels.map((ch) => (
                 <div
                   key={ch.id}
-                  className="flex items-center justify-between rounded-lg border border-slate-200 dark:border-slate-800 px-3 py-2"
+                  className="flex items-center justify-between rounded-lg border border-slate-200 dark:border-kali-border px-3 py-2"
                 >
                   <div>
                     <p className="font-medium">{ch.name}</p>
@@ -2603,7 +3184,7 @@ export const OwnerControlCentre: React.FC = () => {
               ))}
             </div>
 
-            <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2 text-xs">
+            <div className="pt-3 border-t border-slate-200 dark:border-kali-border space-y-2 text-xs">
               <p className="font-semibold text-slate-400">Reported Messages</p>
               {data.reportedMessages.length === 0 ? (
                 <p className="text-slate-500">No flagged chat messages.</p>
@@ -2635,7 +3216,7 @@ export const OwnerControlCentre: React.FC = () => {
             </div>
           </div>
 
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 space-y-3">
+          <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-5 space-y-3">
             <div className="flex items-center gap-2">
               <ShieldAlert className="h-4 w-4 text-amber-500" />
               <h2 className="font-display text-base font-semibold">Security & Community Reports</h2>
@@ -2646,7 +3227,7 @@ export const OwnerControlCentre: React.FC = () => {
               data.securityReports.map((rep) => (
                 <div
                   key={rep.id}
-                  className="flex items-center justify-between gap-3 rounded-lg border border-slate-200 dark:border-slate-800 p-3 text-xs"
+                  className="flex items-center justify-between gap-3 rounded-lg border border-slate-200 dark:border-kali-border p-3 text-xs"
                 >
                   <div>
                     <p className="font-medium">
@@ -2692,12 +3273,12 @@ export const OwnerControlCentre: React.FC = () => {
           </div>
 
           {/* Disciplinary Appeals Queue */}
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 space-y-3">
+          <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-5 space-y-3">
             <h2 className="font-display text-base font-semibold">Disciplinary Appeals Queue</h2>
             {!data.appeals || data.appeals.length === 0 ? (
               <p className="text-xs text-slate-500">No disciplinary appeals submitted yet.</p>
             ) : (
-              <div className="divide-y divide-slate-200 dark:divide-slate-800 text-xs">
+              <div className="divide-y divide-slate-200 dark:divide-kali-border text-xs">
                 {data.appeals.map((ap) => (
                   <div key={ap.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
                     <div>
@@ -2746,12 +3327,12 @@ export const OwnerControlCentre: React.FC = () => {
           </div>
 
           {/* Certificate Revocation & Reinstatement */}
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 space-y-3">
+          <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-5 space-y-3">
             <h2 className="font-display text-base font-semibold">Issued Certificates & Verification Revocation</h2>
             {!data.certificates || data.certificates.length === 0 ? (
               <p className="text-xs text-slate-500">No certificates issued yet.</p>
             ) : (
-              <div className="max-h-64 overflow-y-auto divide-y divide-slate-200 dark:divide-slate-800 text-xs">
+              <div className="max-h-64 overflow-y-auto divide-y divide-slate-200 dark:divide-kali-border text-xs">
                 {data.certificates.map((cert) => (
                   <div key={cert.id} className="flex items-center justify-between gap-2 py-2.5">
                     <div>
@@ -2793,60 +3374,72 @@ export const OwnerControlCentre: React.FC = () => {
       )}
 
       {/* SECTION G: PLATFORM SECURITY & SETTINGS */}
-      {data && tab === 'security' && (
+      {tab === 'security' && (
         <div className="space-y-6">
+          <AppearanceThemeDefaultsCard />
+
+          {data && (
+          <>
           <div className="grid gap-6 lg:grid-cols-2">
             {/* Audit Trail */}
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 space-y-3">
+            <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-5 space-y-3">
               <div className="flex items-center gap-2">
                 <ShieldCheck className="h-4 w-4 text-emerald-500" />
                 <h2 className="font-display text-base font-semibold">Tamper-Resistant Audit Trail</h2>
               </div>
-              <div className="max-h-96 overflow-y-auto divide-y divide-slate-200 dark:divide-slate-800 text-xs">
-                {data.auditLogs.map((log) => (
-                  <div key={log.id} className="py-2.5">
-                    <p className="font-mono font-semibold text-cyan-500">{log.action}</p>
-                    <p className="text-slate-500">
-                      {log.actorEmail || 'system'} · {log.resourceType} #{log.resourceId} ·{' '}
-                      {new Date(log.createdAt).toLocaleString()}
-                    </p>
-                  </div>
-                ))}
-              </div>
+              {data.auditLogs.length === 0 ? (
+                <p className="text-xs text-slate-500">No audit trail entries recorded yet.</p>
+              ) : (
+                <div className="max-h-96 overflow-y-auto divide-y divide-slate-200 dark:divide-kali-border text-xs">
+                  {data.auditLogs.map((log) => (
+                    <div key={log.id} className="py-2.5">
+                      <p className="font-mono font-semibold text-cyan-500">{log.action}</p>
+                      <p className="text-slate-500">
+                        {log.actorEmail || 'system'} · {log.resourceType} #{log.resourceId} ·{' '}
+                        {new Date(log.createdAt).toLocaleString()}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             {/* Login History */}
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 space-y-3">
+            <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-5 space-y-3">
               <div className="flex items-center gap-2">
                 <Award className="h-4 w-4 text-purple-500" />
                 <h2 className="font-display text-base font-semibold">Recent Authentication & IP Activity</h2>
               </div>
-              <div className="max-h-96 overflow-y-auto divide-y divide-slate-200 dark:divide-slate-800 text-xs">
-                {data.loginHistory.map((login) => (
-                  <div key={login.id} className="py-2.5">
-                    <p className="font-medium">
-                      {login.userEmail} ·{' '}
-                      <span className={login.status === 'success' ? 'text-emerald-500' : 'text-rose-500'}>
-                        {login.status}
-                      </span>
-                    </p>
-                    <p className="font-mono text-slate-500">
-                      {login.ipAddress} · {new Date(login.createdAt).toLocaleString()}
-                    </p>
-                  </div>
-                ))}
-              </div>
+              {data.loginHistory.length === 0 ? (
+                <p className="text-xs text-slate-500">No authentication activity recorded yet.</p>
+              ) : (
+                <div className="max-h-96 overflow-y-auto divide-y divide-slate-200 dark:divide-kali-border text-xs">
+                  {data.loginHistory.map((login) => (
+                    <div key={login.id} className="py-2.5">
+                      <p className="font-medium">
+                        {login.userEmail} ·{' '}
+                        <span className={login.status === 'success' ? 'text-emerald-500' : 'text-rose-500'}>
+                          {login.status}
+                        </span>
+                      </p>
+                      <p className="font-mono text-slate-500">
+                        {login.ipAddress} · {new Date(login.createdAt).toLocaleString()}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
 
           {/* Owner Platform Settings & Kill Switches */}
           <form
             onSubmit={handleSaveSettings}
-            className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-6 space-y-4 max-w-2xl"
+            className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-6 space-y-4 max-w-2xl"
           >
             <h2 className="font-display text-base font-semibold">Platform Controls & Feature Switches (Owner)</h2>
             <div className="grid gap-3 sm:grid-cols-2">
-              <label className="flex items-center justify-between rounded-lg border border-slate-200 dark:border-slate-800 px-3 py-2 text-xs">
+              <label className="flex items-center justify-between rounded-lg border border-slate-200 dark:border-kali-border px-3 py-2 text-xs">
                 <span>Worldwide Registration Open</span>
                 <input
                   type="checkbox"
@@ -2855,7 +3448,7 @@ export const OwnerControlCentre: React.FC = () => {
                   className="accent-emerald-500"
                 />
               </label>
-              <label className="flex items-center justify-between rounded-lg border border-slate-200 dark:border-slate-800 px-3 py-2 text-xs">
+              <label className="flex items-center justify-between rounded-lg border border-slate-200 dark:border-kali-border px-3 py-2 text-xs">
                 <span>Maintenance Mode Banner</span>
                 <input
                   type="checkbox"
@@ -2864,7 +3457,7 @@ export const OwnerControlCentre: React.FC = () => {
                   className="accent-rose-500"
                 />
               </label>
-              <label className="flex items-center justify-between rounded-lg border border-slate-200 dark:border-slate-800 px-3 py-2 text-xs">
+              <label className="flex items-center justify-between rounded-lg border border-slate-200 dark:border-kali-border px-3 py-2 text-xs">
                 <span>Disable AI Cyber Mentor</span>
                 <input
                   type="checkbox"
@@ -2873,7 +3466,7 @@ export const OwnerControlCentre: React.FC = () => {
                   className="accent-rose-500"
                 />
               </label>
-              <label className="flex items-center justify-between rounded-lg border border-slate-200 dark:border-slate-800 px-3 py-2 text-xs">
+              <label className="flex items-center justify-between rounded-lg border border-slate-200 dark:border-kali-border px-3 py-2 text-xs">
                 <span>Disable Community Hub</span>
                 <input
                   type="checkbox"
@@ -2882,13 +3475,23 @@ export const OwnerControlCentre: React.FC = () => {
                   className="accent-rose-500"
                 />
               </label>
-              <label className="flex items-center justify-between rounded-lg border border-slate-200 dark:border-slate-800 px-3 py-2 text-xs sm:col-span-2">
+              <label className="flex items-center justify-between rounded-lg border border-slate-200 dark:border-kali-border px-3 py-2 text-xs">
                 <span>Require MFA for Owner & Admins</span>
                 <input
                   type="checkbox"
                   checked={settingsDraft.requireMfaForAdmins}
                   onChange={(e) => setSettingsDraft((s) => ({ ...s, requireMfaForAdmins: e.target.checked }))}
                   className="accent-emerald-500"
+                />
+              </label>
+              <label className="flex items-center justify-between rounded-lg border border-slate-200 dark:border-kali-border px-3 py-2 text-xs">
+                <span>Show Online Players Counter (Public Nav Bar)</span>
+                <input
+                  type="checkbox"
+                  checked={showOnlineCounterDraft}
+                  disabled={user.role !== 'owner'}
+                  onChange={(e) => setShowOnlineCounterDraft(e.target.checked)}
+                  className="accent-emerald-500 disabled:opacity-50"
                 />
               </label>
             </div>
@@ -2904,7 +3507,7 @@ export const OwnerControlCentre: React.FC = () => {
                   onChange={(e) =>
                     setSettingsDraft((s) => ({ ...s, aiDailyQuotaPerUser: Number(e.target.value) }))
                   }
-                  className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2 font-mono text-xs"
+                  className="w-full rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2 font-mono text-xs"
                 />
               </div>
               <div>
@@ -2918,7 +3521,7 @@ export const OwnerControlCentre: React.FC = () => {
                   onChange={(e) =>
                     setSettingsDraft((s) => ({ ...s, labMaxMinutes: Number(e.target.value) }))
                   }
-                  className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2 font-mono text-xs"
+                  className="w-full rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2 font-mono text-xs"
                 />
               </div>
             </div>
@@ -2933,7 +3536,7 @@ export const OwnerControlCentre: React.FC = () => {
                 onChange={(e) =>
                   setSettingsDraft((s) => ({ ...s, globalAnnouncement: e.target.value }))
                 }
-                className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-2 text-sm"
+                className="w-full rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2 text-sm"
               />
             </div>
             <button
@@ -2955,7 +3558,7 @@ export const OwnerControlCentre: React.FC = () => {
                 });
               });
             }}
-            className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-6 space-y-4"
+            className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-6 space-y-4"
           >
             <h2 className="font-display text-base font-semibold">Platform Permissions Governance Matrix</h2>
             <p className="text-xs text-slate-500">
@@ -2984,7 +3587,7 @@ export const OwnerControlCentre: React.FC = () => {
                     onChange={(e) =>
                       setPermMatrixDraft((p) => ({ ...p, [item.key]: e.target.value }))
                     }
-                    className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] px-3 py-1.5 text-xs"
+                    className="w-full rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-1.5 text-xs"
                   />
                 </div>
               ))}
@@ -2998,7 +3601,7 @@ export const OwnerControlCentre: React.FC = () => {
           </form>
 
           {/* IP Violation, Takedown & Dispute Queue */}
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-6 space-y-4">
+          <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <ShieldAlert className="h-4 w-4 text-amber-500" />
@@ -3018,7 +3621,7 @@ export const OwnerControlCentre: React.FC = () => {
                 {data.ipViolationReports.map((ipRep) => (
                   <div
                     key={ipRep.id}
-                    className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0A0D12] p-4 space-y-2 text-xs"
+                    className="rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg p-4 space-y-2 text-xs"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="font-mono font-semibold text-cyan-500">
@@ -3055,7 +3658,7 @@ export const OwnerControlCentre: React.FC = () => {
                           setIpReviewNotes((prev) => ({ ...prev, [ipRep.id]: e.target.value }))
                         }
                         placeholder="Administrative resolution or takedown note..."
-                        className="w-full sm:w-auto sm:flex-1 min-w-0 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#11161F] px-2.5 py-1.5 text-xs"
+                        className="w-full sm:w-auto sm:flex-1 min-w-0 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-kali-surface px-2.5 py-1.5 text-xs"
                       />
                       <button
                         type="button"
@@ -3137,7 +3740,7 @@ export const OwnerControlCentre: React.FC = () => {
 
           {/* Deployment, Source Code & Backup Readiness Posture */}
           {data.securityPosture && (
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-6 space-y-3 text-xs">
+            <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-6 space-y-3 text-xs">
               <div className="flex items-center gap-2">
                 <Lock className="h-4 w-4 text-emerald-500" />
                 <h2 className="font-display text-base font-semibold">
@@ -3145,38 +3748,38 @@ export const OwnerControlCentre: React.FC = () => {
                 </h2>
               </div>
               <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3 font-mono">
-                <div className="rounded-lg border border-slate-200 dark:border-slate-800 px-3 py-2">
+                <div className="rounded-lg border border-slate-200 dark:border-kali-border px-3 py-2">
                   Production Source Maps:{' '}
                   <span className="text-emerald-500">
                     {data.securityPosture.sourcemapDisabledInBuild ? 'DISABLED' : 'ENABLED'}
                   </span>
                 </div>
-                <div className="rounded-lg border border-slate-200 dark:border-slate-800 px-3 py-2">
+                <div className="rounded-lg border border-slate-200 dark:border-kali-border px-3 py-2">
                   X-Powered-By Header:{' '}
                   <span className="text-emerald-500">
                     {data.securityPosture.xPoweredByDisabled ? 'STRIPPED' : 'EXPOSED'}
                   </span>
                 </div>
-                <div className="rounded-lg border border-slate-200 dark:border-slate-800 px-3 py-2">
+                <div className="rounded-lg border border-slate-200 dark:border-kali-border px-3 py-2">
                   Sensitive Route Cache:{' '}
                   <span className="text-emerald-500">
                     {data.securityPosture.cacheNoStoreSensitiveRoutes ? 'NO-STORE' : 'DEFAULT'}
                   </span>
                 </div>
-                <div className="rounded-lg border border-slate-200 dark:border-slate-800 px-3 py-2">
+                <div className="rounded-lg border border-slate-200 dark:border-kali-border px-3 py-2">
                   Anti-Scraping Monitor:{' '}
                   <span className="text-emerald-500">
                     {data.securityPosture.antiScrapingActive ? 'ACTIVE' : 'INACTIVE'} (
                     {data.securityPosture.abuseEventsRecent} recent alerts)
                   </span>
                 </div>
-                <div className="rounded-lg border border-slate-200 dark:border-slate-800 px-3 py-2">
+                <div className="rounded-lg border border-slate-200 dark:border-kali-border px-3 py-2">
                   Owner Bootstrapping:{' '}
                   <span className="text-emerald-500">
                     {data.securityPosture.ownerEmailConfiguredServerSide ? 'SERVER-SIDE' : 'UNSET'}
                   </span>
                 </div>
-                <div className="rounded-lg border border-slate-200 dark:border-slate-800 px-3 py-2">
+                <div className="rounded-lg border border-slate-200 dark:border-kali-border px-3 py-2">
                   Flag HMAC Secret Env:{' '}
                   <span className={data.securityPosture.flagHmacSecretConfigured ? 'text-emerald-500' : 'text-amber-500'}>
                     {data.securityPosture.flagHmacSecretConfigured ? 'CUSTOM ENV' : 'FALLBACK EPHEMERAL'}
@@ -3189,6 +3792,8 @@ export const OwnerControlCentre: React.FC = () => {
                 obtain formal trademark clearance before switching ™ to ®.
               </p>
             </div>
+          )}
+          </>
           )}
         </div>
       )}
@@ -3208,14 +3813,46 @@ export const OwnerControlCentre: React.FC = () => {
       {/* SECTION L: LEARN KALI ADMINISTRATION */}
       {tab === 'learn_kali' && <LearnKaliAdminPanel />}
 
+      {/* SECTION M: LIVE ONLINE PLAYERS MONITORING */}
+      {tab === 'online_players' && <OnlinePlayersAdminPanel />}
+
+      {/* SECTION N: MANAGE PLATFORM DEFAULTS */}
+      {tab === 'manage_defaults' && <ManageDefaultsAdminPanel />}
+
+      {/* SECTION O: CYBER WAR COMPETITION OPS */}
+      {tab === 'cyber_war' && <CyberWarOpsAdmin />}
+
+      {/* SECTION P: CENTRALIZED FEATURE CONTROLS */}
+      {tab === 'feature_controls' && <FeatureControlsAdminPanel />}
+
+      {/* SECTION Q: SUPER ADMIN 3D CHARACTER STUDIO */}
+      {tab === 'character_studio' && <CharacterStudioAdminPanel />}
+
+      {/* SECTION R: SUPER ADMIN DASHBOARD HUD STUDIO */}
+      {tab === 'dashboard_studio' && <DashboardStudioAdminPanel />}
+
+      {/* SECTION S: SUPER ADMIN PLATFORM MAINTENANCE MODE */}
+      {tab === 'maintenance' && <MaintenanceAdminPanel />}
+
+      {/* SECTION T: SUPER ADMIN PREMIUM MODE */}
+      {tab === 'admin_premium' && <AdminPremiumAdminPanel />}
+
+      {/* SECTION U: SUPER ADMIN TERMINAL & ISOLATED SANDBOX CONTROL */}
+      {tab === 'terminal_ops' && <TerminalAdminPanel />}
+
       <ConfirmDialog
         open={Boolean(confirmAction)}
         title={confirmAction?.title || ''}
         description={confirmAction?.desc || ''}
         confirmLabel="Confirm"
         onConfirm={async () => {
-          if (confirmAction) {
+          if (!confirmAction) return;
+          try {
+            setError(null);
             await confirmAction.run();
+          } catch (err) {
+            setError(err instanceof Error ? err.message : 'Administrative action failed.');
+          } finally {
             setConfirmAction(null);
           }
         }}
