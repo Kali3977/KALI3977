@@ -56,6 +56,7 @@ export interface HudFeedPayload {
     title: string;
     difficulty: string;
     estimatedMinutes: number;
+    totalLessons?: number;
     completedLessons: number;
   }>;
   labs?: Array<{
@@ -68,6 +69,19 @@ export interface HudFeedPayload {
     runnerRequired: boolean;
     xpReward: number;
   }>;
+  runnerConnected?: boolean;
+  labSessions?: Array<{
+    id: number;
+    labId: number;
+    labTitle: string;
+    labCategory: string;
+    labDifficulty: string;
+    status: string;
+    verified: boolean;
+    startedAt: string;
+  }>;
+  booksCount?: number;
+  userRank?: number | null;
   activeMissions: Array<{
     id: number;
     slug: string;
@@ -496,10 +510,10 @@ export const HudModularWidget: React.FC<HudModularWidgetProps> = ({
               <span>
                 {player.evolution.nextStage
                   ? `${player.evolution.xpNeededForNextStage.toLocaleString()} XP to ${player.evolution.nextStage.name}`
-                  : 'Legendary Dragon Stage Maxed'}
+                  : 'Tier 5 Operator Mastery Reached'}
               </span>
               <span className="font-mono font-semibold text-slate-700">
-                {player.evolution.unlockedAssetKeys.length} gear unlocked
+                {player.evolution.unlockedAssetKeys.length} upgrades unlocked
               </span>
             </div>
           </div>
@@ -510,9 +524,9 @@ export const HudModularWidget: React.FC<HudModularWidgetProps> = ({
       return (
         <HudWidgetShell
           {...shared}
-          title="Dragon Gear"
+          title="3D Progress Analytics"
           icon={<Sparkles className="h-3.5 w-3.5" />}
-          actionLabel="Open Studio"
+          actionLabel="Open 3D Hub"
           onAction={onOpenCustomize}
         >
           <div className="space-y-2.5">
@@ -546,7 +560,7 @@ export const HudModularWidget: React.FC<HudModularWidgetProps> = ({
               </div>
               {player.equippedItems.length === 0 ? (
                 <p className="text-[11px]" style={{ color: theme.textMuted }}>
-                  Natural dragon look active. Equip optional gear anytime.
+                  Open 3D Progress Analytics to inspect verified skills, labs, and CTF history.
                 </p>
               ) : (
                 <div className="flex flex-wrap gap-1 pt-0.5">

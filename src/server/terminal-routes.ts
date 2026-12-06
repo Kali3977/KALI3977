@@ -13,6 +13,7 @@ import { isSafeOutboundUrl } from '../lib/domain/security-hardening.ts';
 import {
   DEFAULT_TERMINAL_ADMIN_POLICY,
   TERMINAL_LIMITS,
+  TERMINAL_POLICY_SETTING_KEY,
   canAccessTerminalSession,
   classifyCommandTimeoutCategory,
   formatRunnerDiagnosticMessage,
@@ -26,12 +27,19 @@ import {
   type TerminalRunnerHealthStatus,
 } from '../lib/domain/terminal-session.ts';
 
+import { syncSectionFromLegacyToggle } from '../middleware/section-guard.ts';
+import { broadcastPublicEvent } from './realtime.ts';
+
+export const TERMINAL_DISABLED_MESSAGE =
+  'Kali Terminal is temporarily unavailable. Disabled by platform administration.';
+
 export interface ManagedTerminalSession {
   sessionId: string;
   remoteSessionId: string;
   ownerUserId: number;
   ownerUsername: string;
   ownerEmail: string | null;
+  ownerRole?: string;
   prompt: string;
   cwd: string;
   createdAtMs: number;
@@ -68,7 +76,6 @@ export interface TerminalManagerOptions {
   getPolicy?: (forceRefresh?: boolean) => Promise<TerminalAdminPolicy>;
 }
 
-const TERMINAL_POLICY_SETTING_KEY = 'terminal_admin_policy';
 const DEFAULT_HEALTH_CACHE_TTL_MS = 10_000;
 const DEFAULT_HEALTH_TIMEOUT_MS = 8_000;
 const DEFAULT_WS_TICKET_TTL_MS = 30_000;
@@ -99,7 +106,7 @@ export async function getTerminalAdminPolicy(forceRefresh = false): Promise<Term
   return cachedPolicy;
 }
 
-async function saveTerminalAdminPolicy(
+export async function saveTerminalAdminPolicy(
   policy: TerminalAdminPolicy,
   actorId: number | null,
 ): Promise<TerminalAdminPolicy> {
@@ -123,6 +130,20 @@ async function saveTerminalAdminPolicy(
   cachedPolicy = sanitized;
   policyLoadedAtMs = Date.now();
   return sanitized;
+}
+
+export async function syncTerminalPolicyEnabled(params: {
+  enabled: boolean;
+  actorId: number | null;
+}): Promise<TerminalAdminPolicy> {
+  const current = await getTerminalAdminPolicy(true);
+  return saveTerminalAdminPolicy(
+    {
+      ...current,
+      enabled: params.enabled,
+    },
+    params.actorId,
+  );
 }
 
 export async function logTerminalAudit(params: TerminalAuditEntry): Promise<void> {
@@ -163,7 +184,9 @@ export class TerminalRuntimeManager {
   readonly activeSessions = new Map<string, ManagedTerminalSession>();
   private readonly wsTickets = new Map<string, IssuedWsTicket>();
   private readonly userCommandTimestamps = new Map<number, number[]>();
-  private readonly sessionEndedListeners = new Set<(sessionId: string, reason: string) => void>();
+  private readonly sessionEndedListeners = new Set<
+    (sessionId: string, reason: string, closeCode?: number) => void
+  >();
 
   private readonly envProvider: () => Record<string, string | undefined>;
   private readonly isUrlAllowed: (url: string) => boolean;
@@ -214,21 +237,73 @@ export class TerminalRuntimeManager {
     }
   }
 
-  onSessionEnded(listener: (sessionId: string, reason: string) => void): () => void {
+  onSessionEnded(
+    listener: (sessionId: string, reason: string, closeCode?: number) => void,
+  ): () => void {
     this.sessionEndedListeners.add(listener);
     return () => {
       this.sessionEndedListeners.delete(listener);
     };
   }
 
-  private notifySessionEnded(sessionId: string, reason: string): void {
+  private notifySessionEnded(sessionId: string, reason: string, closeCode?: number): void {
     for (const listener of this.sessionEndedListeners) {
       try {
-        listener(sessionId, reason);
+        listener(sessionId, reason, closeCode);
       } catch {
         // Ignore listener errors
       }
     }
+  }
+
+  /**
+   * Immediately terminates all active non-owner terminal sessions and invalidates pending
+   * WebSocket tickets when Kali Terminal is disabled by platform administration.
+   */
+  async enforceTerminalDisabled(params: {
+    actorId: number | null;
+    actorEmail: string | null;
+    ipAddress?: string;
+    reason?: string;
+  }): Promise<{ terminatedCount: number; revokedTicketsCount: number }> {
+    const reason = params.reason || TERMINAL_DISABLED_MESSAGE;
+    let revokedTicketsCount = 0;
+    for (const [hash, ticket] of this.wsTickets.entries()) {
+      if (ticket.role !== 'owner') {
+        this.wsTickets.delete(hash);
+        revokedTicketsCount += 1;
+      }
+    }
+
+    const toTerminate: ManagedTerminalSession[] = [];
+    for (const [id, sess] of this.activeSessions.entries()) {
+      if (sess.ownerRole === 'owner') continue;
+      sess.status = 'terminated';
+      this.activeSessions.delete(id);
+      this.observabilityMetrics.sessionsCleanedUp += 1;
+      toTerminate.push(sess);
+      this.notifySessionEnded(id, reason, 4403);
+    }
+
+    await Promise.all(
+      toTerminate.map((sess) => this.teardownRemoteSessionBestEffort(sess.remoteSessionId)),
+    );
+
+    if (toTerminate.length > 0 || revokedTicketsCount > 0) {
+      await this.recordAudit({
+        actorId: params.actorId,
+        actorEmail: params.actorEmail,
+        action: 'terminal.disabled_sessions_terminated',
+        resourceId: 'terminal_global',
+        newState: {
+          terminatedCount: toTerminate.length,
+          revokedTicketsCount,
+        },
+        ipAddress: params.ipAddress,
+      });
+    }
+
+    return { terminatedCount: toTerminate.length, revokedTicketsCount };
   }
 
   getRunnerConfig() {
@@ -643,6 +718,15 @@ export class TerminalRuntimeManager {
   }):
     | { ok: true; session: ManagedTerminalSession }
     | { ok: false; status: number; code: string; error: string } {
+    if (!params.policy.enabled && params.requesterRole !== 'owner' && params.action !== 'terminate') {
+      return {
+        ok: false,
+        status: 503,
+        code: 'TERMINAL_DISABLED',
+        error: TERMINAL_DISABLED_MESSAGE,
+      };
+    }
+
     const sess = this.activeSessions.get(params.sessionId);
     if (!sess || sess.status === 'terminated') {
       return {
@@ -749,7 +833,7 @@ export class TerminalRuntimeManager {
         ok: false,
         status: 503,
         code: 'TERMINAL_DISABLED',
-        error: 'Workspace terminal access is currently disabled by platform administration.',
+        error: TERMINAL_DISABLED_MESSAGE,
       };
     }
 
@@ -1130,9 +1214,11 @@ export function createTerminalRouter(deps: TerminalRouterDeps = {}): Router {
     const connected = Boolean(cfg.configured && urlSafe && health.ok);
     const userSessions = req.dbUser ? manager.listActiveUserSessions(req.dbUser.id, policy) : [];
 
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
     res.json({
       terminalEnabled: policy.enabled,
-      interfaceAvailable: policy.enabled,
+      interfaceAvailable: policy.enabled || req.dbUser?.role === 'owner',
+      unavailableMessage: policy.enabled ? null : TERMINAL_DISABLED_MESSAGE,
       connected,
       runnerConfigured: cfg.configured,
       runnerUrlValid: cfg.runnerUrl ? urlSafe : null,
@@ -1168,16 +1254,19 @@ export function createTerminalRouter(deps: TerminalRouterDeps = {}): Router {
         'Full audit logging of session lifecycle & command execution metadata (no secrets logged)',
       ],
       authenticated: Boolean(req.dbUser),
-      activeSessionsCount: userSessions.length,
-      activeSessions: userSessions.map((s) => ({
-        sessionId: s.sessionId,
-        prompt: s.prompt,
-        cwd: s.cwd,
-        createdAt: new Date(s.createdAtMs).toISOString(),
-        lastActivityAt: new Date(s.lastActivityAtMs).toISOString(),
-        expiresAt: new Date(s.createdAtMs + policy.maxSessionDurationMinutes * 60_000).toISOString(),
-        commandCount: s.commandCount,
-      })),
+      activeSessionsCount: policy.enabled || req.dbUser?.role === 'owner' ? userSessions.length : 0,
+      activeSessions:
+        policy.enabled || req.dbUser?.role === 'owner'
+          ? userSessions.map((s) => ({
+              sessionId: s.sessionId,
+              prompt: s.prompt,
+              cwd: s.cwd,
+              createdAt: new Date(s.createdAtMs).toISOString(),
+              lastActivityAt: new Date(s.lastActivityAtMs).toISOString(),
+              expiresAt: new Date(s.createdAtMs + policy.maxSessionDurationMinutes * 60_000).toISOString(),
+              commandCount: s.commandCount,
+            }))
+          : [],
     });
   });
 
@@ -1185,6 +1274,12 @@ export function createTerminalRouter(deps: TerminalRouterDeps = {}): Router {
   router.get('/sessions', reqAuth, async (req: AuthRequest, res: Response) => {
     const user = req.dbUser!;
     const policy = await loadPolicy();
+    if (!policy.enabled && user.role !== 'owner') {
+      return res.status(503).json({
+        code: 'TERMINAL_DISABLED',
+        error: TERMINAL_DISABLED_MESSAGE,
+      });
+    }
     const sessions = manager.listActiveUserSessions(user.id, policy).map((s) => ({
       sessionId: s.sessionId,
       prompt: s.prompt,
@@ -1217,7 +1312,7 @@ export function createTerminalRouter(deps: TerminalRouterDeps = {}): Router {
     if (!policy.enabled && user.role !== 'owner') {
       return res.status(503).json({
         code: 'TERMINAL_DISABLED',
-        error: 'Workspace terminal access is currently disabled by platform administration.',
+        error: TERMINAL_DISABLED_MESSAGE,
       });
     }
 
@@ -1316,6 +1411,7 @@ export function createTerminalRouter(deps: TerminalRouterDeps = {}): Router {
         ownerUserId: user.id,
         ownerUsername: user.username,
         ownerEmail: user.email,
+        ownerRole: user.role,
         prompt,
         cwd,
         createdAtMs: now,
@@ -1384,7 +1480,7 @@ export function createTerminalRouter(deps: TerminalRouterDeps = {}): Router {
     if (!policy.enabled && user.role !== 'owner') {
       return res.status(503).json({
         code: 'TERMINAL_DISABLED',
-        error: 'Workspace terminal access is currently disabled by platform administration.',
+        error: TERMINAL_DISABLED_MESSAGE,
       });
     }
 
@@ -1472,12 +1568,18 @@ export function createTerminalRouter(deps: TerminalRouterDeps = {}): Router {
   // Personal isolated workspace file listing proxy (strict ownership & relative path guard)
   router.get('/sessions/:sessionId/files', reqAuth, async (req: AuthRequest, res: Response) => {
     const user = req.dbUser!;
+    const policy = await loadPolicy();
+    if (!policy.enabled && user.role !== 'owner') {
+      return res.status(503).json({
+        code: 'TERMINAL_DISABLED',
+        error: TERMINAL_DISABLED_MESSAGE,
+      });
+    }
     const cfg = manager.getRunnerConfig();
     if (!cfg.configured || !cfg.runnerUrl || !manager.isRunnerUrlSafe(cfg.runnerUrl)) {
       const health = await manager.probeRunnerHealth();
       return res.status(503).json(manager.buildRunnerUnavailablePayload(health));
     }
-    const policy = await loadPolicy();
     const sessionId = String(req.params.sessionId || '').trim();
     const access = manager.validateSessionAccess({
       sessionId,
@@ -1524,12 +1626,18 @@ export function createTerminalRouter(deps: TerminalRouterDeps = {}): Router {
   // Reset personal isolated workspace to clean state
   router.post('/sessions/:sessionId/reset', reqAuth, async (req: AuthRequest, res: Response) => {
     const user = req.dbUser!;
+    const policy = await loadPolicy();
+    if (!policy.enabled && user.role !== 'owner') {
+      return res.status(503).json({
+        code: 'TERMINAL_DISABLED',
+        error: TERMINAL_DISABLED_MESSAGE,
+      });
+    }
     const cfg = manager.getRunnerConfig();
     if (!cfg.configured || !cfg.runnerUrl || !manager.isRunnerUrlSafe(cfg.runnerUrl)) {
       const health = await manager.probeRunnerHealth();
       return res.status(503).json(manager.buildRunnerUnavailablePayload(health));
     }
-    const policy = await loadPolicy();
     const sessionId = String(req.params.sessionId || '').trim();
     const access = manager.validateSessionAccess({
       sessionId,
@@ -1678,6 +1786,51 @@ export function createTerminalRouter(deps: TerminalRouterDeps = {}): Router {
     const prev = await loadPolicy(true);
     const saved = await persistPolicy(req.body as TerminalAdminPolicy, user.id);
 
+    let enforcement = { terminatedCount: 0, revokedTicketsCount: 0 };
+    if (!saved.enabled) {
+      enforcement = await manager.enforceTerminalDisabled({
+        actorId: user.id,
+        actorEmail: user.email,
+        ipAddress: req.ip,
+        reason: TERMINAL_DISABLED_MESSAGE,
+      });
+    }
+
+    // Keep platform_sections.terminal in sync when running with real PostgreSQL persistence
+    if (!deps.savePolicy) {
+      try {
+        await syncSectionFromLegacyToggle({
+          sectionKey: 'terminal',
+          enabled: saved.enabled,
+          actorId: user.id,
+          actorEmail: user.email,
+        });
+      } catch {
+        // Non-blocking sync safeguard
+      }
+      broadcastPublicEvent('sections:updated', {
+        sectionKey: 'terminal',
+        enabledStatus: saved.enabled,
+        displayStatus: saved.enabled ? 'enabled' : 'disabled',
+        updatedAt: new Date().toISOString(),
+      });
+    }
+
+    if (prev.enabled !== saved.enabled) {
+      await manager.recordAudit({
+        actorId: user.id,
+        actorEmail: user.email,
+        action: saved.enabled ? 'TERMINAL_ACCESS_ENABLED' : 'TERMINAL_ACCESS_DISABLED',
+        resourceId: 'terminal',
+        newState: {
+          previousEnabled: prev.enabled,
+          enabled: saved.enabled,
+          terminatedSessions: enforcement.terminatedCount,
+        },
+        ipAddress: req.ip,
+      });
+    }
+
     await manager.recordAudit({
       actorId: user.id,
       actorEmail: user.email,
@@ -1691,11 +1844,12 @@ export function createTerminalRouter(deps: TerminalRouterDeps = {}): Router {
         networkPolicy: saved.networkPolicy,
         allowPackageInstall: saved.allowPackageInstall,
         previousEnabled: prev.enabled,
+        terminatedSessions: enforcement.terminatedCount,
       },
       ipAddress: req.ip,
     });
 
-    res.json({ ok: true, policy: saved });
+    res.json({ ok: true, policy: saved, enforcement });
   });
 
   router.delete('/admin/sessions/:sessionId', reqAuth, requireSuperAdmin, async (req: AuthRequest, res: Response) => {

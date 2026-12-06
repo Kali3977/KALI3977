@@ -1706,7 +1706,7 @@ export function sanitizeSessionForPlayer(
         artifact: q.artifact,
         points: q.points,
         hint: myProg?.hintsUsedIds.includes(q.id) || completed ? q.hint : null,
-        explanation: myProg?.solvedIds.includes(q.id) || completed ? q.explanation : null,
+        ...(myProg?.solvedIds.includes(q.id) || completed ? { explanation: q.explanation } : {}),
       })),
       myProgress: myProg,
       winnerUserId: rawState.winnerUserId,

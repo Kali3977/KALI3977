@@ -4,6 +4,7 @@ import { db } from '../db/index.ts';
 import {
   achievements,
   auditLogs,
+  books,
   courses,
   ctfChallenges,
   ctfSubmissions,
@@ -11,6 +12,7 @@ import {
   kaliMissions,
   kaliUserMissionProgress,
   labs,
+  labSessions,
   lessons,
   notifications,
   teamMembers,
@@ -29,6 +31,7 @@ import {
 } from '../middleware/auth.ts';
 import { calculateLevelFromXp } from '../lib/domain/arena.ts';
 import { getEffectiveStreakInfo } from '../lib/domain/streak.ts';
+import { logStructuredError } from '../lib/domain/security-hardening.ts';
 import {
   canManageDashboardStudio,
   getDefaultDashboardStudioConfig,
@@ -43,6 +46,13 @@ import {
   resolveItemAccessState,
 } from '../lib/domain/admin-premium.ts';
 import { getAdminPremiumConfig } from './admin-premium-store.ts';
+import { getExternalRunnerConfigStatus } from './lab-runner-client.ts';
+import { getPlatformSections } from '../middleware/section-guard.ts';
+import { isStaffAdminRole } from '../lib/domain/sections.ts';
+import {
+  sanitizePublicDisplayName,
+  sanitizePublicHandle,
+} from '../lib/domain/player-privacy.ts';
 
 function requireSuperAdmin(req: AuthRequest, res: Response, next: NextFunction) {
   const u = req.dbUser;
@@ -143,10 +153,23 @@ export function createDashboardRouter(): Router {
   router.get('/hud-feed', optionalAuth, async (req: AuthRequest, res) => {
     try {
       const userId = req.dbUser?.id ?? null;
-      const adminPremium = resolveEffectiveAdminPremium(
-        req.dbUser?.role,
-        await getAdminPremiumConfig(),
-      );
+      const viewerIsStaff = isStaffAdminRole(req.dbUser?.role);
+      const [adminPremiumConfig, sectionRows] = await Promise.all([
+        getAdminPremiumConfig(),
+        getPlatformSections(),
+      ]);
+      const adminPremium = resolveEffectiveAdminPremium(req.dbUser?.role, adminPremiumConfig);
+      const sectionEnabled = (key: string) => {
+        if (viewerIsStaff) return true;
+        const row = sectionRows.find((s) => s.sectionKey === key);
+        return row ? row.enabledStatus && row.displayStatus === 'enabled' : true;
+      };
+      const leaderboardAllowed = sectionEnabled('leaderboard');
+      const ctfAllowed = sectionEnabled('ctf');
+      const labsAllowed = sectionEnabled('labs');
+      const academyAllowed = sectionEnabled('academy');
+      const learnKaliAllowed = sectionEnabled('learn-kali');
+      const booksAllowed = sectionEnabled('books');
 
       const [
         topPlayers,
@@ -157,70 +180,85 @@ export function createDashboardRouter(): Router {
         allAchievementsRows,
         academyCoursesRows,
         cyberLabsRows,
+        booksCountRows,
       ] = await Promise.all([
-        db
-          .select({
-            id: users.id,
-            username: users.username,
-            displayName: users.displayName,
-            xp: users.xp,
-            ctfPoints: users.ctfPoints,
-            dailyStreak: users.dailyStreak,
-            lastActiveDate: users.lastActiveDate,
-            role: users.role,
-          })
-          .from(users)
-          .where(eq(users.isBanned, false))
-          .orderBy(desc(users.xp), desc(users.ctfPoints))
-          .limit(8),
+        leaderboardAllowed
+          ? db
+              .select({
+                id: users.id,
+                username: users.username,
+                displayName: users.displayName,
+                xp: users.xp,
+                ctfPoints: users.ctfPoints,
+                dailyStreak: users.dailyStreak,
+                lastActiveDate: users.lastActiveDate,
+              })
+              .from(users)
+              .where(and(eq(users.isBanned, false), eq(users.profileVisibility, 'public')))
+              .orderBy(desc(users.xp), desc(users.ctfPoints))
+              .limit(8)
+          : Promise.resolve([]),
 
-        db
-          .select({
-            id: kaliMissions.id,
-            slug: kaliMissions.slug,
-            title: kaliMissions.title,
-            missionType: kaliMissions.missionType,
-            difficulty: kaliMissions.difficulty,
-            xpReward: kaliMissions.xpReward,
-            categorySlug: kaliMissions.categorySlug,
-          })
-          .from(kaliMissions)
-          .where(and(eq(kaliMissions.published, true), eq(kaliMissions.enabled, true)))
-          .orderBy(kaliMissions.levelNumber, kaliMissions.id)
-          .limit(6),
+        learnKaliAllowed
+          ? db
+              .select({
+                id: kaliMissions.id,
+                slug: kaliMissions.slug,
+                title: kaliMissions.title,
+                missionType: kaliMissions.missionType,
+                difficulty: kaliMissions.difficulty,
+                xpReward: kaliMissions.xpReward,
+                categorySlug: kaliMissions.categorySlug,
+              })
+              .from(kaliMissions)
+              .where(and(eq(kaliMissions.published, true), eq(kaliMissions.enabled, true)))
+              .orderBy(kaliMissions.levelNumber, kaliMissions.id)
+              .limit(6)
+          : Promise.resolve([]),
 
-        db
-          .select({
-            id: ctfSubmissions.id,
-            challengeId: ctfSubmissions.challengeId,
-            pointsAwarded: ctfSubmissions.pointsAwarded,
-            createdAt: ctfSubmissions.createdAt,
-            challengeTitle: ctfChallenges.title,
-            challengeCategory: ctfChallenges.category,
-            username: users.username,
-            displayName: users.displayName,
-          })
-          .from(ctfSubmissions)
-          .innerJoin(ctfChallenges, eq(ctfSubmissions.challengeId, ctfChallenges.id))
-          .innerJoin(users, eq(ctfSubmissions.userId, users.id))
-          .where(eq(ctfSubmissions.isCorrect, true))
-          .orderBy(desc(ctfSubmissions.createdAt))
-          .limit(6),
+        ctfAllowed
+          ? db
+              .select({
+                id: ctfSubmissions.id,
+                userId: ctfSubmissions.userId,
+                challengeId: ctfSubmissions.challengeId,
+                pointsAwarded: ctfSubmissions.pointsAwarded,
+                createdAt: ctfSubmissions.createdAt,
+                challengeTitle: ctfChallenges.title,
+                challengeCategory: ctfChallenges.category,
+                username: users.username,
+                displayName: users.displayName,
+              })
+              .from(ctfSubmissions)
+              .innerJoin(ctfChallenges, eq(ctfSubmissions.challengeId, ctfChallenges.id))
+              .innerJoin(users, eq(ctfSubmissions.userId, users.id))
+              .where(
+                and(
+                  eq(ctfSubmissions.isCorrect, true),
+                  eq(users.isBanned, false),
+                  eq(users.profileVisibility, 'public'),
+                ),
+              )
+              .orderBy(desc(ctfSubmissions.createdAt))
+              .limit(6)
+          : Promise.resolve([]),
 
-        db
-          .select({
-            id: ctfChallenges.id,
-            slug: ctfChallenges.slug,
-            title: ctfChallenges.title,
-            category: ctfChallenges.category,
-            difficulty: ctfChallenges.difficulty,
-            currentPoints: ctfChallenges.currentPoints,
-            solveCount: ctfChallenges.solveCount,
-          })
-          .from(ctfChallenges)
-          .where(eq(ctfChallenges.published, true))
-          .orderBy(ctfChallenges.currentPoints, ctfChallenges.id)
-          .limit(24),
+        ctfAllowed
+          ? db
+              .select({
+                id: ctfChallenges.id,
+                slug: ctfChallenges.slug,
+                title: ctfChallenges.title,
+                category: ctfChallenges.category,
+                difficulty: ctfChallenges.difficulty,
+                currentPoints: ctfChallenges.currentPoints,
+                solveCount: ctfChallenges.solveCount,
+              })
+              .from(ctfChallenges)
+              .where(eq(ctfChallenges.published, true))
+              .orderBy(ctfChallenges.currentPoints, ctfChallenges.id)
+              .limit(24)
+          : Promise.resolve([]),
 
         db
           .select({
@@ -242,37 +280,52 @@ export function createDashboardRouter(): Router {
           .orderBy(achievements.id)
           .limit(8),
 
-        db
-          .select({
-            id: courses.id,
-            slug: courses.slug,
-            stage: courses.stage,
-            subjectArea: courses.subjectArea,
-            titleEn: courses.titleEn,
-            difficulty: courses.difficulty,
-            estimatedMinutes: courses.estimatedMinutes,
-          })
-          .from(courses)
-          .where(eq(courses.published, true))
-          .orderBy(courses.stage, courses.orderIndex)
-          .limit(24),
+        academyAllowed
+          ? db
+              .select({
+                id: courses.id,
+                slug: courses.slug,
+                stage: courses.stage,
+                subjectArea: courses.subjectArea,
+                titleEn: courses.titleEn,
+                difficulty: courses.difficulty,
+                estimatedMinutes: courses.estimatedMinutes,
+              })
+              .from(courses)
+              .where(eq(courses.published, true))
+              .orderBy(courses.stage, courses.orderIndex)
+              .limit(24)
+          : Promise.resolve([]),
 
-        db
-          .select({
-            id: labs.id,
-            slug: labs.slug,
-            category: labs.category,
-            title: labs.title,
-            difficulty: labs.difficulty,
-            timeLimitMinutes: labs.timeLimitMinutes,
-            runnerRequired: labs.runnerRequired,
-            xpReward: labs.xpReward,
-          })
-          .from(labs)
-          .where(eq(labs.enabled, true))
-          .orderBy(labs.id)
-          .limit(6),
+        labsAllowed
+          ? db
+              .select({
+                id: labs.id,
+                slug: labs.slug,
+                category: labs.category,
+                title: labs.title,
+                difficulty: labs.difficulty,
+                timeLimitMinutes: labs.timeLimitMinutes,
+                runnerRequired: labs.runnerRequired,
+                xpReward: labs.xpReward,
+              })
+              .from(labs)
+              .where(eq(labs.enabled, true))
+              .orderBy(labs.id)
+              .limit(12)
+          : Promise.resolve([]),
+
+        booksAllowed
+          ? db
+              .select({
+                totalCount: sql<number>`count(*)::int`,
+              })
+              .from(books)
+              .where(eq(books.status, 'published'))
+          : Promise.resolve([{ totalCount: 0 }]),
       ]);
+
+      const runnerStatus = getExternalRunnerConfigStatus();
 
       // Player-scoped real queries when authenticated
       let missionProgressMap = new Map<number, string>();
@@ -302,9 +355,29 @@ export function createDashboardRouter(): Router {
         members: Array<{ id: number; displayName: string; username: string; roleInTeam: string; xp: number }>;
       }> = [];
       let earnedAchievementIds = new Set<number>();
+      let playerLabSessions: Array<{
+        id: number;
+        labId: number;
+        labTitle: string;
+        labCategory: string;
+        labDifficulty: string;
+        status: string;
+        verified: boolean;
+        startedAt: string;
+      }> = [];
+      let userRank: number | null = null;
 
       if (userId) {
-        const [missionProgRows, reportRows, notifRows, userTeamRows, earnedRows] = await Promise.all([
+        const currentXp = req.dbUser?.xp ?? 0;
+        const [
+          missionProgRows,
+          reportRows,
+          notifRows,
+          userTeamRows,
+          earnedRows,
+          labSessionRows,
+          higherXpRows,
+        ] = await Promise.all([
           db
             .select({
               missionId: kaliUserMissionProgress.missionId,
@@ -360,10 +433,45 @@ export function createDashboardRouter(): Router {
             .select({ achievementId: userAchievements.achievementId })
             .from(userAchievements)
             .where(eq(userAchievements.userId, userId)),
+
+          db
+            .select({
+              id: labSessions.id,
+              labId: labSessions.labId,
+              status: labSessions.status,
+              verified: labSessions.verified,
+              startedAt: labSessions.startedAt,
+              labTitle: labs.title,
+              labCategory: labs.category,
+              labDifficulty: labs.difficulty,
+            })
+            .from(labSessions)
+            .innerJoin(labs, eq(labSessions.labId, labs.id))
+            .where(eq(labSessions.userId, userId))
+            .orderBy(desc(labSessions.startedAt))
+            .limit(8),
+
+          db
+            .select({
+              higherCount: sql<number>`count(*)::int`,
+            })
+            .from(users)
+            .where(and(eq(users.isBanned, false), sql`${users.xp} > ${currentXp}`)),
         ]);
 
         missionProgressMap = new Map(missionProgRows.map((m) => [m.missionId, m.status]));
         earnedAchievementIds = new Set(earnedRows.map((e) => e.achievementId));
+        playerLabSessions = labSessionRows.map((s) => ({
+          id: s.id,
+          labId: s.labId,
+          labTitle: s.labTitle,
+          labCategory: s.labCategory,
+          labDifficulty: s.labDifficulty,
+          status: s.status,
+          verified: s.verified,
+          startedAt: s.startedAt.toISOString(),
+        }));
+        userRank = (higherXpRows[0]?.higherCount ?? 0) + 1;
 
         playerRawOpsReports = reportRows.map((r) => ({
           id: r.id,
@@ -408,56 +516,77 @@ export function createDashboardRouter(): Router {
             teamScore: t.teamScore,
             members: rosterRows
               .filter((r) => r.teamId === t.teamId)
-              .map((r) => ({
-                id: r.userId,
-                displayName: r.displayName,
-                username: r.username,
-                roleInTeam: r.roleInTeam,
-                xp: r.xp,
-              })),
+              .map((r) => {
+                const safeHandle = sanitizePublicHandle(r.username, r.userId);
+                return {
+                  id: r.userId,
+                  displayName: sanitizePublicDisplayName(r.displayName, safeHandle, r.userId),
+                  username: safeHandle,
+                  roleInTeam: r.roleInTeam,
+                  xp: r.xp,
+                };
+              }),
           }));
         }
       }
 
-      // Completed lesson counts per course when authenticated
+      // Total & completed lesson counts per published course
+      const totalLessonsByCourse = new Map<number, number>();
       const completedByCourse = new Map<number, number>();
-      if (userId && academyCoursesRows.length > 0) {
+      if (academyCoursesRows.length > 0) {
         const courseIds = academyCoursesRows.map((c) => c.id);
-        const progRows = await db
+        const totalRows = await db
           .select({
             courseId: lessons.courseId,
-            doneCount: sql<number>`count(*)::int`,
+            lessonCount: sql<number>`count(*)::int`,
           })
-          .from(userLessonProgress)
-          .innerJoin(lessons, eq(userLessonProgress.lessonId, lessons.id))
-          .where(
-            and(
-              eq(userLessonProgress.userId, userId),
-              eq(userLessonProgress.completed, true),
-              inArray(lessons.courseId, courseIds),
-            ),
-          )
+          .from(lessons)
+          .where(inArray(lessons.courseId, courseIds))
           .groupBy(lessons.courseId);
-        for (const r of progRows) {
-          completedByCourse.set(r.courseId, r.doneCount);
+        for (const r of totalRows) {
+          totalLessonsByCourse.set(r.courseId, r.lessonCount);
+        }
+
+        if (userId) {
+          const progRows = await db
+            .select({
+              courseId: lessons.courseId,
+              doneCount: sql<number>`count(*)::int`,
+            })
+            .from(userLessonProgress)
+            .innerJoin(lessons, eq(userLessonProgress.lessonId, lessons.id))
+            .where(
+              and(
+                eq(userLessonProgress.userId, userId),
+                eq(userLessonProgress.completed, true),
+                inArray(lessons.courseId, courseIds),
+              ),
+            )
+            .groupBy(lessons.courseId);
+          for (const r of progRows) {
+            completedByCourse.set(r.courseId, r.doneCount);
+          }
         }
       }
 
       return res.json({
-        leaderboard: topPlayers.map((p, idx) => ({
-          rank: idx + 1,
-          id: p.id,
-          username: p.username,
-          displayName: p.displayName,
-          xp: p.xp,
-          level: calculateLevelFromXp(p.xp).level,
-          ctfPoints: p.ctfPoints,
-          dailyStreak: getEffectiveStreakInfo({
-            dailyStreak: p.dailyStreak,
-            lastActiveDate: p.lastActiveDate,
-          }).currentStreak,
-          isCurrentUser: userId !== null && p.id === userId,
-        })),
+        leaderboard: topPlayers.map((p, idx) => {
+          const safeHandle = sanitizePublicHandle(p.username, p.id);
+          return {
+            rank: idx + 1,
+            id: p.id,
+            username: safeHandle,
+            displayName: sanitizePublicDisplayName(p.displayName, safeHandle, p.id),
+            xp: p.xp,
+            level: calculateLevelFromXp(p.xp).level,
+            ctfPoints: p.ctfPoints,
+            dailyStreak: getEffectiveStreakInfo({
+              dailyStreak: p.dailyStreak,
+              lastActiveDate: p.lastActiveDate,
+            }).currentStreak,
+            isCurrentUser: userId !== null && p.id === userId,
+          };
+        }),
         courses: academyCoursesRows.map((c) => ({
           id: c.id,
           slug: c.slug,
@@ -466,6 +595,7 @@ export function createDashboardRouter(): Router {
           title: c.titleEn,
           difficulty: c.difficulty,
           estimatedMinutes: c.estimatedMinutes,
+          totalLessons: totalLessonsByCourse.get(c.id) ?? 0,
           completedLessons: completedByCourse.get(c.id) ?? 0,
         })),
         labs: cyberLabsRows.map((l) => ({
@@ -478,6 +608,10 @@ export function createDashboardRouter(): Router {
           runnerRequired: l.runnerRequired,
           xpReward: l.xpReward,
         })),
+        runnerConnected: runnerStatus.configured,
+        labSessions: labsAllowed ? playerLabSessions : [],
+        booksCount: booksCountRows[0]?.totalCount ?? 0,
+        userRank: leaderboardAllowed ? userRank : null,
         activeMissions: activeMissionsRows.map((m) => ({
           id: m.id,
           slug: m.slug,
@@ -488,15 +622,18 @@ export function createDashboardRouter(): Router {
           categorySlug: m.categorySlug,
           status: missionProgressMap.get(m.id) || 'available',
         })),
-        recentFlagSolves: recentSolvesRows.map((s) => ({
-          id: s.id,
-          challengeId: s.challengeId,
-          challengeTitle: s.challengeTitle,
-          category: s.challengeCategory,
-          pointsAwarded: s.pointsAwarded,
-          solverName: s.displayName || s.username,
-          solvedAt: s.createdAt.toISOString(),
-        })),
+        recentFlagSolves: recentSolvesRows.map((s) => {
+          const safeHandle = sanitizePublicHandle(s.username, s.userId);
+          return {
+            id: s.id,
+            challengeId: s.challengeId,
+            challengeTitle: s.challengeTitle,
+            category: s.challengeCategory,
+            pointsAwarded: s.pointsAwarded,
+            solverName: sanitizePublicDisplayName(s.displayName, safeHandle, s.userId),
+            solvedAt: s.createdAt.toISOString(),
+          };
+        }),
         featuredChallenges: topChallengesRows,
         rawOps: {
           platformReportsTotal: rawOpsTotalRow[0]?.totalCount ?? 0,
@@ -523,8 +660,9 @@ export function createDashboardRouter(): Router {
         generatedAt: new Date().toISOString(),
       });
     } catch (err) {
+      logStructuredError('dashboard.hud_feed_failed', err);
       return res.status(500).json({
-        error: err instanceof Error ? err.message : 'Failed to load Game HUD telemetry feed.',
+        error: 'Failed to load Game HUD telemetry feed.',
       });
     }
   });
@@ -571,8 +709,9 @@ export function createDashboardRouter(): Router {
         canManageStudio: isSuperAdmin,
       });
     } catch (err) {
+      logStructuredError('dashboard.preferences_get_failed', err);
       return res.status(500).json({
-        error: err instanceof Error ? err.message : 'Failed to load dashboard preferences.',
+        error: 'Failed to load dashboard preferences.',
       });
     }
   });
@@ -637,8 +776,9 @@ export function createDashboardRouter(): Router {
         studioVersion: studio.version,
       });
     } catch (err) {
+      logStructuredError('dashboard.preferences_put_failed', err);
       return res.status(500).json({
-        error: err instanceof Error ? err.message : 'Failed to save viewer preferences.',
+        error: 'Failed to save viewer preferences.',
       });
     }
   });
@@ -660,8 +800,9 @@ export function createDashboardRouter(): Router {
         studioVersion: studio.version,
       });
     } catch (err) {
+      logStructuredError('dashboard.preferences_reset_failed', err);
       return res.status(500).json({
-        error: err instanceof Error ? err.message : 'Failed to reset preferences.',
+        error: 'Failed to reset preferences.',
       });
     }
   });
@@ -747,8 +888,9 @@ export function createDashboardStudioAdminRouter(): Router {
         })),
       });
     } catch (err) {
+      logStructuredError('dashboard.studio_get_failed', err);
       return res.status(500).json({
-        error: err instanceof Error ? err.message : 'Failed to load Dashboard Studio configuration.',
+        error: 'Failed to load Dashboard Studio configuration.',
       });
     }
   });
@@ -811,8 +953,9 @@ export function createDashboardStudioAdminRouter(): Router {
         },
       });
     } catch (err) {
+      logStructuredError('dashboard.studio_draft_failed', err);
       return res.status(500).json({
-        error: err instanceof Error ? err.message : 'Failed to save Dashboard Studio draft.',
+        error: 'Failed to save Dashboard Studio draft.',
       });
     }
   });
@@ -878,8 +1021,9 @@ export function createDashboardStudioAdminRouter(): Router {
         },
       });
     } catch (err) {
+      logStructuredError('dashboard.studio_publish_failed', err);
       return res.status(500).json({
-        error: err instanceof Error ? err.message : 'Failed to publish Dashboard Studio defaults.',
+        error: 'Failed to publish Dashboard Studio defaults.',
       });
     }
   });
@@ -950,8 +1094,9 @@ export function createDashboardStudioAdminRouter(): Router {
         },
       });
     } catch (err) {
+      logStructuredError('dashboard.studio_rollback_failed', err);
       return res.status(500).json({
-        error: err instanceof Error ? err.message : 'Failed to roll back Dashboard Studio version.',
+        error: 'Failed to roll back Dashboard Studio version.',
       });
     }
   });
@@ -1011,8 +1156,9 @@ export function createDashboardStudioAdminRouter(): Router {
         },
       });
     } catch (err) {
+      logStructuredError('dashboard.studio_reset_failed', err);
       return res.status(500).json({
-        error: err instanceof Error ? err.message : 'Failed to reset Dashboard Studio defaults.',
+        error: 'Failed to reset Dashboard Studio defaults.',
       });
     }
   });

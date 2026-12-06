@@ -25,6 +25,7 @@ import {
   type DbUser,
 } from '../middleware/auth.ts';
 import { patchRouterAsyncErrors } from '../lib/domain/security-hardening.ts';
+import { requireSectionEnabled } from '../middleware/section-guard.ts';
 import { resolveEffectiveStaffRole, type EffectiveStaffContext } from '../lib/domain/cyber-war-rbac.ts';
 import {
   evaluateCompetitionAccessWindow,
@@ -455,7 +456,7 @@ export function createFeatureControlsRouter(): Router {
   });
 
   // Unified Competition Discovery API (strictly preserves CYBER WAR visibility & Solo Only rules)
-  router.get('/competitions/discovery', optionalAuth, async (req: AuthRequest, res) => {
+  router.get('/competitions/discovery', optionalAuth, requireSectionEnabled('tournaments'), async (req: AuthRequest, res) => {
     const now = new Date();
     const featureData = await getEffectivePublicFeatureControls();
     const actor = req.dbUser;

@@ -38,6 +38,25 @@ export interface MentorResponse {
   usage: MentorUsageMetadata;
 }
 
+const FLAG_PATTERN_OUTPUT_RE = /\b(?:KALI3977|KALI|CTF|FLAG)\{[^}\r\n]{1,160}\}/gi;
+
+/**
+ * Deterministic post-generation filter ensuring AI Cyber Mentor responses never
+ * emit flag-pattern strings (KALI3977{...}, KALI{...}, CTF{...}, FLAG{...})
+ * even under adversarial prompt-injection attempts.
+ */
+export function sanitizeMentorOutput(rawText: string): {
+  reply: string;
+  redactedCount: number;
+} {
+  let redactedCount = 0;
+  const reply = rawText.replace(FLAG_PATTERN_OUTPUT_RE, () => {
+    redactedCount += 1;
+    return '[FLAG_REDACTED_BY_MENTOR_POLICY]';
+  });
+  return { reply, redactedCount };
+}
+
 export async function askAiCyberMentor(input: MentorRequest): Promise<MentorResponse> {
   if (!process.env.GEMINI_API_KEY) {
     throw new Error('AI Cyber Mentor requires GEMINI_API_KEY configured in server Secrets.');
@@ -94,10 +113,11 @@ Strict safety and educational rules:
     },
   });
 
-  const text = response.text?.trim();
-  if (!text) {
+  const rawText = response.text?.trim();
+  if (!rawText) {
     throw new Error('AI Cyber Mentor returned an empty response.');
   }
+  const { reply: text } = sanitizeMentorOutput(rawText);
 
   const meta = response.usageMetadata;
   const fromProviderMetadata = Boolean(

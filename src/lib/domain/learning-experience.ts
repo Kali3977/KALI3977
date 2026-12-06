@@ -210,6 +210,7 @@ export function getHubForSection(section: NavSection): PrimaryHub {
     case 'academy':
     case 'learn-kali':
     case 'books':
+    case 'hardware':
     case 'mentor':
       return 'learn';
     case 'labs':
@@ -223,6 +224,7 @@ export function getHubForSection(section: NavSection): PrimaryHub {
       return 'community';
     case 'career':
       return 'career';
+    case 'analytics':
     case 'profile':
     case 'notifications':
     case 'settings':

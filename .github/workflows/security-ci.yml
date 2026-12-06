@@ -1,0 +1,64 @@
+name: KALI3977 Security CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  secret-scan:
+    name: Secret & Flag Leak Scan
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run Gitleaks secret scanner
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Static scan for hardcoded API keys, private keys, or client-side flags
+        run: |
+          if grep -rnE "AIza[0-9A-Za-z_-]{20,}|BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY|ghp_[0-9A-Za-z]{20,}" src/ server.ts runner/ public/ index.html; then
+            echo "ERROR: Potential hardcoded secret detected in source tree."
+            exit 1
+          fi
+          if grep -rnE "KALI3977\{[^}]+\}" src/components/ src/context/ src/App.tsx; then
+            echo "ERROR: Plaintext CTF flag detected in client UI code."
+            exit 1
+          fi
+
+  dependency-audit-and-tests:
+    name: Dependency Audit, Typecheck & Security Test Suite
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: npm install --no-audit
+
+      - name: Audit production dependencies (fail on high/critical)
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: TypeScript typecheck
+        run: npm run lint
+
+      - name: Production Vite build & bundle secret verification
+        run: npm run build
+
+      - name: Run full security & domain test suite
+        env:
+          NODE_ENV: test
+        run: npx tsx --test src/server/*.test.ts src/lib/**/*.test.ts

@@ -7,7 +7,7 @@ import {
   isStaffAdminRole,
   type SectionAccessEvaluation,
 } from '../lib/domain/sections';
-import type { NavSection, PlatformSectionState } from '../types/kali';
+import type { PlatformModuleKey, PlatformSectionState } from '../types/kali';
 
 interface SectionContextValue {
   sections: PlatformSectionState[];
@@ -17,15 +17,15 @@ interface SectionContextValue {
   previewAsStudent: boolean;
   setPreviewAsStudent: (next: boolean) => void;
   refreshSections: () => Promise<void>;
-  getSection: (key: NavSection) => PlatformSectionState | undefined;
-  isSectionVisibleInNav: (key: NavSection) => boolean;
-  evaluateAccess: (key: NavSection) => SectionAccessEvaluation;
+  getSection: (key: PlatformModuleKey) => PlatformSectionState | undefined;
+  isSectionVisibleInNav: (key: PlatformModuleKey) => boolean;
+  evaluateAccess: (key: PlatformModuleKey) => SectionAccessEvaluation;
 }
 
 const SectionContext = createContext<SectionContextValue | null>(null);
 
 export const SectionProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { user } = useAuth();
+  const { user, lastWsEvent } = useAuth();
   const [sections, setSections] = useState<PlatformSectionState[]>(() => buildDefaultSectionStates());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -50,7 +50,11 @@ export const SectionProvider: React.FC<{ children: React.ReactNode }> = ({ child
       setLoading(true);
       try {
         const res = await fetch('/api/sections', {
-          headers: { 'Content-Type': 'application/json' },
+          cache: 'no-store',
+          headers: {
+            'Content-Type': 'application/json',
+            'Cache-Control': 'no-cache',
+          },
         });
         if (!res.ok) {
           throw new Error(`Unable to refresh section controls (HTTP ${res.status}).`);
@@ -84,13 +88,26 @@ export const SectionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     void refreshSections();
   }, [refreshSections, user?.id]);
 
+  // Live refresh when Super Admin toggles any section or Kali Terminal over WebSockets or local events
+  useEffect(() => {
+    if (lastWsEvent && lastWsEvent.type === 'sections:updated') {
+      void refreshSections();
+    }
+  }, [lastWsEvent, refreshSections]);
+
+  useEffect(() => {
+    const onCustomRefresh = () => void refreshSections();
+    window.addEventListener('kali3977:sections-updated', onCustomRefresh);
+    return () => window.removeEventListener('kali3977:sections-updated', onCustomRefresh);
+  }, [refreshSections]);
+
   const sectionMap = useMemo(
-    () => new Map<NavSection, PlatformSectionState>(sections.map((s) => [s.sectionKey, s])),
+    () => new Map<PlatformModuleKey, PlatformSectionState>(sections.map((s) => [s.sectionKey, s])),
     [sections],
   );
 
   const getSection = useCallback(
-    (key: NavSection) => sectionMap.get(key),
+    (key: PlatformModuleKey) => sectionMap.get(key),
     [sectionMap],
   );
 
@@ -106,7 +123,7 @@ export const SectionProvider: React.FC<{ children: React.ReactNode }> = ({ child
   );
 
   const isSectionVisibleInNav = useCallback(
-    (key: NavSection) => {
+    (key: PlatformModuleKey) => {
       const section = sectionMap.get(key);
       if (!section || !section.isLockable) return true;
       if (isStaff && !previewAsStudent) return true;
@@ -116,7 +133,7 @@ export const SectionProvider: React.FC<{ children: React.ReactNode }> = ({ child
   );
 
   const evaluateAccess = useCallback(
-    (key: NavSection): SectionAccessEvaluation => {
+    (key: PlatformModuleKey): SectionAccessEvaluation => {
       const section = sectionMap.get(key);
       return evaluateSectionAccess({
         section,

@@ -12,24 +12,39 @@ export interface RichTextBlock {
   tokens?: RichTextInlineToken[];
 }
 
+const UNSAFE_URL_CONTROL_OR_OBFUSCATION_RE =
+  /[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/;
+
 export function isSafeExternalUrl(rawUrl: string): boolean {
   if (typeof rawUrl !== 'string') return false;
-  const trimmed = rawUrl.trim();
-  if (!trimmed) return false;
-
-  // Reject control characters or leading protocol-relative URLs
-  if (/[\u0000-\u001F\u007F]/.test(trimmed) || trimmed.startsWith('//')) {
+  if (rawUrl.length === 0 || rawUrl.length > 2048) return false;
+  // Reject leading/trailing whitespace, embedded whitespace, ASCII/C1 control chars,
+  // and invisible bidi/zero-width tricks BEFORE parsing so raw href values cannot
+  // smuggle `java\tscript:`, `\x01javascript:`, or `  javascript:` past validation.
+  if (rawUrl !== rawUrl.trim()) return false;
+  if (UNSAFE_URL_CONTROL_OR_OBFUSCATION_RE.test(rawUrl) || /\s/.test(rawUrl)) {
+    return false;
+  }
+  if (rawUrl.startsWith('//')) {
     return false;
   }
 
   // Allow safe internal CTF artifact download links only
-  if (/^\/api\/ctf\/\d+\/artifact$/.test(trimmed)) {
+  if (/^\/api\/ctf\/\d+\/artifact$/.test(rawUrl)) {
     return true;
   }
 
+  if (!/^https?:\/\//i.test(rawUrl)) {
+    return false;
+  }
+
   try {
-    const parsed = new URL(trimmed);
-    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+    const parsed = new URL(rawUrl);
+    return (
+      (parsed.protocol === 'https:' || parsed.protocol === 'http:') &&
+      Boolean(parsed.hostname) &&
+      parsed.hostname.length <= 253
+    );
   } catch {
     return false;
   }

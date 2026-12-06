@@ -9,6 +9,7 @@ import {
   Calendar,
   Check,
   ChevronDown,
+  Cpu,
   Flag,
   Flame,
   FlaskConical,
@@ -37,7 +38,7 @@ import {
 } from 'lucide-react';
 import { BrandMark } from './BrandMark';
 import { useDialogA11y } from '../hooks/useDialogA11y';
-import type { AppearanceTheme, LayoutPreference, LearningExperience, NavSection, UserProfile } from '../types/kali';
+import type { AppearanceTheme, LayoutPreference, LearningExperience, NavSection, PlatformModuleKey, UserProfile } from '../types/kali';
 import { LAYOUT_OPTIONS } from '../lib/domain/responsive-layout';
 import {
   canShowAdminNav,
@@ -61,6 +62,7 @@ const ICON_MAP: Record<TopNavIconId, React.ComponentType<{ className?: string }>
   'book-open': BookOpen,
   'graduation-cap': GraduationCap,
   library: Library,
+  cpu: Cpu,
   radio: Radio,
   calendar: Calendar,
   history: History,
@@ -82,7 +84,7 @@ export interface TopNavBarProps {
   activeSection: NavSection;
   effectiveRoute: NavSection | 'login';
   activeNavItemKey: string | null;
-  isSectionVisibleInNav: (section: NavSection) => boolean;
+  isSectionVisibleInNav: (section: PlatformModuleKey) => boolean;
   isStaff: boolean;
   previewAsStudent: boolean;
   user: UserProfile | null;
@@ -97,7 +99,7 @@ export interface TopNavBarProps {
   mobileMenuOpen: boolean;
   onSetMobileMenuOpen: (open: boolean) => void;
   onSelectRouteItem: (item: TopNavRouteItem, e?: React.MouseEvent<HTMLAnchorElement>) => void;
-  onSelectActionItem: (actionId: 'terminal' | 'dragon') => void;
+  onSelectActionItem: (actionId: 'terminal') => void;
   onNavigateDirect: (section: NavSection, e?: React.MouseEvent<HTMLAnchorElement>) => void;
   onToggleTerminal: () => void;
   onOpenSearch: () => void;
@@ -668,22 +670,24 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
           {/* Right Utility Controls */}
           <div className="flex items-center gap-1.5 shrink-0">
             {/* Terminal Quick Toggle */}
-            <button
-              type="button"
-              data-testid="topbar-terminal-toggle"
-              onClick={onToggleTerminal}
-              aria-label="Toggle Integrated Workspace Terminal"
-              aria-pressed={terminalOpen}
-              aria-keyshortcuts="Control+` Control+Shift+T"
-              title="Integrated Workspace Terminal (Ctrl+`)"
-              className={`hidden sm:inline-flex items-center justify-center rounded-lg border p-2 shrink-0 min-h-[38px] min-w-[38px] transition-colors ${
-                terminalOpen
-                  ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                  : 'border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface text-slate-700 dark:text-slate-200 hover:border-emerald-500/40 hover:bg-slate-100 dark:hover:bg-kali-elevated'
-              }`}
-            >
-              <Terminal className="h-4 w-4 shrink-0" aria-hidden="true" />
-            </button>
+            {isSectionVisibleInNav('terminal') && (
+              <button
+                type="button"
+                data-testid="topbar-terminal-toggle"
+                onClick={onToggleTerminal}
+                aria-label="Toggle Integrated Workspace Terminal"
+                aria-pressed={terminalOpen}
+                aria-keyshortcuts="Control+` Control+Shift+T"
+                title="Integrated Workspace Terminal (Ctrl+`)"
+                className={`hidden sm:inline-flex items-center justify-center rounded-lg border p-2 shrink-0 min-h-[38px] min-w-[38px] transition-colors ${
+                  terminalOpen
+                    ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                    : 'border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface text-slate-700 dark:text-slate-200 hover:border-emerald-500/40 hover:bg-slate-100 dark:hover:bg-kali-elevated'
+                }`}
+              >
+                <Terminal className="h-4 w-4 shrink-0" aria-hidden="true" />
+              </button>
+            )}
 
             {/* Search (Ctrl+K) */}
             <button

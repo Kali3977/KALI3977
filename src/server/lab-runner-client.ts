@@ -143,10 +143,10 @@ export async function probeExternalRunnerHealth(): Promise<{
       reason: 'External MicroVM runner connected and healthy.',
       status,
     };
-  } catch (err) {
+  } catch {
     return {
       connected: false,
-      reason: `External MicroVM runner unreachable: ${err instanceof Error ? err.message : 'network error'}`,
+      reason: 'External MicroVM runner is currently unreachable.',
       status,
     };
   }

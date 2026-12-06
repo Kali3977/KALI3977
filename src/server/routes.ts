@@ -1,5 +1,5 @@
 import express, { Router } from 'express';
-import { and, desc, eq, ilike, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, desc, eq, ilike, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import {
   achievements,
@@ -63,10 +63,19 @@ import {
   ensurePlatformSectionsSeeded,
   getPlatformSections,
   invalidateSectionCache,
+  isSectionEnabledForRole,
   requireSectionEnabled,
   syncLegacyControlsFromSection,
   syncSectionFromLegacyToggle,
 } from '../middleware/section-guard.ts';
+import {
+  canViewPlayerPii,
+  sanitizePublicDisplayName,
+  sanitizePublicHandle,
+  toAdminUserDetailPayload,
+  toAdminUserListRow,
+  toPublicLeaderboardRow,
+} from '../lib/domain/player-privacy.ts';
 import {
   deriveSectionFlags,
   getSectionDefinition,
@@ -115,7 +124,12 @@ import {
   evaluateActivityStreak,
   getEffectiveStreakInfo,
 } from '../lib/domain/streak.ts';
-import { createTerminalRouter } from './terminal-routes.ts';
+import {
+  createTerminalRouter,
+  defaultTerminalManager,
+  syncTerminalPolicyEnabled,
+  TERMINAL_DISABLED_MESSAGE,
+} from './terminal-routes.ts';
 import {
   getDefaultCharacterStudioConfig,
   resolveEvolutionStageFromXp,
@@ -158,6 +172,7 @@ import {
 } from '../lib/domain/cvss4.ts';
 import {
   buildTotpOtpAuthUri,
+  constantTimeEqualString,
   detectSuspiciousInput,
   generateSecureCode,
   generateTotpSecret,
@@ -220,12 +235,28 @@ import {
   createDashboardRouter,
   createDashboardStudioAdminRouter,
 } from './dashboard-routes.ts';
+import { createAnalyticsRouter } from './analytics-routes.ts';
 import { getPublicPresenceState, handleUserSessionsRevoked } from './presence-store.ts';
 import {
   getExternalRunnerConfigStatus,
   getFutureRunnerArchitecturePlan,
 } from './lab-runner-client.ts';
-import { checkSharedRateLimit, resetSharedRateLimit } from './rate-limit-store.ts';
+import {
+  checkSharedRateLimit,
+  checkUserAndIpRateLimit,
+  getTrustedClientIp,
+  resetSharedRateLimit,
+} from './rate-limit-store.ts';
+import {
+  appealBodySchema,
+  arenaJoinBodySchema,
+  chatMessageBodySchema,
+  flagSubmitBodySchema,
+  labVerifyBodySchema,
+  lessonProgressBodySchema,
+  mfaVerifyBodySchema,
+  validateBody,
+} from './validation.ts';
 import crypto from 'node:crypto';
 
 const antiScrapingMonitor = new AntiScrapingMonitor();
@@ -332,6 +363,7 @@ export function createApiRouter(): Router {
 
   // Public section availability state (non-sensitive visibility flags)
   router.get('/sections', async (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
     const sections = await getPlatformSections();
     res.json({
       sections: sections.map((s) => ({
@@ -1575,22 +1607,56 @@ export function createApiRouter(): Router {
 
   router.post('/auth/mfa/enroll', requireAuth, async (req: AuthRequest, res) => {
     const u = req.dbUser!;
+    const enrollRate = await checkUserAndIpRateLimit({
+      namespace: 'mfa:enroll',
+      userId: u.id,
+      ip: getTrustedClientIp(req),
+      userMaxAttempts: 5,
+      ipMaxAttempts: 15,
+      windowMs: 15 * 60_000,
+      lockoutMs: 15 * 60_000,
+    });
+    if (!enrollRate.allowed) {
+      res.setHeader('Retry-After', String(enrollRate.retryAfterSeconds));
+      return res.status(429).json({
+        error: `Too many MFA enrollment attempts. Try again in ${enrollRate.retryAfterSeconds}s.`,
+      });
+    }
+    // Critical anti-bypass guard: an already-enrolled MFA secret CANNOT be overwritten
+    // from a session that has not verified the existing TOTP factor first.
+    if (u.mfaEnabled && !req.sessionMfaVerified) {
+      return res.status(403).json({
+        code: 'auth/mfa-required',
+        error: 'Verify your existing 6-digit TOTP code before rotating or re-enrolling MFA.',
+      });
+    }
     const secret = generateTotpSecret();
     const encryptedSecret = encryptMfaSecret(secret);
     await db
       .update(users)
       .set({ mfaSecret: encryptedSecret, updatedAt: new Date() })
       .where(eq(users.id, u.id));
+    await recordAuditLog({
+      actorId: u.id,
+      actorEmail: u.email,
+      action: u.mfaEnabled ? 'MFA_SECRET_ROTATION_INITIATED' : 'MFA_ENROLLMENT_INITIATED',
+      resourceType: 'user',
+      resourceId: String(u.id),
+      ipAddress: getTrustedClientIp(req),
+    });
     const otpauthUri = buildTotpOtpAuthUri(u.email, secret);
     res.json({ secret, otpauthUri });
   });
 
-  router.post('/auth/mfa/verify', requireAuth, async (req: AuthRequest, res) => {
+  router.post('/auth/mfa/verify', requireAuth, validateBody(mfaVerifyBodySchema), async (req: AuthRequest, res) => {
     const u = req.dbUser!;
-    const mfaBucket = `mfa:verify:${u.id}`;
-    const mfaRate = await checkSharedRateLimit({
-      bucketKey: mfaBucket,
-      maxAttempts: 5,
+    const clientIp = getTrustedClientIp(req);
+    const mfaRate = await checkUserAndIpRateLimit({
+      namespace: 'mfa:verify',
+      userId: u.id,
+      ip: clientIp,
+      userMaxAttempts: 5,
+      ipMaxAttempts: 15,
       windowMs: 5 * 60_000,
       lockoutMs: 15 * 60_000,
     });
@@ -1615,9 +1681,9 @@ export function createApiRouter(): Router {
           : 'Invalid 6-digit TOTP verification code.',
       });
     }
-    await resetSharedRateLimit(mfaBucket);
+    await resetSharedRateLimit(`mfa:verify:u:${u.id}`);
     const wasAlreadyEnabled = Boolean(u.mfaEnabled);
-    // Upgrade legacy plaintext secrets to AEAD ciphertext on verification and record lastUsedStep
+    // Upgrade legacy plaintext or rotated-key secrets to current AEAD ciphertext on verification
     const encryptedSecret = encryptMfaSecret(decryptedSecret);
     await db
       .update(users)
@@ -1637,6 +1703,19 @@ export function createApiRouter(): Router {
         .where(and(eq(userSessions.sessionId, req.sessionId), eq(userSessions.userId, u.id)));
     }
 
+    // Revoke all OTHER active sessions when MFA is newly enabled so pre-MFA hijacked sessions are invalidated
+    if (!wasAlreadyEnabled && req.sessionId) {
+      const otherSessions = await db
+        .update(userSessions)
+        .set({ revoked: true })
+        .where(and(eq(userSessions.userId, u.id), ne(userSessions.sessionId, req.sessionId)))
+        .returning({ sessionId: userSessions.sessionId });
+      for (const s of otherSessions) {
+        handleUserSessionsRevoked(u.id, s.sessionId);
+        disconnectUserSockets(u.id, s.sessionId);
+      }
+    }
+
     if (!wasAlreadyEnabled) {
       await grantAchievementIfMissing(u.id, 'MFA_GUARDIAN');
     }
@@ -1646,7 +1725,7 @@ export function createApiRouter(): Router {
       action: wasAlreadyEnabled ? 'MFA_SESSION_VERIFIED' : 'MFA_ENABLED',
       resourceType: 'user',
       resourceId: String(u.id),
-      ipAddress: req.ip,
+      ipAddress: clientIp,
     });
     res.json({ ok: true, mfaEnabled: true, mfaSessionVerified: true });
   });
@@ -1749,24 +1828,29 @@ export function createApiRouter(): Router {
         return c.visibility === 'public' || viewerIsStaff;
       });
 
-      const visibleUpcomingEvents = visibleComps.slice(0, 5).map((c) => ({
-        id: c.id,
-        slug: c.slug,
-        eventCode: c.eventCode,
-        name: c.name,
-        description: c.description,
-        gameMode: c.gameMode,
-        participationMode: c.participationMode,
-        status: c.status,
-        lifecycleState: c.lifecycleState,
-        registrationStatus: c.registrationStatus,
-        registrationOpen: c.registrationOpen,
-        difficulty: c.difficulty,
-        totalCapacity: c.totalCapacity,
-        startsAt: c.startsAt,
-        endsAt: c.endsAt,
-        timezone: c.timezone,
-      }));
+      const tournamentsEnabledForViewer = (
+        await isSectionEnabledForRole('tournaments', req.dbUser?.role)
+      ).allowed;
+      const visibleUpcomingEvents = tournamentsEnabledForViewer
+        ? visibleComps.slice(0, 5).map((c) => ({
+            id: c.id,
+            slug: c.slug,
+            eventCode: c.eventCode,
+            name: c.name,
+            description: c.description,
+            gameMode: c.gameMode,
+            participationMode: c.participationMode,
+            status: c.status,
+            lifecycleState: c.lifecycleState,
+            registrationStatus: c.registrationStatus,
+            registrationOpen: c.registrationOpen,
+            difficulty: c.difficulty,
+            totalCapacity: c.totalCapacity,
+            startsAt: c.startsAt,
+            endsAt: c.endsAt,
+            timezone: c.timezone,
+          }))
+        : [];
 
       let playerDashboard = null;
       if (req.dbUser) {
@@ -2188,9 +2272,12 @@ export function createApiRouter(): Router {
 
   router.post('/academy/diagnostics/:slug/submit', requireAuth, requireSectionEnabled('academy'), async (req: AuthRequest, res) => {
     const u = req.dbUser!;
-    const diagRate = await checkSharedRateLimit({
-      bucketKey: `academy:diag:${u.id}`,
-      maxAttempts: 8,
+    const diagRate = await checkUserAndIpRateLimit({
+      namespace: 'academy:diag',
+      userId: u.id,
+      ip: getTrustedClientIp(req),
+      userMaxAttempts: 8,
+      ipMaxAttempts: 24,
       windowMs: 10 * 60_000,
     });
     if (!diagRate.allowed) {
@@ -2221,7 +2308,6 @@ export function createApiRouter(): Router {
       return {
         id: q.id,
         isCorrect,
-        correctIndex: q.correctIndex,
         explanation: q.explanation,
       };
     });
@@ -2363,7 +2449,7 @@ export function createApiRouter(): Router {
     res.json({ ok: true, progress: saved });
   });
 
-  router.post('/academy/lessons/:lessonId/progress', requireAuth, requireSectionEnabled('academy'), async (req: AuthRequest, res) => {
+  router.post('/academy/lessons/:lessonId/progress', requireAuth, requireSectionEnabled('academy'), validateBody(lessonProgressBodySchema), async (req: AuthRequest, res) => {
     const u = req.dbUser!;
     const lessonId = parsePositiveIntId(req.params.lessonId);
     if (!lessonId) {
@@ -2386,9 +2472,13 @@ export function createApiRouter(): Router {
     );
 
     if (selectedOption !== null) {
-      const quizRate = await checkSharedRateLimit({
-        bucketKey: `academy:quiz:${u.id}:${lessonId}`,
-        maxAttempts: 15,
+      const quizRate = await checkUserAndIpRateLimit({
+        namespace: 'academy:quiz',
+        userId: u.id,
+        ip: getTrustedClientIp(req),
+        resourceKey: lessonId,
+        userMaxAttempts: 15,
+        ipMaxAttempts: 40,
         windowMs: 60_000,
       });
       if (!quizRate.allowed) {
@@ -2653,15 +2743,19 @@ export function createApiRouter(): Router {
     res.json({ session: updated });
   });
 
-  router.post('/labs/:labId/verify', requireAuth, requireSectionEnabled('labs'), async (req: AuthRequest, res) => {
+  router.post('/labs/:labId/verify', requireAuth, requireSectionEnabled('labs'), validateBody(labVerifyBodySchema), async (req: AuthRequest, res) => {
     const u = req.dbUser!;
     const labId = parsePositiveIntId(req.params.labId);
     if (!labId) {
       return res.status(400).json({ error: 'Invalid lab identifier.' });
     }
-    const labRate = await checkSharedRateLimit({
-      bucketKey: `lab:verify:${u.id}:${labId}`,
-      maxAttempts: 10,
+    const labRate = await checkUserAndIpRateLimit({
+      namespace: 'lab:verify',
+      userId: u.id,
+      ip: getTrustedClientIp(req),
+      resourceKey: labId,
+      userMaxAttempts: 10,
+      ipMaxAttempts: 25,
       windowMs: 60_000,
     });
     if (!labRate.allowed) {
@@ -2950,115 +3044,128 @@ export function createApiRouter(): Router {
     });
   });
 
-  router.get('/ctf/scoreboard', optionalAuth, requireSectionEnabled('ctf'), async (_req: AuthRequest, res) => {
-    const [allUsersRows, correctSolves, allPublishedChallenges] = await Promise.all([
-      db
-        .select({
-          id: users.id,
-          username: users.username,
-          displayName: users.displayName,
-          country: users.country,
-          ctfPoints: users.ctfPoints,
-          xp: users.xp,
-          dailyStreak: users.dailyStreak,
-        })
-        .from(users)
-        .where(eq(users.isBanned, false))
-        .orderBy(desc(users.ctfPoints), desc(users.xp))
-        .limit(100),
-      db
-        .select({
-          id: ctfSubmissions.id,
-          challengeId: ctfSubmissions.challengeId,
-          challengeTitle: ctfChallenges.title,
-          category: ctfChallenges.category,
-          userId: ctfSubmissions.userId,
-          username: users.username,
-          pointsAwarded: ctfSubmissions.pointsAwarded,
-          createdAt: ctfSubmissions.createdAt,
-        })
-        .from(ctfSubmissions)
-        .innerJoin(users, eq(ctfSubmissions.userId, users.id))
-        .innerJoin(ctfChallenges, eq(ctfSubmissions.challengeId, ctfChallenges.id))
-        .where(eq(ctfSubmissions.isCorrect, true))
-        .orderBy(ctfSubmissions.createdAt),
-      db
-        .select({ count: sql<number>`count(*)::int` })
-        .from(ctfChallenges)
-        .where(and(eq(ctfChallenges.published, true), isNull(ctfChallenges.cyberWarDifficulty))),
-    ]);
+  router.get(
+    '/ctf/scoreboard',
+    optionalAuth,
+    requireSectionEnabled('ctf'),
+    requireSectionEnabled('leaderboard'),
+    async (_req: AuthRequest, res) => {
+      const [allUsersRows, correctSolves, allPublishedChallenges] = await Promise.all([
+        db
+          .select({
+            id: users.id,
+            username: users.username,
+            displayName: users.displayName,
+            country: users.country,
+            ctfPoints: users.ctfPoints,
+            xp: users.xp,
+            dailyStreak: users.dailyStreak,
+          })
+          .from(users)
+          .where(and(eq(users.isBanned, false), eq(users.profileVisibility, 'public')))
+          .orderBy(desc(users.ctfPoints), desc(users.xp))
+          .limit(100),
+        db
+          .select({
+            id: ctfSubmissions.id,
+            challengeId: ctfSubmissions.challengeId,
+            challengeTitle: ctfChallenges.title,
+            category: ctfChallenges.category,
+            userId: ctfSubmissions.userId,
+            username: users.username,
+            pointsAwarded: ctfSubmissions.pointsAwarded,
+            createdAt: ctfSubmissions.createdAt,
+          })
+          .from(ctfSubmissions)
+          .innerJoin(users, eq(ctfSubmissions.userId, users.id))
+          .innerJoin(ctfChallenges, eq(ctfSubmissions.challengeId, ctfChallenges.id))
+          .where(
+            and(
+              eq(ctfSubmissions.isCorrect, true),
+              eq(users.isBanned, false),
+              eq(users.profileVisibility, 'public'),
+            ),
+          )
+          .orderBy(ctfSubmissions.createdAt),
+        db
+          .select({ count: sql<number>`count(*)::int` })
+          .from(ctfChallenges)
+          .where(and(eq(ctfChallenges.published, true), isNull(ctfChallenges.cyberWarDifficulty))),
+      ]);
 
-    const firstBloodMap = resolveFirstBloodMap(correctSolves);
-    const firstBloodCountByUser = new Map<number, number>();
-    for (const fb of firstBloodMap.values()) {
-      firstBloodCountByUser.set(fb.userId, (firstBloodCountByUser.get(fb.userId) || 0) + 1);
-    }
+      const firstBloodMap = resolveFirstBloodMap(correctSolves);
+      const firstBloodCountByUser = new Map<number, number>();
+      for (const fb of firstBloodMap.values()) {
+        firstBloodCountByUser.set(fb.userId, (firstBloodCountByUser.get(fb.userId) || 0) + 1);
+      }
 
-    const solvesByUser = new Map<number, Array<{ challengeId: number; challengeTitle: string; category: string; solvedAt: Date; isFirstBlood: boolean }>>();
-    for (const s of correctSolves) {
-      const fb = firstBloodMap.get(s.challengeId);
-      const isFb = Boolean(fb && fb.userId === s.userId && fb.solvedAt === s.createdAt.toISOString());
-      if (!solvesByUser.has(s.userId)) solvesByUser.set(s.userId, []);
-      solvesByUser.get(s.userId)!.push({
-        challengeId: s.challengeId,
-        challengeTitle: s.challengeTitle,
-        category: normalizeCtfCategory(s.category),
-        solvedAt: s.createdAt,
-        isFirstBlood: isFb,
-      });
-    }
-
-    const entries = allUsersRows
-      .filter((u) => u.ctfPoints > 0 || (solvesByUser.get(u.id)?.length || 0) > 0 || u.xp > 0)
-      .map((u, idx) => {
-        const userSolves = solvesByUser.get(u.id) || [];
-        const uniqueSolved = new Set(userSolves.map((x) => x.challengeId)).size;
-        const recentSolves = [...userSolves]
-          .sort((a, b) => b.solvedAt.getTime() - a.solvedAt.getTime())
-          .slice(0, 4);
-        const lastSolveAt = recentSolves[0]?.solvedAt || null;
-        return {
-          rank: idx + 1,
-          userId: u.id,
-          username: u.username,
-          displayName: u.displayName,
-          country: u.country || 'Global',
-          ctfPoints: u.ctfPoints,
-          xp: u.xp,
-          solvedCount: uniqueSolved,
-          firstBloodCount: firstBloodCountByUser.get(u.id) || 0,
-          lastSolveAt,
-          recentSolves,
-        };
-      })
-      .sort((a, b) => b.ctfPoints - a.ctfPoints || b.solvedCount - a.solvedCount || b.xp - a.xp)
-      .map((e, i) => ({ ...e, rank: i + 1 }));
-
-    const recentFeed = [...correctSolves]
-      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
-      .slice(0, 15)
-      .map((s) => {
+      const solvesByUser = new Map<number, Array<{ challengeId: number; challengeTitle: string; category: string; solvedAt: Date; isFirstBlood: boolean }>>();
+      for (const s of correctSolves) {
         const fb = firstBloodMap.get(s.challengeId);
-        return {
-          id: s.id,
+        const isFb = Boolean(fb && fb.userId === s.userId && fb.solvedAt === s.createdAt.toISOString());
+        if (!solvesByUser.has(s.userId)) solvesByUser.set(s.userId, []);
+        solvesByUser.get(s.userId)!.push({
           challengeId: s.challengeId,
           challengeTitle: s.challengeTitle,
           category: normalizeCtfCategory(s.category),
-          username: s.username,
-          pointsAwarded: s.pointsAwarded,
-          isFirstBlood: Boolean(fb && fb.userId === s.userId && fb.solvedAt === s.createdAt.toISOString()),
           solvedAt: s.createdAt,
-        };
-      });
+          isFirstBlood: isFb,
+        });
+      }
 
-    res.json({
-      totalChallenges: allPublishedChallenges[0]?.count ?? 0,
-      topThree: entries.slice(0, 3),
-      entries,
-      recentFeed,
-      updatedAt: new Date().toISOString(),
-    });
-  });
+      const entries = allUsersRows
+        .filter((u) => u.ctfPoints > 0 || (solvesByUser.get(u.id)?.length || 0) > 0 || u.xp > 0)
+        .map((u, idx) => {
+          const userSolves = solvesByUser.get(u.id) || [];
+          const uniqueSolved = new Set(userSolves.map((x) => x.challengeId)).size;
+          const recentSolves = [...userSolves]
+            .sort((a, b) => b.solvedAt.getTime() - a.solvedAt.getTime())
+            .slice(0, 4);
+          const lastSolveAt = recentSolves[0]?.solvedAt || null;
+          const safeUsername = sanitizePublicHandle(u.username, u.id);
+          return {
+            rank: idx + 1,
+            userId: u.id,
+            username: safeUsername,
+            displayName: sanitizePublicDisplayName(u.displayName, safeUsername, u.id),
+            country: u.country || 'Global',
+            ctfPoints: u.ctfPoints,
+            xp: u.xp,
+            solvedCount: uniqueSolved,
+            firstBloodCount: firstBloodCountByUser.get(u.id) || 0,
+            lastSolveAt,
+            recentSolves,
+          };
+        })
+        .sort((a, b) => b.ctfPoints - a.ctfPoints || b.solvedCount - a.solvedCount || b.xp - a.xp)
+        .map((e, i) => ({ ...e, rank: i + 1 }));
+
+      const recentFeed = [...correctSolves]
+        .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+        .slice(0, 15)
+        .map((s) => {
+          const fb = firstBloodMap.get(s.challengeId);
+          return {
+            id: s.id,
+            challengeId: s.challengeId,
+            challengeTitle: s.challengeTitle,
+            category: normalizeCtfCategory(s.category),
+            username: sanitizePublicHandle(s.username, s.userId),
+            pointsAwarded: s.pointsAwarded,
+            isFirstBlood: Boolean(fb && fb.userId === s.userId && fb.solvedAt === s.createdAt.toISOString()),
+            solvedAt: s.createdAt,
+          };
+        });
+
+      res.json({
+        totalChallenges: allPublishedChallenges[0]?.count ?? 0,
+        topThree: entries.slice(0, 3),
+        entries,
+        recentFeed,
+        updatedAt: new Date().toISOString(),
+      });
+    },
+  );
 
   router.get('/ctf/:challengeId', optionalAuth, requireSectionEnabled('ctf'), async (req: AuthRequest, res) => {
     const challengeId = parsePositiveIntId(req.params.challengeId);
@@ -3421,7 +3528,7 @@ export function createApiRouter(): Router {
     res.send(ch.attachmentContent);
   });
 
-  router.post('/ctf/:challengeId/submit', requireAuth, requireSectionEnabled('ctf'), async (req: AuthRequest, res) => {
+  router.post('/ctf/:challengeId/submit', requireAuth, requireSectionEnabled('ctf'), validateBody(flagSubmitBodySchema), async (req: AuthRequest, res) => {
     const u = req.dbUser!;
     const challengeId = parsePositiveIntId(req.params.challengeId);
     if (!challengeId) {
@@ -3432,9 +3539,13 @@ export function createApiRouter(): Router {
       return res.status(400).json({ error: 'Flag submission cannot be empty.' });
     }
 
-    const rate = await checkSharedRateLimit({
-      bucketKey: `ctf:submit:${u.id}:${challengeId}`,
-      maxAttempts: 8,
+    const rate = await checkUserAndIpRateLimit({
+      namespace: 'ctf:submit',
+      userId: u.id,
+      ip: getTrustedClientIp(req),
+      resourceKey: challengeId,
+      userMaxAttempts: 8,
+      ipMaxAttempts: 20,
       windowMs: 60_000,
       lockoutMs: 2 * 60_000,
     });
@@ -4106,7 +4217,8 @@ export function createApiRouter(): Router {
 
   router.get('/arena/lobby/:competitionId', requireAuth, requireSectionEnabled('arena'), async (req: AuthRequest, res) => {
     const u = req.dbUser!;
-    const competitionId = Number(req.params.competitionId);
+    const competitionId = parsePositiveIntId(req.params.competitionId);
+    if (!competitionId) return res.status(400).json({ error: 'Invalid competition ID.' });
 
     const [comp] = await db.select().from(competitions).where(eq(competitions.id, competitionId)).limit(1);
     if (!comp) return res.status(404).json({ error: 'Competition not found.' });
@@ -4184,7 +4296,7 @@ export function createApiRouter(): Router {
     });
   });
 
-  router.post('/arena/join', requireAuth, requireSectionEnabled('arena'), async (req: AuthRequest, res) => {
+  router.post('/arena/join', requireAuth, requireSectionEnabled('arena'), validateBody(arenaJoinBodySchema), async (req: AuthRequest, res) => {
     const u = req.dbUser!;
     if (!u.policyAcknowledgedAt && !req.body.acknowledgePolicy) {
       return res.status(400).json({
@@ -4199,9 +4311,12 @@ export function createApiRouter(): Router {
         .where(eq(users.id, u.id));
     }
 
-    const joinRate = await checkSharedRateLimit({
-      bucketKey: `arena:join:${u.id}`,
-      maxAttempts: 10,
+    const joinRate = await checkUserAndIpRateLimit({
+      namespace: 'arena:join',
+      userId: u.id,
+      ip: getTrustedClientIp(req),
+      userMaxAttempts: 10,
+      ipMaxAttempts: 20,
       windowMs: 60_000,
       lockoutMs: 5 * 60_000,
     });
@@ -4219,8 +4334,16 @@ export function createApiRouter(): Router {
       return res.status(400).json({ error: 'Both a Room Code and a Team Code are required.' });
     }
 
-    const [room] = await db.select().from(rooms).where(eq(rooms.roomCode, roomCode)).limit(1);
-    const [team] = await db.select().from(teams).where(eq(teams.teamCode, teamCode)).limit(1);
+    const [foundRoom] = await db.select().from(rooms).where(eq(rooms.roomCode, roomCode)).limit(1);
+    const [foundTeam] = await db.select().from(teams).where(eq(teams.teamCode, teamCode)).limit(1);
+    const room =
+      foundRoom && constantTimeEqualString(foundRoom.roomCode.toUpperCase(), roomCode)
+        ? foundRoom
+        : undefined;
+    const team =
+      foundTeam && constantTimeEqualString(foundTeam.teamCode.toUpperCase(), teamCode)
+        ? foundTeam
+        : undefined;
 
     let comp = null;
     if (room) {
@@ -4481,11 +4604,14 @@ export function createApiRouter(): Router {
     });
   });
 
-  router.post('/chat/channels/:channelId/messages', requireAuth, requireSectionEnabled('arena'), async (req: AuthRequest, res) => {
+  router.post('/chat/channels/:channelId/messages', requireAuth, requireSectionEnabled('arena'), validateBody(chatMessageBodySchema), async (req: AuthRequest, res) => {
     const u = req.dbUser!;
-    const chatRate = await checkSharedRateLimit({
-      bucketKey: `arena:chat:${u.id}`,
-      maxAttempts: 20,
+    const chatRate = await checkUserAndIpRateLimit({
+      namespace: 'arena:chat',
+      userId: u.id,
+      ip: getTrustedClientIp(req),
+      userMaxAttempts: 20,
+      ipMaxAttempts: 50,
       windowMs: 60_000,
     });
     if (!chatRate.allowed) {
@@ -4605,8 +4731,11 @@ export function createApiRouter(): Router {
 
   router.post('/chat/channels/:channelId/mute', requireAuth, requireSectionEnabled('arena'), async (req: AuthRequest, res) => {
     const u = req.dbUser!;
-    const channelId = Number(req.params.channelId);
-    const targetUserId = Number(req.body.userId);
+    const channelId = parsePositiveIntId(req.params.channelId);
+    const targetUserId = parsePositiveIntId(req.body?.userId);
+    if (!channelId || !targetUserId) {
+      return res.status(400).json({ error: 'Invalid channel ID or target user ID.' });
+    }
     const muted = Boolean(req.body.muted ?? true);
 
     const [ch] = await db.select().from(chatChannels).where(eq(chatChannels.id, channelId)).limit(1);
@@ -4648,7 +4777,8 @@ export function createApiRouter(): Router {
 
   router.post('/chat/messages/:messageId/pin', requireAuth, requireSectionEnabled('arena'), async (req: AuthRequest, res) => {
     const u = req.dbUser!;
-    const messageId = Number(req.params.messageId);
+    const messageId = parsePositiveIntId(req.params.messageId);
+    if (!messageId) return res.status(400).json({ error: 'Invalid message ID.' });
     const [msg] = await db.select().from(chatMessages).where(eq(chatMessages.id, messageId)).limit(1);
     if (!msg) return res.status(404).json({ error: 'Message not found.' });
 
@@ -4687,7 +4817,45 @@ export function createApiRouter(): Router {
 
   router.post('/chat/messages/:messageId/report', requireAuth, requireSectionEnabled('arena'), async (req: AuthRequest, res) => {
     const u = req.dbUser!;
-    const messageId = Number(req.params.messageId);
+    const messageId = parsePositiveIntId(req.params.messageId);
+    if (!messageId) return res.status(400).json({ error: 'Invalid message ID.' });
+    const reportRate = await checkUserAndIpRateLimit({
+      namespace: 'arena:chat-report',
+      userId: u.id,
+      ip: getTrustedClientIp(req),
+      userMaxAttempts: 10,
+      ipMaxAttempts: 25,
+      windowMs: 10 * 60_000,
+    });
+    if (!reportRate.allowed) {
+      res.setHeader('Retry-After', String(reportRate.retryAfterSeconds));
+      return res.status(429).json({ error: `Too many reports. Wait ${reportRate.retryAfterSeconds}s.` });
+    }
+
+    const [msg] = await db.select().from(chatMessages).where(eq(chatMessages.id, messageId)).limit(1);
+    if (!msg) return res.status(404).json({ error: 'Message not found.' });
+    const [ch] = await db.select().from(chatChannels).where(eq(chatChannels.id, msg.channelId)).limit(1);
+    if (!ch) return res.status(404).json({ error: 'Channel not found.' });
+
+    // Prevent cross-channel IDOR: user must have read access to the channel containing this message
+    const memberships = await db
+      .select()
+      .from(teamMembers)
+      .where(and(eq(teamMembers.userId, u.id), eq(teamMembers.removalStatus, 'active')));
+    const teamMem = ch.teamId ? memberships.find((m) => m.teamId === ch.teamId) : undefined;
+    const isCaptain = Boolean(teamMem && (teamMem.roleInTeam === 'captain' || teamMem.roleInTeam === 'deputy'));
+    const access = evaluateChatAccess({
+      channelType: ch.channelType,
+      channelTeamId: ch.teamId,
+      channelEnabled: ch.isEnabled,
+      userRole: u.role as UserRole,
+      userTeamIds: memberships.map((m) => m.teamId),
+      isCaptainOfChannelTeam: isCaptain,
+    });
+    if (!access.allowed) {
+      return res.status(403).json({ error: 'You are not authorized to access or report messages in this channel.' });
+    }
+
     const reason = sanitizeText(String(req.body.reason || 'Inappropriate behavior'), 300);
 
     await db.update(chatMessages).set({ isReported: true }).where(eq(chatMessages.id, messageId));
@@ -4769,13 +4937,48 @@ export function createApiRouter(): Router {
   // =========================================================================
   // 10. COMMUNITY, NOTIFICATIONS, LEADERBOARDS, CERTIFICATE VERIFICATION
   // =========================================================================
-  router.get('/community', optionalAuth, requireSectionEnabled('community'), async (req, res) => {
+  router.get('/community', optionalAuth, requireSectionEnabled('community'), async (req: AuthRequest, res) => {
     const topic = sanitizeText(String(req.query.topic || ''), 40);
+    const view = sanitizeText(String(req.query.view || ''), 30).toLowerCase();
     const q = sanitizeText(String(req.query.q || ''), 80);
+
+    const [discussionsCheck, eventsCheck] = await Promise.all([
+      isSectionEnabledForRole('discussions', req.dbUser?.role),
+      isSectionEnabledForRole('events', req.dbUser?.role),
+    ]);
+    const discussionsEnabled = discussionsCheck.allowed;
+    const eventsEnabled = eventsCheck.allowed;
+
+    const isEventsRequest = topic === 'Weekly Challenges' || view === 'events';
+    if (isEventsRequest && !eventsEnabled) {
+      return res.status(503).json({
+        code: 'SECTION_UNAVAILABLE',
+        sectionKey: 'events',
+        error: 'Community Events are currently unavailable.',
+      });
+    }
+    if (!isEventsRequest && view === 'discussions' && !discussionsEnabled) {
+      return res.status(503).json({
+        code: 'SECTION_UNAVAILABLE',
+        sectionKey: 'discussions',
+        error: 'Community Discussions are currently unavailable.',
+      });
+    }
+    if (!discussionsEnabled && !eventsEnabled) {
+      return res.status(503).json({
+        code: 'SECTION_UNAVAILABLE',
+        sectionKey: 'discussions',
+        error: 'Community Discussions and Events are currently unavailable.',
+      });
+    }
 
     const conditions = [eq(communityPosts.isDeleted, false)];
     if (topic && topic !== 'All') {
       conditions.push(eq(communityPosts.topic, topic));
+    } else if (!eventsEnabled) {
+      conditions.push(ne(communityPosts.topic, 'Weekly Challenges'));
+    } else if (!discussionsEnabled) {
+      conditions.push(eq(communityPosts.topic, 'Weekly Challenges'));
     }
     if (q) {
       conditions.push(
@@ -4823,18 +5026,39 @@ export function createApiRouter(): Router {
             .orderBy(communityReplies.createdAt)
         : [];
 
-    const repliesByPost = new Map<number, typeof replyRows>();
+    const repliesByPost = new Map<
+      number,
+      Array<{
+        id: number;
+        postId: number;
+        authorId: number;
+        body: string;
+        createdAt: Date;
+        authorUsername: string;
+        authorName: string;
+      }>
+    >();
     for (const r of replyRows) {
+      const safeHandle = sanitizePublicHandle(r.authorUsername, r.authorId);
       const arr = repliesByPost.get(r.postId) || [];
-      arr.push(r);
+      arr.push({
+        ...r,
+        authorUsername: safeHandle,
+        authorName: sanitizePublicDisplayName(r.authorName, safeHandle, r.authorId),
+      });
       repliesByPost.set(r.postId, arr);
     }
 
     res.json({
-      posts: posts.map((p) => ({
-        ...p,
-        replies: repliesByPost.get(p.id) || [],
-      })),
+      posts: posts.map((p) => {
+        const safeHandle = sanitizePublicHandle(p.authorUsername, p.authorId);
+        return {
+          ...p,
+          authorUsername: safeHandle,
+          authorName: sanitizePublicDisplayName(p.authorName, safeHandle, p.authorId),
+          replies: repliesByPost.get(p.id) || [],
+        };
+      }),
     });
   });
 
@@ -4845,6 +5069,14 @@ export function createApiRouter(): Router {
       return res.status(503).json({ error: 'Community posting is temporarily paused by administration.' });
     }
     const topic = sanitizeText(String(req.body.topic || 'General'), 40);
+    const targetModule = topic === 'Weekly Challenges' ? 'events' : 'discussions';
+    if (!(await isSectionEnabledForRole(targetModule, u.role)).allowed) {
+      return res.status(503).json({
+        code: 'SECTION_UNAVAILABLE',
+        sectionKey: targetModule,
+        error: `${targetModule === 'events' ? 'Community Events' : 'Discussions'} are currently disabled by administration.`,
+      });
+    }
     const title = sanitizeText(String(req.body.title || ''), 140);
     const body = sanitizeText(String(req.body.body || ''), 2000);
     if (!title || !body) {
@@ -4874,6 +5106,15 @@ export function createApiRouter(): Router {
       .limit(1);
     if (!post) return res.status(404).json({ error: 'Discussion not found.' });
 
+    const targetModule = post.topic === 'Weekly Challenges' ? 'events' : 'discussions';
+    if (!(await isSectionEnabledForRole(targetModule, u.role)).allowed) {
+      return res.status(503).json({
+        code: 'SECTION_UNAVAILABLE',
+        sectionKey: targetModule,
+        error: `${targetModule === 'events' ? 'Community Events' : 'Discussions'} are currently disabled by administration.`,
+      });
+    }
+
     const [reply] = await db
       .insert(communityReplies)
       .values({ postId, authorId: u.id, body })
@@ -4886,6 +5127,14 @@ export function createApiRouter(): Router {
     const id = Number(req.params.id);
     const [existing] = await db.select().from(communityPosts).where(eq(communityPosts.id, id)).limit(1);
     if (!existing || existing.isDeleted) return res.status(404).json({ error: 'Post not found.' });
+    const targetModule = existing.topic === 'Weekly Challenges' ? 'events' : 'discussions';
+    if (!(await isSectionEnabledForRole(targetModule, u.role)).allowed) {
+      return res.status(503).json({
+        code: 'SECTION_UNAVAILABLE',
+        sectionKey: targetModule,
+        error: `${targetModule === 'events' ? 'Community Events' : 'Discussions'} are currently disabled by administration.`,
+      });
+    }
     if (existing.authorId !== u.id && u.role !== 'owner') {
       return res.status(403).json({ error: 'Only the author can edit this post.' });
     }
@@ -4927,8 +5176,18 @@ export function createApiRouter(): Router {
     res.json({ ok: true, report });
   });
 
-  router.post('/community/:id/upvote', requireAuth, requireSectionEnabled('community'), async (req, res) => {
+  router.post('/community/:id/upvote', requireAuth, requireSectionEnabled('community'), async (req: AuthRequest, res) => {
     const id = Number(req.params.id);
+    const [existing] = await db.select({ topic: communityPosts.topic }).from(communityPosts).where(eq(communityPosts.id, id)).limit(1);
+    if (!existing) return res.status(404).json({ error: 'Post not found.' });
+    const targetModule = existing.topic === 'Weekly Challenges' ? 'events' : 'discussions';
+    if (!(await isSectionEnabledForRole(targetModule, req.dbUser?.role)).allowed) {
+      return res.status(503).json({
+        code: 'SECTION_UNAVAILABLE',
+        sectionKey: targetModule,
+        error: `${targetModule === 'events' ? 'Community Events' : 'Discussions'} are currently disabled by administration.`,
+      });
+    }
     const [updated] = await db
       .update(communityPosts)
       .set({ upvotes: sql`${communityPosts.upvotes} + 1` })
@@ -4937,14 +5196,15 @@ export function createApiRouter(): Router {
     res.json({ post: updated });
   });
 
-  router.get('/leaderboards', async (req, res) => {
+  router.get('/leaderboards', optionalAuth, requireSectionEnabled('leaderboard'), async (req: AuthRequest, res) => {
     const limit = clampPaginationLimit(req.query.limit, 25, 25);
-    const [individual, teamBoard, campusBoard] = await Promise.all([
+    const [individualRaw, teamBoard, campusBoard] = await Promise.all([
       db
         .select({
           id: users.id,
           username: users.username,
           displayName: users.displayName,
+          avatarUrl: users.avatarUrl,
           country: users.country,
           xp: users.xp,
           ctfPoints: users.ctfPoints,
@@ -4980,10 +5240,23 @@ export function createApiRouter(): Router {
         .groupBy(campuses.id)
         .orderBy(desc(sql`coalesce(sum(${teams.score}), 0)`)),
     ]);
+    const individual = individualRaw.map((row, idx) => toPublicLeaderboardRow(row, idx + 1));
     res.json({ individual, teams: teamBoard, campuses: campusBoard });
   });
 
   router.get('/certificates/verify/:verificationId', async (req, res) => {
+    const ipRate = await checkSharedRateLimit({
+      bucketKey: `cert:verify:ip:${getTrustedClientIp(req)}`,
+      maxAttempts: 30,
+      windowMs: 5 * 60_000,
+    });
+    if (!ipRate.allowed) {
+      res.setHeader('Retry-After', String(ipRate.retryAfterSeconds));
+      return res.status(429).json({
+        valid: false,
+        error: `Too many certificate verification lookups. Retry in ${ipRate.retryAfterSeconds}s.`,
+      });
+    }
     const verificationId = sanitizeText(String(req.params.verificationId || ''), 80);
     const [row] = await db
       .select({
@@ -5019,8 +5292,22 @@ export function createApiRouter(): Router {
     res.json({ appeals: rows });
   });
 
-  router.post('/appeals', requireAuth, async (req: AuthRequest, res) => {
+  router.post('/appeals', requireAuth, validateBody(appealBodySchema), async (req: AuthRequest, res) => {
     const u = req.dbUser!;
+    const appealRate = await checkUserAndIpRateLimit({
+      namespace: 'appeals:submit',
+      userId: u.id,
+      ip: getTrustedClientIp(req),
+      userMaxAttempts: 5,
+      ipMaxAttempts: 15,
+      windowMs: 60 * 60_000,
+    });
+    if (!appealRate.allowed) {
+      res.setHeader('Retry-After', String(appealRate.retryAfterSeconds));
+      return res.status(429).json({
+        error: `Too many appeal submissions. Wait ${appealRate.retryAfterSeconds}s.`,
+      });
+    }
     const scope = ['platform_suspension', 'platform_ban', 'team_removal', 'competition_removal'].includes(
       String(req.body.scope),
     )
@@ -5050,7 +5337,8 @@ export function createApiRouter(): Router {
 
   router.post('/notifications/:id/read', requireAuth, async (req: AuthRequest, res) => {
     const u = req.dbUser!;
-    const id = Number(req.params.id);
+    const id = parsePositiveIntId(req.params.id);
+    if (!id) return res.status(400).json({ error: 'Invalid notification ID.' });
     await db
       .update(notifications)
       .set({ isRead: true })
@@ -5205,6 +5493,8 @@ export function createApiRouter(): Router {
     requirePermission('admin:view_analytics'),
     async (req: AuthRequest, res) => {
       try {
+      const actor = req.dbUser!;
+      const canSeePlayerPii = canViewPlayerPii(actor);
       const search = sanitizeText(String(req.query.q || ''), 80);
       const today = new Date().toISOString().slice(0, 10);
       const [
@@ -5251,11 +5541,16 @@ export function createApiRouter(): Router {
           .leftJoin(campuses, eq(users.campusId, campuses.id))
           .where(
             search
-              ? or(
-                  ilike(users.email, `%${search}%`),
-                  ilike(users.username, `%${search}%`),
-                  ilike(users.displayName, `%${search}%`),
-                )
+              ? canSeePlayerPii
+                ? or(
+                    ilike(users.email, `%${search}%`),
+                    ilike(users.username, `%${search}%`),
+                    ilike(users.displayName, `%${search}%`),
+                  )
+                : or(
+                    ilike(users.username, `%${search}%`),
+                    ilike(users.displayName, `%${search}%`),
+                  )
               : undefined,
           )
           .orderBy(desc(users.createdAt))
@@ -5453,7 +5748,6 @@ export function createApiRouter(): Router {
         db.select().from(ipViolationReports).orderBy(desc(ipViolationReports.createdAt)).limit(40),
       ]);
 
-      const actor = req.dbUser!;
       const actorRole = actor.role as UserRole;
       const isOwner = actorRole === 'owner';
       const assignedEventIds =
@@ -5508,6 +5802,7 @@ export function createApiRouter(): Router {
           canManageUsers,
           canViewSecurity,
           canManageSettings,
+          canViewPlayerPii: canSeePlayerPii,
         },
         metrics: {
           totalUsers: canManageUsers ? userCountRow[0]?.count ?? 0 : scopedParticipants.length,
@@ -5526,10 +5821,15 @@ export function createApiRouter(): Router {
           openIpReports: allIpReports.filter((r) => r.status === 'open' || r.status === 'under_review' || r.status === 'disputed').length,
         },
         users: canManageUsers
-          ? allUsers.map((u) => ({
-              ...u,
-              activeSessionsCount: sessCountMap.get(u.id) ?? 0,
-            }))
+          ? allUsers.map((u) =>
+              toAdminUserListRow(
+                {
+                  ...u,
+                  activeSessionsCount: sessCountMap.get(u.id) ?? 0,
+                },
+                actor,
+              ),
+            )
           : [],
         competitions: scopedComps,
         rooms: scopedRooms,
@@ -5537,9 +5837,18 @@ export function createApiRouter(): Router {
           ...t,
           memberCount: tmCountMap.get(t.id) ?? 0,
         })),
-        participants: scopedParticipants,
+        participants: scopedParticipants.map((p) => ({
+          ...p,
+          username: sanitizePublicHandle(p.username, p.userId),
+          email: canSeePlayerPii ? p.email : null,
+        })),
         campuses: allCampuses,
-        campusVerificationRequests: canManageUsers ? campusVerifRows : [],
+        campusVerificationRequests: canManageUsers
+          ? campusVerifRows.map((row) => ({
+              ...row,
+              userEmail: canSeePlayerPii ? row.userEmail : null,
+            }))
+          : [],
         courses: allCourses.map((c) => ({
           ...c,
           lessons: allLessons.filter((l) => l.courseId === c.id),
@@ -5550,12 +5859,24 @@ export function createApiRouter(): Router {
         tournaments: allTournaments,
         chatChannels: allChannels,
         reportedMessages,
-        loginHistory: canViewSecurity ? recentLogins : [],
+        loginHistory: canViewSecurity
+          ? recentLogins.map((entry) => ({
+              ...entry,
+              userEmail: canSeePlayerPii ? entry.userEmail : null,
+              ipAddress: canSeePlayerPii ? entry.ipAddress : null,
+            }))
+          : [],
         auditLogs: canViewSecurity || assignedEventIds.length > 0 ? scopedLogs : [],
         securityReports: reports,
         ipViolationReports: canViewSecurity ? allIpReports : [],
-        appeals: allAppeals,
-        certificates: allCerts,
+        appeals: allAppeals.map((a) => ({
+          ...a,
+          userEmail: canSeePlayerPii ? a.userEmail : null,
+        })),
+        certificates: allCerts.map((c) => ({
+          ...c,
+          recipientEmail: canSeePlayerPii ? c.recipientEmail : null,
+        })),
         settings: canManageSettings ? settings[0]?.valueJson ?? {} : {},
         permissionsMatrix: canManageSettings ? permRow[0]?.valueJson ?? {} : {},
         securityPosture: canViewSecurity
@@ -5698,19 +6019,39 @@ export function createApiRouter(): Router {
             .limit(12),
         ]);
 
-        return res.json({
-          user: target,
-          stats: {
-            solvedChallenges: ctfSolvedRow[0]?.count ?? 0,
-            completedLessons: lessonsCompletedRow[0]?.count ?? 0,
-            completedLabs: labsCompletedRow[0]?.count ?? 0,
-            activeSessions: sessionsRows.filter((s) => !s.revoked).length,
+        const actor = req.dbUser!;
+        const piiAllowed = canViewPlayerPii(actor);
+        const safePayload = toAdminUserDetailPayload(
+          {
+            user: target,
+            stats: {
+              solvedChallenges: ctfSolvedRow[0]?.count ?? 0,
+              completedLessons: lessonsCompletedRow[0]?.count ?? 0,
+              completedLabs: labsCompletedRow[0]?.count ?? 0,
+              activeSessions: sessionsRows.filter((s) => !s.revoked).length,
+            },
+            sessions: sessionsRows,
+            loginHistory: loginsRows,
+            memberships: membershipsRows,
+            recentAudit: recentAuditRows,
           },
-          sessions: sessionsRows,
-          loginHistory: loginsRows,
-          memberships: membershipsRows,
-          recentAudit: recentAuditRows,
+          actor,
+        );
+
+        await recordAuditLog({
+          actorId: actor.id,
+          actorEmail: actor.email,
+          action: 'ADMIN_VIEWED_PLAYER_DETAILS',
+          resourceType: 'user',
+          resourceId: String(targetId),
+          newStateJson: {
+            viewerRole: actor.role,
+            piiIncluded: piiAllowed,
+          },
+          ipAddress: req.ip,
         });
+
+        return res.json(safePayload);
       } catch (err) {
         logStructuredError('admin.user_detail_failed', err);
         return res.status(500).json({ error: 'Unable to load user details right now.' });
@@ -5741,16 +6082,34 @@ export function createApiRouter(): Router {
         ? req.body.eventIds.filter((n: unknown) => typeof n === 'number')
         : [];
       const expiresAt = typeof req.body.expiresAt === 'string' ? req.body.expiresAt : null;
+      const allowPlayerPii =
+        targetRole === 'event_admin' && actor.role === 'owner'
+          ? Boolean(req.body.allowPlayerPii)
+          : false;
 
       const [updated] = await db
         .update(users)
         .set({
           role: targetRole,
-          permissionsJson: { eventIds, expiresAt },
+          permissionsJson: {
+            eventIds,
+            expiresAt,
+            ...(allowPlayerPii ? { allowPlayerPii: true } : {}),
+          },
           updatedAt: new Date(),
         })
         .where(eq(users.id, targetId))
-        .returning();
+        .returning({
+          id: users.id,
+          email: users.email,
+          username: users.username,
+          displayName: users.displayName,
+          role: users.role,
+          permissionsJson: users.permissionsJson,
+          isSuspended: users.isSuspended,
+          isBanned: users.isBanned,
+          updatedAt: users.updatedAt,
+        });
 
       await recordAuditLog({
         actorId: actor.id,
@@ -5759,7 +6118,7 @@ export function createApiRouter(): Router {
         resourceType: 'user',
         resourceId: String(targetId),
         previousStateJson: { role: target.role },
-        newStateJson: { role: targetRole, eventIds, expiresAt },
+        newStateJson: { role: targetRole, eventIds, expiresAt, allowPlayerPii },
         ipAddress: req.ip,
       });
 
@@ -5790,7 +6149,20 @@ export function createApiRouter(): Router {
             ? { isSuspended: true, suspensionReason: reason }
             : { isSuspended: false, isBanned: false, suspensionReason: null };
 
-      const [updated] = await db.update(users).set(patch).where(eq(users.id, targetId)).returning();
+      const [updated] = await db
+        .update(users)
+        .set(patch)
+        .where(eq(users.id, targetId))
+        .returning({
+          id: users.id,
+          username: users.username,
+          displayName: users.displayName,
+          role: users.role,
+          isSuspended: users.isSuspended,
+          isBanned: users.isBanned,
+          suspensionReason: users.suspensionReason,
+          updatedAt: users.updatedAt,
+        });
       if (action === 'ban' || action === 'suspend' || action === 'revoke_sessions') {
         await db.update(userSessions).set({ revoked: true }).where(eq(userSessions.userId, targetId));
         handleUserSessionsRevoked(targetId);
@@ -6857,7 +7229,10 @@ export function createApiRouter(): Router {
         newStateJson: { published: updated?.published, difficulty: updated?.difficulty },
         ipAddress: req.ip,
       });
-      res.json({ challenge: updated });
+      const sanitizedUpdated = updated
+        ? (({ flagHash: _flagHash, ...rest }) => rest)(updated)
+        : null;
+      res.json({ challenge: sanitizedUpdated });
     },
   );
 
@@ -7107,6 +7482,7 @@ export function createApiRouter(): Router {
     requireAuth,
     requirePermission('admin:view_analytics'),
     async (_req, res) => {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
       await ensurePlatformSectionsSeeded();
       const [sections, sectionAuditLogs] = await Promise.all([
         getPlatformSections(true),
@@ -7121,9 +7497,14 @@ export function createApiRouter(): Router {
             createdAt: auditLogs.createdAt,
           })
           .from(auditLogs)
-          .where(eq(auditLogs.resourceType, 'platform_section'))
+          .where(
+            or(
+              eq(auditLogs.resourceType, 'platform_section'),
+              eq(auditLogs.resourceType, 'integrated_terminal'),
+            ),
+          )
           .orderBy(desc(auditLogs.createdAt))
-          .limit(30),
+          .limit(35),
       ]);
 
       res.json({
@@ -7167,6 +7548,15 @@ export function createApiRouter(): Router {
 
       await syncLegacyControlsFromSection({ sectionKey: 'mentor', enabled: flags.enabledStatus, actorId: actor.id });
       await syncLegacyControlsFromSection({ sectionKey: 'community', enabled: flags.enabledStatus, actorId: actor.id });
+      await syncTerminalPolicyEnabled({ enabled: flags.enabledStatus, actorId: actor.id });
+      if (!flags.enabledStatus) {
+        await defaultTerminalManager.enforceTerminalDisabled({
+          actorId: actor.id,
+          actorEmail: actor.email,
+          ipAddress: req.ip,
+          reason: statusMessage || TERMINAL_DISABLED_MESSAGE,
+        });
+      }
       invalidateSectionCache();
 
       await recordAuditLog({
@@ -7180,6 +7570,13 @@ export function createApiRouter(): Router {
       });
 
       const sections = await getPlatformSections(true);
+      broadcastPublicEvent('sections:updated', {
+        sectionKey: 'bulk',
+        action,
+        enabledStatus: flags.enabledStatus,
+        displayStatus: flags.displayStatus,
+        updatedAt: new Date().toISOString(),
+      });
       res.json({ ok: true, sections });
     },
   );
@@ -7227,18 +7624,41 @@ export function createApiRouter(): Router {
           ? sanitizeText(req.body.statusMessage, 240)
           : existing?.statusMessage ?? '';
 
+      const now = new Date();
       const [updated] = await db
-        .update(platformSections)
-        .set({
+        .insert(platformSections)
+        .values({
+          sectionKey: def.sectionKey,
+          sectionName: def.sectionName,
+          description: def.description,
+          category: def.category,
+          isLockable: def.isLockable,
           enabledStatus: flags.enabledStatus,
           displayStatus: flags.displayStatus,
           maintenanceStatus: flags.maintenanceStatus,
           statusMessage,
+          sortOrder: def.sortOrder,
           updatedById: actor.id,
           updatedByEmail: actor.email,
-          updatedAt: new Date(),
+          updatedAt: now,
         })
-        .where(eq(platformSections.sectionKey, sectionKey))
+        .onConflictDoUpdate({
+          target: platformSections.sectionKey,
+          set: {
+            sectionName: def.sectionName,
+            description: def.description,
+            category: def.category,
+            isLockable: def.isLockable,
+            enabledStatus: flags.enabledStatus,
+            displayStatus: flags.displayStatus,
+            maintenanceStatus: flags.maintenanceStatus,
+            statusMessage,
+            sortOrder: def.sortOrder,
+            updatedById: actor.id,
+            updatedByEmail: actor.email,
+            updatedAt: now,
+          },
+        })
         .returning();
 
       await syncLegacyControlsFromSection({
@@ -7246,6 +7666,35 @@ export function createApiRouter(): Router {
         enabled: flags.enabledStatus,
         actorId: actor.id,
       });
+
+      let terminatedTerminalSessions = 0;
+      if (sectionKey === 'terminal') {
+        await syncTerminalPolicyEnabled({ enabled: flags.enabledStatus, actorId: actor.id });
+        if (!flags.enabledStatus) {
+          const termRes = await defaultTerminalManager.enforceTerminalDisabled({
+            actorId: actor.id,
+            actorEmail: actor.email,
+            ipAddress: req.ip,
+            reason: statusMessage || TERMINAL_DISABLED_MESSAGE,
+          });
+          terminatedTerminalSessions = termRes.terminatedCount;
+        }
+        await recordAuditLog({
+          actorId: actor.id,
+          actorEmail: actor.email,
+          action: flags.enabledStatus ? 'TERMINAL_ACCESS_ENABLED' : 'TERMINAL_ACCESS_DISABLED',
+          resourceType: 'integrated_terminal',
+          resourceId: 'terminal',
+          previousStateJson: existing ? { enabledStatus: existing.enabledStatus } : null,
+          newStateJson: {
+            enabledStatus: flags.enabledStatus,
+            displayStatus: flags.displayStatus,
+            terminatedTerminalSessions,
+          },
+          ipAddress: req.ip,
+        });
+      }
+
       invalidateSectionCache();
 
       await recordAuditLog({
@@ -7267,12 +7716,19 @@ export function createApiRouter(): Router {
           displayStatus: flags.displayStatus,
           maintenanceStatus: flags.maintenanceStatus,
           statusMessage,
+          ...(sectionKey === 'terminal' ? { terminatedTerminalSessions } : {}),
         },
         ipAddress: req.ip,
       });
 
       const sections = await getPlatformSections(true);
-      res.json({ ok: true, section: updated, sections });
+      broadcastPublicEvent('sections:updated', {
+        sectionKey,
+        enabledStatus: flags.enabledStatus,
+        displayStatus: flags.displayStatus,
+        updatedAt: now.toISOString(),
+      });
+      res.json({ ok: true, section: updated, sections, terminatedTerminalSessions });
     },
   );
 
@@ -8015,6 +8471,9 @@ export function createApiRouter(): Router {
 
   // Mount Isolated Integrated Terminal Router (/api/terminal/*)
   router.use('/terminal', createTerminalRouter());
+
+  // Mount Interactive 3D Progress & Analytics Router (/api/analytics/*)
+  router.use('/analytics', createAnalyticsRouter());
 
   return router;
 }

@@ -33,6 +33,7 @@ import { AppearanceThemeDefaultsCard } from './AppearanceThemeDefaultsCard';
 import { ManageDefaultsAdminPanel } from './ManageDefaultsAdminPanel';
 import { CyberWarOpsAdmin } from './cyber-war/CyberWarOpsAdmin';
 import { FeatureControlsAdminPanel } from './FeatureControlsAdminPanel';
+import { isSafeExternalUrl } from '../lib/domain/rich-text';
 import { CharacterStudioAdminPanel } from './character/CharacterStudioAdminPanel';
 import { DashboardStudioAdminPanel } from './dashboard/DashboardStudioAdminPanel';
 import { MaintenanceAdminPanel } from './MaintenanceAdminPanel';
@@ -1065,7 +1066,7 @@ export const OwnerControlCentre: React.FC = () => {
                 { id: 'overview', label: 'A. Dashboard', allowed: true },
                 { id: 'users', label: 'B. Users & Roles', allowed: canManageUsers },
                 { id: 'feature_controls', label: 'P. Feature Controls', allowed: isOwner },
-                { id: 'character_studio', label: 'Q. 3D Character Studio', allowed: isOwner },
+                { id: 'character_studio', label: 'Q. 3D Progress Analytics', allowed: isOwner },
                 { id: 'dashboard_studio', label: 'R. Dashboard HUD Studio', allowed: isOwner },
                 { id: 'maintenance', label: 'S. Maintenance Mode', allowed: isOwner },
                 { id: 'admin_premium', label: 'T. Admin Premium Mode', allowed: isOwner },
@@ -3640,7 +3641,7 @@ export const OwnerControlCentre: React.FC = () => {
                         <strong>Counter-Notice:</strong> {ipRep.counterNoticeText}
                       </p>
                     )}
-                    {ipRep.evidenceUrl && ipRep.evidenceUrl.startsWith('https://') && (
+                    {ipRep.evidenceUrl && isSafeExternalUrl(ipRep.evidenceUrl) && (
                       <a
                         href={ipRep.evidenceUrl}
                         target="_blank"

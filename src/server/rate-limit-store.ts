@@ -160,3 +160,62 @@ export async function resetSharedRateLimit(bucketKey: string): Promise<void> {
     // Ignore cleanup errors
   }
 }
+
+/**
+ * Resolves the real client IP via Express `req.ip` (which respects `app.set('trust proxy', 1)`
+ * behind Cloud Run's Google Front End load balancer and ignores client-spoofed left-most
+ * X-Forwarded-For entries). Never reads raw X-Forwarded-For directly.
+ */
+export function getTrustedClientIp(req: { ip?: string; socket?: { remoteAddress?: string } }): string {
+  const raw = (req.ip || req.socket?.remoteAddress || 'unknown').trim();
+  const normalized = raw.startsWith('::ffff:') ? raw.slice(7) : raw;
+  return normalized.replace(/[^a-zA-Z0-9.:_-]/g, '').slice(0, 64) || 'unknown';
+}
+
+/**
+ * Enforces rate limiting on BOTH per-user (or per-user+resource) AND per-real-client-IP
+ * buckets so attackers cannot bypass lockouts by rotating accounts or spoofing headers.
+ */
+export async function checkUserAndIpRateLimit(params: {
+  namespace: string;
+  userId?: number | null;
+  ip: string;
+  resourceKey?: string | number;
+  userMaxAttempts: number;
+  ipMaxAttempts: number;
+  windowMs: number;
+  lockoutMs?: number;
+}): Promise<SharedRateLimitResult & { limitedBy?: 'user' | 'ip' }> {
+  const suffix = params.resourceKey !== undefined ? `:${params.resourceKey}` : '';
+  const ipBucket = `${params.namespace}:ip:${params.ip}${suffix}`;
+  const ipCheck = await checkSharedRateLimit({
+    bucketKey: ipBucket,
+    maxAttempts: params.ipMaxAttempts,
+    windowMs: params.windowMs,
+    lockoutMs: params.lockoutMs,
+  });
+  if (!ipCheck.allowed) {
+    return { ...ipCheck, limitedBy: 'ip' };
+  }
+
+  if (params.userId !== undefined && params.userId !== null) {
+    const userBucket = `${params.namespace}:u:${params.userId}${suffix}`;
+    const userCheck = await checkSharedRateLimit({
+      bucketKey: userBucket,
+      maxAttempts: params.userMaxAttempts,
+      windowMs: params.windowMs,
+      lockoutMs: params.lockoutMs,
+    });
+    if (!userCheck.allowed) {
+      return { ...userCheck, limitedBy: 'user' };
+    }
+    return {
+      allowed: true,
+      remaining: Math.min(ipCheck.remaining, userCheck.remaining),
+      retryAfterSeconds: 0,
+      locked: false,
+    };
+  }
+
+  return ipCheck;
+}

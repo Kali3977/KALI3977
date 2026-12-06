@@ -11,6 +11,7 @@ import {
   validateTerminalCommandInput,
 } from '../lib/domain/terminal-session.ts';
 import {
+  TERMINAL_DISABLED_MESSAGE,
   defaultTerminalManager,
   type TerminalRuntimeManager,
 } from './terminal-routes.ts';
@@ -146,9 +147,18 @@ export function createTerminalWsServer(
 
   const clients = new Set<TerminalClientState>();
 
-  const unsubscribeEnded = manager.onSessionEnded((endedSessionId, reason) => {
+  const unsubscribeEnded = manager.onSessionEnded((endedSessionId, reason, closeCode) => {
+    const effectiveCode = closeCode ?? 4410;
     for (const c of clients) {
       if (c.sessionId !== endedSessionId) continue;
+      if (effectiveCode === 4403) {
+        sendJson(c.ws, {
+          type: 'error',
+          code: 'TERMINAL_DISABLED',
+          message: reason,
+          fatal: true,
+        });
+      }
       sendJson(c.ws, {
         type: 'session_ended',
         sessionId: endedSessionId,
@@ -162,7 +172,7 @@ export function createTerminalWsServer(
         }
       }
       try {
-        c.ws.close(4410, reason.slice(0, 120));
+        c.ws.close(effectiveCode, reason.slice(0, 120));
       } catch {
         // ignore
       }
@@ -481,6 +491,10 @@ export function createTerminalWsServer(
 
       if (msg.type === 'exec') {
         const policy = await manager.loadPolicy();
+        if (!policy.enabled && state.role !== 'owner') {
+          closeWithError(ws, 4403, 'TERMINAL_DISABLED', TERMINAL_DISABLED_MESSAGE);
+          return;
+        }
         const access = manager.validateSessionAccess({
           sessionId: state.sessionId,
           requesterId: state.userId,
@@ -489,7 +503,12 @@ export function createTerminalWsServer(
           policy,
         });
         if (!access.ok) {
-          const code = access.status === 410 ? 4410 : access.status === 403 ? 4403 : 4404;
+          const code =
+            access.status === 410
+              ? 4410
+              : access.status === 403 || access.status === 503
+                ? 4403
+                : 4404;
           closeWithError(ws, code, access.code, access.error);
           return;
         }
@@ -590,6 +609,11 @@ export function createTerminalWsServer(
       }
 
       if (msg.type === 'interrupt') {
+        const policy = await manager.loadPolicy();
+        if (!policy.enabled && state.role !== 'owner') {
+          closeWithError(ws, 4403, 'TERMINAL_DISABLED', TERMINAL_DISABLED_MESSAGE);
+          return;
+        }
         if (state.upstreamWs && state.upstreamWs.readyState === WebSocket.OPEN) {
           state.upstreamWs.send(JSON.stringify({ type: 'interrupt' }));
           return;
@@ -600,12 +624,21 @@ export function createTerminalWsServer(
           userRole: state.role,
         });
         if (!intRes.ok) {
-          sendJson(ws, { type: 'error', code: intRes.code, message: intRes.error });
+          if (intRes.status === 503 && intRes.code === 'TERMINAL_DISABLED') {
+            closeWithError(ws, 4403, intRes.code, intRes.error);
+          } else {
+            sendJson(ws, { type: 'error', code: intRes.code, message: intRes.error });
+          }
         }
         return;
       }
 
       if (msg.type === 'resize') {
+        const policy = await manager.loadPolicy();
+        if (!policy.enabled && state.role !== 'owner') {
+          closeWithError(ws, 4403, 'TERMINAL_DISABLED', TERMINAL_DISABLED_MESSAGE);
+          return;
+        }
         const cols = typeof msg.cols === 'number' && Number.isFinite(msg.cols) ? Math.max(20, Math.min(300, Math.round(msg.cols))) : 100;
         const rows = typeof msg.rows === 'number' && Number.isFinite(msg.rows) ? Math.max(8, Math.min(120, Math.round(msg.rows))) : 30;
         if (state.upstreamWs && state.upstreamWs.readyState === WebSocket.OPEN) {

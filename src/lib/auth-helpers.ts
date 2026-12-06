@@ -30,6 +30,7 @@ export const VALID_NAV_SECTIONS: readonly NavSection[] = [
   'home',
   'academy',
   'books',
+  'hardware',
   'labs',
   'learn-kali',
   'ctf',
@@ -39,6 +40,7 @@ export const VALID_NAV_SECTIONS: readonly NavSection[] = [
   'mentor',
   'community',
   'career',
+  'analytics',
   'profile',
   'notifications',
   'settings',
@@ -52,7 +54,7 @@ export function isValidNavSection(val: string | null | undefined): val is NavSec
 
 export function parseNavSectionFromHash(hash: string | null | undefined): NavSection | null {
   if (!hash) return null;
-  const cleaned = hash.replace(/^#\/?/, '').split('?')[0].trim();
+  const cleaned = hash.replace(/^#\/?/, '').split('?')[0].split('/')[0].trim().toLowerCase();
   return isValidNavSection(cleaned) ? cleaned : null;
 }
 

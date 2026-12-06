@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import JSZip from 'jszip';
 import type { NextFunction, Request, RequestHandler, Response, Router } from 'express';
-import { getFlagHmacSecret } from './security.ts';
+import { getFlagHmacSecret, getPreviousFlagHmacSecrets } from './security.ts';
 
 /**
  * Strips CR, LF, and non-printable ASCII characters so HTTP response headers
@@ -65,16 +65,47 @@ export function parsePositiveIntId(raw: unknown): number | null {
  */
 const MFA_ENC_PREFIX = 'enc:v1:';
 
+function deriveMfaKeyFromExplicit(rawKey: string): Buffer {
+  return crypto.createHash('sha256').update(`kali3977-mfa-key:${rawKey}`, 'utf8').digest();
+}
+
+function deriveMfaKeyFromFlagSecret(flagSecret: string): Buffer {
+  return crypto
+    .createHmac('sha256', flagSecret)
+    .update('kali3977-mfa-secret-aead-v1', 'utf8')
+    .digest();
+}
+
 function deriveMfaEncryptionKey(explicitKey?: string): Buffer {
   const rawKey = (explicitKey ?? process.env.MFA_ENCRYPTION_KEY ?? '').trim();
   if (rawKey.length >= 16) {
-    return crypto.createHash('sha256').update(`kali3977-mfa-key:${rawKey}`, 'utf8').digest();
+    return deriveMfaKeyFromExplicit(rawKey);
   }
   // Derive deterministic subkey via HMAC-SHA256 from FLAG_HMAC_SECRET when dedicated key is not set
-  return crypto
-    .createHmac('sha256', getFlagHmacSecret())
-    .update('kali3977-mfa-secret-aead-v1', 'utf8')
-    .digest();
+  return deriveMfaKeyFromFlagSecret(getFlagHmacSecret());
+}
+
+function getFallbackMfaDecryptionKeys(): Buffer[] {
+  const keys: Buffer[] = [];
+  const prevExplicit = (process.env.MFA_ENCRYPTION_KEY_PREVIOUS || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 16);
+  for (const s of prevExplicit) {
+    keys.push(deriveMfaKeyFromExplicit(s));
+  }
+  for (const s of getPreviousFlagHmacSecrets()) {
+    keys.push(deriveMfaKeyFromFlagSecret(s));
+  }
+  // If MFA_ENCRYPTION_KEY was newly enabled, allow decrypting records encrypted with current FLAG_HMAC_SECRET
+  if (process.env.MFA_ENCRYPTION_KEY?.trim()) {
+    try {
+      keys.push(deriveMfaKeyFromFlagSecret(getFlagHmacSecret()));
+    } catch {
+      // Ignore if FLAG_HMAC_SECRET unavailable
+    }
+  }
+  return keys;
 }
 
 export function encryptMfaSecret(plaintext: string, explicitKey?: string): string {
@@ -89,6 +120,17 @@ export function encryptMfaSecret(plaintext: string, explicitKey?: string): strin
   return `${MFA_ENC_PREFIX}${iv.toString('base64')}:${tag.toString('base64')}:${encrypted.toString('base64')}`;
 }
 
+function tryDecryptMfaWithKey(iv: Buffer, tag: Buffer, ciphertext: Buffer, key: Buffer): string | null {
+  try {
+    const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
+    decipher.setAuthTag(tag);
+    const decrypted = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+    return decrypted.toString('utf8');
+  } catch {
+    return null;
+  }
+}
+
 export function decryptMfaSecret(stored: string | null | undefined, explicitKey?: string): string | null {
   if (!stored || typeof stored !== 'string') return null;
   if (!stored.startsWith(MFA_ENC_PREFIX)) {
@@ -98,19 +140,21 @@ export function decryptMfaSecret(stored: string | null | undefined, explicitKey?
   const body = stored.slice(MFA_ENC_PREFIX.length);
   const parts = body.split(':');
   if (parts.length !== 3) return null;
-  try {
-    const iv = Buffer.from(parts[0], 'base64');
-    const tag = Buffer.from(parts[1], 'base64');
-    const ciphertext = Buffer.from(parts[2], 'base64');
-    if (iv.length !== 12 || tag.length !== 16) return null;
-    const key = deriveMfaEncryptionKey(explicitKey);
-    const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
-    decipher.setAuthTag(tag);
-    const decrypted = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
-    return decrypted.toString('utf8');
-  } catch {
-    return null;
+  const iv = Buffer.from(parts[0], 'base64');
+  const tag = Buffer.from(parts[1], 'base64');
+  const ciphertext = Buffer.from(parts[2], 'base64');
+  if (iv.length !== 12 || tag.length !== 16) return null;
+
+  const primary = tryDecryptMfaWithKey(iv, tag, ciphertext, deriveMfaEncryptionKey(explicitKey));
+  if (primary) return primary;
+
+  if (explicitKey === undefined) {
+    for (const fallbackKey of getFallbackMfaDecryptionKeys()) {
+      const recovered = tryDecryptMfaWithKey(iv, tag, ciphertext, fallbackKey);
+      if (recovered) return recovered;
+    }
   }
+  return null;
 }
 
 /**
@@ -391,6 +435,11 @@ export function getAllowedHostsFromEnv(extraHosts: string[] = []): Set<string> {
   return allowed;
 }
 
+const KNOWN_APP_CLOUD_RUN_HOSTS = new Set([
+  'ais-dev-yzrsbqxvfpod2bdrnylest-57074968653.asia-east1.run.app',
+  'ais-pre-yzrsbqxvfpod2bdrnylest-57074968653.asia-east1.run.app',
+]);
+
 export function isTrustedProxyHost(
   candidateHost: string | undefined | null,
   opts?: {
@@ -403,13 +452,21 @@ export function isTrustedProxyHost(
   if (!normalized) return false;
   const hostname = normalized.split(':')[0];
 
+  if (KNOWN_APP_CLOUD_RUN_HOSTS.has(hostname)) {
+    return true;
+  }
+
   const allowSet = opts?.allowedHosts ?? getAllowedHostsFromEnv(opts?.upstreamAuthDomain ? [opts.upstreamAuthDomain] : []);
   if (allowSet.has(normalized) || allowSet.has(hostname)) {
     return true;
   }
 
-  // Allow Cloud Run service hostnames only if they match our deployed KALI3977 AI Studio run.app service pattern
-  if (opts?.allowRunAppSubdomainMatch !== false && /^ais-(dev|pre)-[a-z0-9-]+\.[a-z0-9-]+\.run\.app$/.test(hostname)) {
+  // Allow generic ais-(dev|pre)-*.run.app preview hostnames ONLY outside production
+  if (
+    process.env.NODE_ENV !== 'production' &&
+    opts?.allowRunAppSubdomainMatch !== false &&
+    /^ais-(dev|pre)-[a-z0-9-]+\.[a-z0-9-]+\.run\.app$/.test(hostname)
+  ) {
     return true;
   }
 
@@ -433,19 +490,26 @@ export function isAllowedBrowserOrigin(params: {
   }
 
   const originHost = parsedOrigin.host.toLowerCase();
+  const originHostname = parsedOrigin.hostname.toLowerCase();
   const reqHost = normalizeHostHeader(params.requestHost);
   if (reqHost && originHost === reqHost) {
     return true;
   }
 
-  const allowSet = getAllowedHostsFromEnv(params.extraAllowedOrigins ?? []);
-  if (allowSet.has(originHost) || allowSet.has(parsedOrigin.hostname.toLowerCase())) {
+  // Exact deployment Cloud Run hosts for KALI3977 (never a cross-tenant *.run.app wildcard)
+  if (parsedOrigin.protocol === 'https:' && KNOWN_APP_CLOUD_RUN_HOSTS.has(originHostname)) {
     return true;
   }
 
+  const allowSet = getAllowedHostsFromEnv(params.extraAllowedOrigins ?? []);
+  if (allowSet.has(originHost) || allowSet.has(originHostname)) {
+    return true;
+  }
+
+  // Local development origins allowed only in non-production
   if (
-    parsedOrigin.protocol === 'https:' &&
-    /^ais-(dev|pre)-[a-z0-9-]+\.[a-z0-9-]+\.run\.app$/.test(parsedOrigin.hostname.toLowerCase())
+    process.env.NODE_ENV !== 'production' &&
+    (originHostname === 'localhost' || originHostname === '127.0.0.1')
   ) {
     return true;
   }
@@ -565,7 +629,7 @@ export function verifySignedPayloadWithReplayGuard(params: {
  * Structured, secret-redacting security logger for production hygiene.
  */
 const SENSITIVE_LOG_KEY_RE =
-  /^(authorization|cookie|set-cookie|token|idtoken|refreshtoken|password|passwd|secret|mfasecret|apikey|api_key|flaghash|privatekey|x-api-key|x-terminal-runner-token|terminal_runner_auth_token|lab_runner_auth_token)$/i;
+  /^(authorization|cookie|set-cookie|token|idtoken|refreshtoken|password|passwd|secret|mfasecret|mfatoken|totp|apikey|api_key|flag|rawflag|submittedflag|flaghash|privatekey|roomcode|teamcode|staffcode|invitecode|ticket|sessionid|x-api-key|x-terminal-runner-token|terminal_runner_auth_token|lab_runner_auth_token)$/i;
 
 export function redactSensitiveForLogs(value: unknown, depth = 0): unknown {
   if (depth > 4) return '[Truncated]';
@@ -573,7 +637,10 @@ export function redactSensitiveForLogs(value: unknown, depth = 0): unknown {
   if (typeof value === 'string') {
     return value
       .replace(/Bearer\s+[A-Za-z0-9\-._~+/]+=*/gi, 'Bearer [REDACTED]')
-      .replace(/([?&](?:token|key|secret|apikey|api_key)=)[^&\s]+/gi, '$1[REDACTED]')
+      .replace(/([?&](?:token|key|secret|apikey|api_key|ticket)=)[^&\s]+/gi, '$1[REDACTED]')
+      .replace(/\b(?:KALI3977|KALI|CTF|FLAG)\{[^}\r\n]{1,160}\}/gi, '[FLAG_REDACTED]')
+      .replace(/\bAIza[0-9A-Za-z_-]{20,60}\b/g, '[API_KEY_REDACTED]')
+      .replace(/\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g, '[JWT_REDACTED]')
       .slice(0, 500);
   }
   if (value instanceof Error) {

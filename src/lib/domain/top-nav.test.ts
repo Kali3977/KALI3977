@@ -9,7 +9,7 @@ import {
   getVisibleTopNavGroups,
   resolveActiveTopNavState,
 } from './top-nav';
-import type { NavSection } from '../../types/kali';
+import type { PlatformModuleKey } from '../../types/kali';
 
 describe('TOP_NAV_GROUPS structure', () => {
   it('defines the exact 7 primary sections in order', () => {
@@ -23,7 +23,7 @@ describe('TOP_NAV_GROUPS structure', () => {
     const byId = new Map(TOP_NAV_GROUPS.map((g) => [g.id, g.items.map((i) => i.label)]));
     assert.deepEqual(byId.get('home'), []);
     assert.deepEqual(byId.get('play'), ['CTF Challenges', 'Practice Labs', 'Games', 'Arena']);
-    assert.deepEqual(byId.get('learn'), ['Learning Paths', 'Academy', 'Books']);
+    assert.deepEqual(byId.get('learn'), ['Learning Paths', 'Academy', 'Books', 'Hardware Lab']);
     assert.deepEqual(byId.get('compete'), [
       'Live Competitions',
       'Upcoming Competitions',
@@ -36,7 +36,6 @@ describe('TOP_NAV_GROUPS structure', () => {
       'My Profile',
       'My Progress',
       'Achievements',
-      'My Dragon',
       'Career',
     ]);
   });
@@ -44,7 +43,7 @@ describe('TOP_NAV_GROUPS structure', () => {
 
 describe('getVisibleTopNavGroups & permissions', () => {
   it('respects Super Admin module visibility settings and hides empty parent groups', () => {
-    const hidden = new Set<NavSection>(['academy', 'learn-kali', 'books', 'games']);
+    const hidden = new Set<PlatformModuleKey>(['academy', 'learn-kali', 'books', 'hardware', 'games']);
     const groups = getVisibleTopNavGroups({
       isSectionVisibleInNav: (sec) => !hidden.has(sec),
     });
@@ -78,7 +77,7 @@ describe('getVisibleTopNavGroups & permissions', () => {
     assert.ok(mySpace);
     assert.deepEqual(
       mySpace.items.map((i) => i.label),
-      ['My Dragon', 'Career'],
+      ['My Progress', 'Career'],
     );
   });
 });

@@ -4,6 +4,7 @@ export type NavSection =
   | 'home'
   | 'academy'
   | 'books'
+  | 'hardware'
   | 'labs'
   | 'learn-kali'
   | 'ctf'
@@ -13,16 +14,24 @@ export type NavSection =
   | 'mentor'
   | 'community'
   | 'career'
+  | 'analytics'
   | 'profile'
   | 'notifications'
   | 'settings'
   | 'legal'
   | 'admin';
 
+export type PlatformModuleKey =
+  | NavSection
+  | 'terminal'
+  | 'leaderboard'
+  | 'discussions'
+  | 'events';
+
 export type SectionDisplayStatus = 'enabled' | 'disabled' | 'coming_soon' | 'maintenance';
 
 export interface PlatformSectionState {
-  sectionKey: NavSection;
+  sectionKey: PlatformModuleKey;
   sectionName: string;
   description: string;
   category: string;
@@ -70,7 +79,8 @@ export type LandingPageSection =
   | 'arena'
   | 'tournaments'
   | 'community'
-  | 'career';
+  | 'career'
+  | 'analytics';
 
 export type PlatformDefaultsApplyScope =
   | 'new_users_only'

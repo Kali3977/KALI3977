@@ -17,6 +17,7 @@ import { useToast } from '../context/ToastContext';
 import { LoadErrorState, LoadingState } from './LoadingState';
 import { CtfChallengeModal } from './CtfChallengeModal';
 import { AnimatedProgressBar, SkeletonCardGrid } from './ui/MotionPrimitives';
+import { ScrollReveal } from './ui/CyberScrollMotion';
 import {
   CORE_CTF_CATEGORIES,
   CORE_CTF_DIFFICULTIES,
@@ -450,17 +451,22 @@ export const CtfArena: React.FC<CtfArenaProps> = ({
             </div>
           ) : (
             <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-              {filtered.map((ch) => {
+              {filtered.map((ch, idx) => {
                 const coreCategory = mapToCoreCtfCategory(ch.normalizedCategory || ch.category);
                 const tier = normalizeDifficultyTier(ch.difficulty);
                 const xpReward = ch.netPotentialPoints ?? ch.currentPoints;
                 const isBookmarked = Boolean(ch.bookmarked || hasBookmark('ctf', ch.slug));
 
                 return (
-                  <article
+                  <ScrollReveal
                     key={ch.id}
+                    variant="fade-up"
+                    delayMs={(idx % 6) * 40}
+                    className="h-full"
+                  >
+                  <article
                     data-testid={`ctf-card-${ch.id}`}
-                    className={`flex flex-col justify-between rounded-xl border bg-white dark:bg-kali-surface p-5 transition-colors ${
+                    className={`kali-cyber-card flex h-full flex-col justify-between rounded-xl border bg-white dark:bg-kali-surface p-5 transition-colors ${
                       ch.solved
                         ? 'border-emerald-500/45 dark:border-kali-accent/50'
                         : 'border-slate-200 dark:border-kali-border hover:border-emerald-500/50 dark:hover:border-kali-accent/50'
@@ -543,6 +549,7 @@ export const CtfArena: React.FC<CtfArenaProps> = ({
                       </button>
                     </div>
                   </article>
+                  </ScrollReveal>
                 );
               })}
             </div>

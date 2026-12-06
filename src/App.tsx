@@ -31,6 +31,11 @@ import {
 } from './lib/domain/route-guard';
 import { isStaffAdminRole } from './lib/domain/sections';
 import { getBreadcrumbForTopNav, type TopNavRouteItem } from './lib/domain/top-nav';
+import {
+  parseHardwareSlugFromLocation,
+  type HardwareModelId,
+} from './lib/domain/hardware-devices';
+import { getHardwareDeviceBySlug } from './lib/domain/hardware-catalog';
 import type { NavSection } from './types/kali';
 
 const LearningAcademy = lazy(() =>
@@ -41,6 +46,16 @@ const LearnKaliHub = lazy(() =>
 );
 const BooksLibrary = lazy(() =>
   import('./components/BooksLibrary').then((m) => ({ default: m.BooksLibrary })),
+);
+const HardwareLibraryView = lazy(() =>
+  import('./components/hardware/HardwareLibraryView').then((m) => ({
+    default: m.HardwareLibraryView,
+  })),
+);
+const HardwareDeviceDetailView = lazy(() =>
+  import('./components/hardware/HardwareDeviceDetailView').then((m) => ({
+    default: m.HardwareDeviceDetailView,
+  })),
 );
 const CyberLabs = lazy(() =>
   import('./components/CyberLabs').then((m) => ({ default: m.CyberLabs })),
@@ -80,6 +95,11 @@ const LegalIpHub = lazy(() =>
 );
 const OwnerControlCentre = lazy(() =>
   import('./components/OwnerControlCentre').then((m) => ({ default: m.OwnerControlCentre })),
+);
+const ProgressAnalyticsHub = lazy(() =>
+  import('./components/analytics/ProgressAnalyticsHub').then((m) => ({
+    default: m.ProgressAnalyticsHub,
+  })),
 );
 
 type LegalPolicyTab = 'terms' | 'privacy' | 'copyright' | 'aup' | 'report';
@@ -163,8 +183,39 @@ const KaliShell: React.FC = () => {
   >(null);
   const [communityIntent, setCommunityIntent] = useState<CommunityNavigationIntent | null>(null);
   const [learningPathTier, setLearningPathTier] = useState<LearningPathTierId | null>(null);
+  const [selectedHardwareSlug, setSelectedHardwareSlug] = useState<HardwareModelId | null>(() => {
+    if (typeof window !== 'undefined') {
+      return parseHardwareSlugFromLocation(window.location);
+    }
+    return null;
+  });
   const [legalTab, setLegalTab] = useState<LegalPolicyTab>('copyright');
-  const [dragonStudioSignal, setDragonStudioSignal] = useState(0);
+  const [resolvedIsDark, setResolvedIsDark] = useState<boolean>(() => {
+    if (typeof document !== 'undefined') {
+      return document.documentElement.classList.contains('dark');
+    }
+    return true;
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const syncTheme = () => {
+      if (theme === 'dark') {
+        setResolvedIsDark(true);
+      } else if (theme === 'light') {
+        setResolvedIsDark(false);
+      } else {
+        setResolvedIsDark(
+          document.documentElement.classList.contains('dark') ||
+            window.matchMedia('(prefers-color-scheme: dark)').matches,
+        );
+      }
+    };
+    syncTheme();
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    mq.addEventListener?.('change', syncTheme);
+    return () => mq.removeEventListener?.('change', syncTheme);
+  }, [theme]);
 
   // Maintenance status
   const [maintenanceState, setMaintenanceState] = useState<{
@@ -203,6 +254,8 @@ const KaliShell: React.FC = () => {
   useEffect(() => {
     const syncFromLocation = () => {
       const parsed = parseShellRouteFromLocation(window.location);
+      const hwSlug = parseHardwareSlugFromLocation(window.location);
+      setSelectedHardwareSlug(hwSlug);
       if (parsed) {
         setRequestedRoute(parsed);
       } else {
@@ -319,6 +372,7 @@ const KaliShell: React.FC = () => {
       }
       setLoggedOutNotice(false);
       setRequestedRoute(section);
+      setSelectedHardwareSlug(null);
       setActiveNavItemKey(null);
       setMobileMenuOpen(false);
       if (typeof window !== 'undefined') {
@@ -332,6 +386,21 @@ const KaliShell: React.FC = () => {
     [],
   );
 
+  const handleOpenHardwareDevice = useCallback((slug: HardwareModelId) => {
+    setLoggedOutNotice(false);
+    setRequestedRoute('hardware');
+    setSelectedHardwareSlug(slug);
+    setActiveNavItemKey('learn-hardware');
+    setMobileMenuOpen(false);
+    if (typeof window !== 'undefined') {
+      const nextHash = `#hardware/${slug}`;
+      if (window.location.hash !== nextHash) {
+        window.history.pushState(null, '', nextHash);
+      }
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }, []);
+
   const handleSelectRouteItem = useCallback(
     (item: TopNavRouteItem, e?: React.MouseEvent<HTMLAnchorElement>) => {
       if (e) {
@@ -342,6 +411,7 @@ const KaliShell: React.FC = () => {
       }
       setLoggedOutNotice(false);
       setRequestedRoute(item.section);
+      setSelectedHardwareSlug(null);
       setActiveNavItemKey(item.key);
       setMobileMenuOpen(false);
 
@@ -373,19 +443,10 @@ const KaliShell: React.FC = () => {
     [],
   );
 
-  const handleSelectActionItem = useCallback((actionId: 'terminal' | 'dragon') => {
+  const handleSelectActionItem = useCallback((actionId: 'terminal') => {
     setMobileMenuOpen(false);
     if (actionId === 'terminal') {
       setTerminalOpen((prev) => !prev);
-      return;
-    }
-    if (actionId === 'dragon') {
-      setRequestedRoute('home');
-      setActiveNavItemKey('space-dragon');
-      setDragonStudioSignal((n) => n + 1);
-      if (typeof window !== 'undefined' && window.location.hash !== '#home') {
-        window.history.pushState(null, '', '#home');
-      }
     }
   }, []);
 
@@ -439,6 +500,11 @@ const KaliShell: React.FC = () => {
     });
   }, [logout, notify]);
 
+  const activeHardwareDevice = useMemo(
+    () => (activeSection === 'hardware' && selectedHardwareSlug ? getHardwareDeviceBySlug(selectedHardwareSlug) : null),
+    [activeSection, selectedHardwareSlug],
+  );
+
   const breadcrumb = useMemo(
     () =>
       getBreadcrumbForTopNav({
@@ -448,9 +514,11 @@ const KaliShell: React.FC = () => {
     [activeSection, activeNavItemKey],
   );
 
-  const activeSectionTitle = breadcrumb.groupLabel
-    ? `${breadcrumb.groupLabel} · ${breadcrumb.itemLabel}`
-    : breadcrumb.itemLabel;
+  const activeSectionTitle = activeHardwareDevice
+    ? `Hardware Lab · ${activeHardwareDevice.name}`
+    : breadcrumb.groupLabel
+      ? `${breadcrumb.groupLabel} · ${breadcrumb.itemLabel}`
+      : breadcrumb.itemLabel;
 
   const showDesktopNav = effectiveLayout === 'desktop';
 
@@ -521,8 +589,8 @@ const KaliShell: React.FC = () => {
             onOpenOnboarding={() => setOnboardingManualOpen(true)}
             onOpenHelp={() => setSearchModalMode('help')}
             onOpenLearningPath={handleOpenLearningPath}
+            onOpenHardwareDevice={handleOpenHardwareDevice}
             onOpenTerminal={() => setTerminalOpen(true)}
-            openDragonStudioSignal={dragonStudioSignal}
           />
         );
       case 'academy':
@@ -537,6 +605,16 @@ const KaliShell: React.FC = () => {
         return <LearnKaliHub />;
       case 'books':
         return <BooksLibrary />;
+      case 'hardware':
+        return selectedHardwareSlug ? (
+          <HardwareDeviceDetailView
+            slug={selectedHardwareSlug}
+            onBackToLibrary={() => navigateTo('hardware')}
+            onSelectDevice={handleOpenHardwareDevice}
+          />
+        ) : (
+          <HardwareLibraryView onSelectDevice={handleOpenHardwareDevice} />
+        );
       case 'labs':
         return <CyberLabs />;
       case 'ctf':
@@ -559,6 +637,14 @@ const KaliShell: React.FC = () => {
         return <CommunityView navigationIntent={communityIntent} />;
       case 'career':
         return <CareerHubView />;
+      case 'analytics':
+        return (
+          <ProgressAnalyticsHub
+            isDark={resolvedIsDark}
+            onNavigate={navigateTo}
+            onLogin={() => void loginWithGoogle()}
+          />
+        );
       case 'profile':
         return <ProfileView onNavigate={navigateTo} />;
       case 'notifications':
@@ -575,8 +661,8 @@ const KaliShell: React.FC = () => {
             onNavigate={navigateTo}
             onOpenChallenge={handleOpenChallenge}
             onOpenCompetition={handleOpenCompetition}
+            onOpenHardwareDevice={handleOpenHardwareDevice}
             onOpenTerminal={() => setTerminalOpen(true)}
-            openDragonStudioSignal={dragonStudioSignal}
           />
         );
     }
@@ -657,18 +743,34 @@ const KaliShell: React.FC = () => {
                   </>
                 )}
                 <ChevronRight className="h-3.5 w-3.5 opacity-60" aria-hidden="true" />
-                <span className="font-semibold text-slate-900 dark:text-kali-text">
-                  {breadcrumb.itemLabel}
-                </span>
+                {activeHardwareDevice ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => navigateTo('hardware')}
+                      className="hover:text-slate-900 dark:hover:text-kali-text transition-colors"
+                    >
+                      {breadcrumb.itemLabel}
+                    </button>
+                    <ChevronRight className="h-3.5 w-3.5 opacity-60" aria-hidden="true" />
+                    <span className="font-semibold text-slate-900 dark:text-kali-text">
+                      {activeHardwareDevice.name}
+                    </span>
+                  </>
+                ) : (
+                  <span className="font-semibold text-slate-900 dark:text-kali-text">
+                    {breadcrumb.itemLabel}
+                  </span>
+                )}
               </nav>
             )}
 
             <ErrorBoundary
-              resetKey={`${guard.effectiveRoute}-${activeNavItemKey ?? ''}`}
+              resetKey={`${guard.effectiveRoute}-${selectedHardwareSlug ?? ''}-${activeNavItemKey ?? ''}`}
               sectionLabel={activeSectionTitle}
               onNavigateHome={() => navigateTo('home')}
             >
-              <PageTransition routeKey={guard.effectiveRoute}>
+              <PageTransition routeKey={`${guard.effectiveRoute}-${selectedHardwareSlug ?? ''}`}>
                 <Suspense fallback={<LoadingState title={`Loading ${activeSectionTitle}...`} />}>
                   {renderActiveSection()}
                 </Suspense>

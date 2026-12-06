@@ -1,7 +1,11 @@
-import type { NavSection, PlatformSectionState, SectionDisplayStatus } from '../../types/kali';
+import type {
+  PlatformModuleKey,
+  PlatformSectionState,
+  SectionDisplayStatus,
+} from '../../types/kali';
 
 export interface SectionDefinition {
-  sectionKey: NavSection;
+  sectionKey: PlatformModuleKey;
   sectionName: string;
   description: string;
   category: string;
@@ -18,7 +22,7 @@ export const SECTION_DISPLAY_STATUSES: readonly SectionDisplayStatus[] = [
 ];
 
 /**
- * Canonical registry of KALI3977 platform sections.
+ * Canonical registry of KALI3977 platform sections & controllable modules.
  * Notice: `learn-kali` sits directly after `labs` (Cyber Labs) and before `ctf` (CTF Arena).
  * Non-lockable core essentials (`home`, `profile`, `notifications`, `settings`, `legal`, `admin`)
  * cannot be locked out by "Disable All" so users/admins are never stranded.
@@ -35,7 +39,7 @@ export const PLATFORM_SECTION_DEFINITIONS: readonly SectionDefinition[] = [
   },
   {
     sectionKey: 'academy',
-    sectionName: 'Learning Academy',
+    sectionName: 'Learning Paths',
     description: 'Structured 8-stage cybersecurity curriculum, quizzes, diagnostics, and certificates.',
     category: 'Education',
     isLockable: true,
@@ -52,8 +56,17 @@ export const PLATFORM_SECTION_DEFINITIONS: readonly SectionDefinition[] = [
     sortOrder: 20,
   },
   {
+    sectionKey: 'hardware',
+    sectionName: 'Hardware Library',
+    description: 'Interactive 3D exhibition and technical guide to 20 physical cybersecurity hardware devices.',
+    category: 'Education',
+    isLockable: true,
+    defaultDisplayStatus: 'enabled',
+    sortOrder: 25,
+  },
+  {
     sectionKey: 'labs',
-    sectionName: 'Cyber Labs',
+    sectionName: 'Practice Labs',
     description: 'Hands-on practical security labs, guided walkthroughs, and sandbox environments.',
     category: 'Practice',
     isLockable: true,
@@ -62,7 +75,7 @@ export const PLATFORM_SECTION_DEFINITIONS: readonly SectionDefinition[] = [
   },
   {
     sectionKey: 'learn-kali',
-    sectionName: 'Learn KALI',
+    sectionName: 'Academy (Learn KALI)',
     description: 'Gamified mastery of Linux & Kali security tools with skill trees, quests, and safe command practice.',
     category: 'Practice',
     isLockable: true,
@@ -71,7 +84,7 @@ export const PLATFORM_SECTION_DEFINITIONS: readonly SectionDefinition[] = [
   },
   {
     sectionKey: 'ctf',
-    sectionName: 'CTF Arena',
+    sectionName: 'CTF Challenges',
     description: 'Server-verified Capture The Flag challenges across all security categories.',
     category: 'Competition',
     isLockable: true,
@@ -98,18 +111,36 @@ export const PLATFORM_SECTION_DEFINITIONS: readonly SectionDefinition[] = [
   },
   {
     sectionKey: 'tournaments',
-    sectionName: 'Tournaments & Events',
-    description: 'University leagues, knockout/round-robin brackets, and scheduled competitions.',
+    sectionName: 'Competitions & Tournaments',
+    description: 'University leagues, CYBER WAR solo events, knockout brackets, and scheduled competitions.',
     category: 'Competition',
     isLockable: true,
     defaultDisplayStatus: 'enabled',
     sortOrder: 80,
   },
   {
+    sectionKey: 'leaderboard',
+    sectionName: 'Leaderboards',
+    description: 'Global, CTF, tournament, and games rankings (privacy-protected display names only).',
+    category: 'Competition',
+    isLockable: true,
+    defaultDisplayStatus: 'enabled',
+    sortOrder: 82,
+  },
+  {
+    sectionKey: 'terminal',
+    sectionName: 'Kali Terminal',
+    description: 'Integrated isolated Kali Linux workspace terminal, WebSocket shell, and sandbox execution.',
+    category: 'Tools',
+    isLockable: true,
+    defaultDisplayStatus: 'enabled',
+    sortOrder: 85,
+  },
+  {
     sectionKey: 'mentor',
-    sectionName: 'AI Cyber Mentor',
+    sectionName: 'AI Mentor',
     description: 'Quota-protected AI cybersecurity study coach with database-enforced limits.',
-    category: 'Assistance',
+    category: 'Tools',
     isLockable: true,
     defaultDisplayStatus: 'enabled',
     sortOrder: 90,
@@ -117,11 +148,29 @@ export const PLATFORM_SECTION_DEFINITIONS: readonly SectionDefinition[] = [
   {
     sectionKey: 'community',
     sectionName: 'Community',
-    description: 'Peer discussions, study write-ups, Q&A, and community moderation.',
+    description: 'Community hub, peer discussions, study write-ups, Q&A, and community events.',
     category: 'Social',
     isLockable: true,
     defaultDisplayStatus: 'enabled',
     sortOrder: 100,
+  },
+  {
+    sectionKey: 'discussions',
+    sectionName: 'Discussions',
+    description: 'Peer Q&A threads, security write-ups, and study group conversations inside Community.',
+    category: 'Social',
+    isLockable: true,
+    defaultDisplayStatus: 'enabled',
+    sortOrder: 102,
+  },
+  {
+    sectionKey: 'events',
+    sectionName: 'Events',
+    description: 'Community weekly challenges, workshops, and collaborative community events.',
+    category: 'Social',
+    isLockable: true,
+    defaultDisplayStatus: 'enabled',
+    sortOrder: 104,
   },
   {
     sectionKey: 'career',
@@ -131,6 +180,15 @@ export const PLATFORM_SECTION_DEFINITIONS: readonly SectionDefinition[] = [
     isLockable: true,
     defaultDisplayStatus: 'enabled',
     sortOrder: 110,
+  },
+  {
+    sectionKey: 'analytics',
+    sectionName: 'Progress & Analytics',
+    description: 'Interactive 3D visualizations of verified XP, skills, learning milestones, CTF stats, labs, and achievements.',
+    category: 'Progress',
+    isLockable: true,
+    defaultDisplayStatus: 'enabled',
+    sortOrder: 115,
   },
   {
     sectionKey: 'profile',
@@ -179,16 +237,16 @@ export const PLATFORM_SECTION_DEFINITIONS: readonly SectionDefinition[] = [
   },
 ];
 
-export const LOCKABLE_SECTION_KEYS: readonly NavSection[] = PLATFORM_SECTION_DEFINITIONS
+export const LOCKABLE_SECTION_KEYS: readonly PlatformModuleKey[] = PLATFORM_SECTION_DEFINITIONS
   .filter((d) => d.isLockable)
   .map((d) => d.sectionKey);
 
-const DEFINITION_MAP = new Map<NavSection, SectionDefinition>(
+const DEFINITION_MAP = new Map<PlatformModuleKey, SectionDefinition>(
   PLATFORM_SECTION_DEFINITIONS.map((d) => [d.sectionKey, d]),
 );
 
 export function getSectionDefinition(sectionKey: string): SectionDefinition | null {
-  return DEFINITION_MAP.get(sectionKey as NavSection) ?? null;
+  return DEFINITION_MAP.get(sectionKey as PlatformModuleKey) ?? null;
 }
 
 export function isStaffAdminRole(role: string | null | undefined): boolean {

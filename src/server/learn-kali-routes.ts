@@ -31,7 +31,7 @@ import {
 import { getExternalRunnerConfigStatus } from './lab-runner-client.ts';
 import { patchRouterAsyncErrors } from '../lib/domain/security-hardening.ts';
 import { evaluateActivityStreak } from '../lib/domain/streak.ts';
-import { checkSharedRateLimit } from './rate-limit-store.ts';
+import { checkSharedRateLimit, checkUserAndIpRateLimit, getTrustedClientIp } from './rate-limit-store.ts';
 
 async function grantKaliAchievementIfMissing(userId: number, code: string) {
   const [ach] = await db.select().from(achievements).where(eq(achievements.code, code)).limit(1);
@@ -187,9 +187,12 @@ export function createLearnKaliRouter(): Router {
         return res.status(400).json({ error: 'Invalid tool identifier.' });
       }
 
-      const rate = await checkSharedRateLimit({
-        bucketKey: `learn-kali:practice:${u.id}`,
-        maxAttempts: 25,
+      const rate = await checkUserAndIpRateLimit({
+        namespace: 'learn-kali:practice',
+        userId: u.id,
+        ip: getTrustedClientIp(req),
+        userMaxAttempts: 25,
+        ipMaxAttempts: 60,
         windowMs: 60_000,
       });
       if (!rate.allowed) {
@@ -372,9 +375,12 @@ export function createLearnKaliRouter(): Router {
         return res.status(400).json({ error: 'Invalid mission identifier.' });
       }
 
-      const rate = await checkSharedRateLimit({
-        bucketKey: `learn-kali:mission:${u.id}`,
-        maxAttempts: 20,
+      const rate = await checkUserAndIpRateLimit({
+        namespace: 'learn-kali:mission',
+        userId: u.id,
+        ip: getTrustedClientIp(req),
+        userMaxAttempts: 20,
+        ipMaxAttempts: 40,
         windowMs: 60_000,
       });
       if (!rate.allowed) {

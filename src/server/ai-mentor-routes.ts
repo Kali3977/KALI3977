@@ -36,12 +36,19 @@ import {
   requireSectionEnabled,
   syncSectionFromLegacyToggle,
 } from '../middleware/section-guard.ts';
-import { askAiCyberMentor, type MentorRequest, type MentorResponse } from './ai-mentor.ts';
+import { canViewPlayerPii } from '../lib/domain/player-privacy.ts';
+import { broadcastPublicEvent } from './realtime.ts';
+import {
+  askAiCyberMentor,
+  sanitizeMentorOutput,
+  type MentorRequest,
+  type MentorResponse,
+} from './ai-mentor.ts';
 import {
   logStructuredError,
   patchRouterAsyncErrors,
 } from '../lib/domain/security-hardening.ts';
-import { checkSharedRateLimit } from './rate-limit-store.ts';
+import { checkUserAndIpRateLimit, getTrustedClientIp } from './rate-limit-store.ts';
 
 export interface ReservedMentorSession {
   requestId: string;
@@ -1010,10 +1017,13 @@ export function createAiMentorRouter(deps: AiMentorRouterDeps = {}) {
       ? String(req.body?.level)
       : 'beginner') as 'beginner' | 'intermediate' | 'advanced';
 
-    // Hard distributed burst cap (protects against rapid abuse even when admin cooldown is 0s)
-    const burst = await checkSharedRateLimit({
-      bucketKey: `ai-mentor:burst:${u.id}`,
-      maxAttempts: 12,
+    // Hard distributed burst cap per user AND per real client IP (protects against multi-account abuse)
+    const burst = await checkUserAndIpRateLimit({
+      namespace: 'ai-mentor:burst',
+      userId: u.id,
+      ip: getTrustedClientIp(req),
+      userMaxAttempts: 12,
+      ipMaxAttempts: 24,
       windowMs: 60_000,
     });
     if (!burst.allowed) {
@@ -1038,13 +1048,18 @@ export function createAiMentorRouter(deps: AiMentorRouterDeps = {}) {
 
     let mentorResult: MentorResponse | null = null;
     try {
-      mentorResult = await askMentor({
+      const rawMentorResult = await askMentor({
         prompt,
         mode,
         language,
         level,
         maxResponseTokens: session.config.maxResponseTokens,
       });
+      const filteredOutput = sanitizeMentorOutput(rawMentorResult.reply);
+      mentorResult = {
+        ...rawMentorResult,
+        reply: filteredOutput.reply,
+      };
 
       const finalized = await store.finalizeRequest({
         userId: u.id,
@@ -1099,9 +1114,19 @@ export function createAiMentorRouter(deps: AiMentorRouterDeps = {}) {
     const mfa = checkPrivilegedMfaEnforcement(req);
     if (!mfa.allowed) return res.status(403).json({ code: mfa.code, error: mfa.error });
     const overview = await store.getAdminOverview();
+    const allowPii = canViewPlayerPii(actor);
     res.json({
       ...overview,
+      userUsage: overview.userUsage.map((row) => ({
+        ...row,
+        email: allowPii ? row.email : null,
+      })),
+      recentRecords: overview.recentRecords.map((row) => ({
+        ...row,
+        email: allowPii ? row.email : null,
+      })),
       canManageBudget: actor.role === 'owner',
+      piiRedacted: !allowPii,
     });
   });
 
@@ -1138,6 +1163,12 @@ export function createAiMentorRouter(deps: AiMentorRouterDeps = {}) {
           enabled: config.enabled,
           actorId: actor.id,
           actorEmail: actor.email,
+        });
+        broadcastPublicEvent('sections:updated', {
+          sectionKey: 'mentor',
+          enabledStatus: config.enabled,
+          displayStatus: config.enabled ? 'enabled' : 'disabled',
+          updatedAt: new Date().toISOString(),
         });
       } catch (err) {
         logStructuredError('ai_mentor.sync_section_failed', err);

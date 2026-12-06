@@ -1,18 +1,16 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { motion, useScroll, useSpring } from 'motion/react';
 import {
   ArrowRight,
-  Calendar,
+  BookOpen,
   CheckCircle2,
-  Clock,
   Flag,
-  Play,
   RefreshCw,
   ShieldAlert,
   Sliders,
-  Trophy,
-  Users,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useFeatureControls } from '../context/FeatureControlContext';
 import type { NavSection } from '../types/kali';
 import { formatApiFailureMessage } from '../lib/api/overview-loader';
 import {
@@ -40,31 +38,47 @@ import {
   type DashboardWidgetId,
   type DashboardWidgetPlacement,
   type DashboardWidgetSize,
-  type DashboardWidgetZone,
   type PlayerDashboardPreference,
 } from '../lib/domain/dashboard-hud';
 import {
-  buildContinuePlayingItems,
+  CORE_CTF_CATEGORIES,
   classifyCompetitionPhase,
   formatChallengePreview,
-  formatCompetitionCountdown,
   formatCompetitionFormatLabel,
   mapToCoreCtfCategory,
   normalizeDifficultyTier,
   readRecentCtfIds,
   selectHomepageCtfChallenges,
   sortCompetitionsForDisplay,
+  type CoreCtfCategory,
   type CtfChallengeSummary,
   type NormalizedCompetitionItem,
 } from '../lib/domain/ctf-home';
-import { CharacterPreviewModal } from './character/CharacterPreviewModal';
+import {
+  buildUnifiedContinueItems,
+  selectFeaturedCyberActivity,
+  selectHighlightedLabs,
+} from '../lib/domain/dashboard-home';
+import {
+  buildLearningPathSummaries,
+  type LearningPathTierId,
+} from '../lib/domain/learning-paths';
+import { DashboardAtmosphere } from './home/DashboardAtmosphere';
 import {
   HudModularWidget,
   type HudFeedPayload,
   type HudPlayerSnapshot,
 } from './dashboard/DashboardHudWidgets';
 import { DashboardEditDrawer } from './dashboard/DashboardEditDrawer';
-import type { LearningPathTierId } from '../lib/domain/learning-paths';
+import { ScrollProgressBar } from './ui/CyberScrollMotion';
+import { CyberScrollStory } from './home/CyberScrollStory';
+import {
+  CyberTiltCard,
+  KineticMaskHeading,
+} from './home/InteractiveMotionPrimitives';
+import { HardwareDashboardCarousel } from './hardware/HardwareDashboardCarousel';
+import type { HardwareModelId } from '../lib/domain/hardware-devices';
+import { HackerMascotDashboard } from './home/HackerMascotDashboard';
 
 const GUEST_DRAGON_LOADOUT_KEY = 'kali3977_guest_dragon_loadout_v1';
 
@@ -111,18 +125,125 @@ function readGuestJson<T>(key: string): T | null {
   }
 }
 
-function formatShortDate(iso: string | null | undefined): string {
-  if (!iso) return 'TBA';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return 'TBA';
-  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-}
-
 export interface CompetitionNavigationIntent {
   mode?: 'hub' | 'solo' | 'brackets' | 'leaderboard';
   phase?: 'all' | 'live' | 'upcoming' | 'completed';
   competitionId?: number;
 }
+
+/**
+ * Scroll-scrubbed Learning Paths progression rail (Band 4).
+ * Uses a continuous horizontal progress connector driven by viewport scroll position.
+ */
+const LearningPathsRail: React.FC<{
+  paths: ReturnType<typeof buildLearningPathSummaries>;
+  onOpenTier: (tier: LearningPathTierId) => void;
+  onNavigate: (section: NavSection) => void;
+}> = ({ paths, onOpenTier, onNavigate }) => {
+  const { isFeatureEnabled, reducedMotion } = useFeatureControls();
+  const railRef = useRef<HTMLElement | null>(null);
+  const enableScrollLine = !reducedMotion && isFeatureEnabled('animationSystem');
+  const { scrollYProgress } = useScroll({
+    target: railRef,
+    offset: ['start end', 'center center'],
+  });
+  const lineScale = useSpring(scrollYProgress, { stiffness: 120, damping: 24 });
+
+  return (
+    <section
+      ref={railRef}
+      data-testid="home-learning-section"
+      aria-labelledby="home-learning-heading"
+      className="space-y-6"
+    >
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="space-y-1">
+          <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-emerald-700 dark:text-kali-accent">
+            Structured Curriculum
+          </p>
+          <KineticMaskHeading
+            as="h2"
+            id="home-learning-heading"
+            className="font-display text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white"
+          >
+            Learning Paths
+          </KineticMaskHeading>
+        </div>
+
+        <div className="flex items-center gap-4">
+          <button
+            type="button"
+            onClick={() => onNavigate('books')}
+            className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 dark:text-slate-300 hover:text-emerald-700 dark:hover:text-kali-accent transition-colors whitespace-nowrap"
+          >
+            <BookOpen className="h-4 w-4" />
+            Security Manuals
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('academy')}
+            className="inline-flex items-center gap-1.5 text-sm font-medium text-emerald-700 dark:text-kali-accent hover:underline whitespace-nowrap"
+          >
+            Open Academy
+            <ArrowRight className="h-4 w-4" />
+          </button>
+        </div>
+      </div>
+
+      {/* Continuous scroll-scrubbed connector line */}
+      <div className="relative hidden lg:block h-px w-full bg-slate-200 dark:bg-kali-border overflow-hidden">
+        {enableScrollLine ? (
+          <motion.div
+            style={{ scaleX: lineScale }}
+            className="h-full w-full origin-left bg-emerald-600 dark:bg-kali-accent"
+          />
+        ) : (
+          <div className="h-full w-full bg-emerald-600/60 dark:bg-kali-accent/60" />
+        )}
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        {paths.map((path, idx) => (
+          <button
+            key={path.spec.id}
+            type="button"
+            onClick={() => onOpenTier(path.spec.id)}
+            className="group flex flex-col justify-between rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-5 text-left hover:border-emerald-500/60 dark:hover:border-kali-accent/60 transition-colors space-y-4"
+          >
+            <div className="space-y-2">
+              <div className="flex items-center justify-between text-xs font-mono text-slate-500 dark:text-slate-400">
+                <span className="text-emerald-700 dark:text-kali-accent font-semibold">
+                  0{idx + 1}
+                </span>
+                <span className="tabular-nums">
+                  {path.completedLessons}/{path.totalLessons} lessons
+                </span>
+              </div>
+              <h3 className="font-display text-base font-semibold text-slate-900 dark:text-white group-hover:text-emerald-700 dark:group-hover:text-kali-accent transition-colors">
+                {path.spec.label}
+              </h3>
+              <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed line-clamp-2">
+                {path.spec.tagline}
+              </p>
+            </div>
+
+            <div className="space-y-2.5 w-full">
+              <ScrollProgressBar
+                percent={path.progressPct}
+                label={`${path.spec.label} learning path progress`}
+                tone="emerald"
+              />
+              <span className="inline-flex items-center gap-1 text-xs font-semibold text-slate-700 dark:text-slate-200 group-hover:text-emerald-700 dark:group-hover:text-kali-accent">
+                {path.hasStarted ? 'Continue Path' : 'Start Path'}
+                <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+              </span>
+            </div>
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+};
 
 export const HomeDashboard: React.FC<{
   onNavigate: (section: NavSection) => void;
@@ -131,17 +252,26 @@ export const HomeDashboard: React.FC<{
   onOpenOnboarding?: () => void;
   onOpenHelp?: () => void;
   onOpenLearningPath?: (tier: LearningPathTierId) => void;
+  onOpenHardwareDevice?: (slug: HardwareModelId) => void;
   onOpenTerminal?: () => void;
-  openDragonStudioSignal?: number;
-}> = ({ onNavigate, onOpenChallenge, onOpenCompetition, openDragonStudioSignal }) => {
+}> = ({
+  onNavigate,
+  onOpenChallenge,
+  onOpenCompetition,
+  onOpenLearningPath,
+  onOpenHardwareDevice,
+  onOpenTerminal,
+}) => {
   const { user, apiFetch } = useAuth();
+  const ctfSectionRef = useRef<HTMLElement | null>(null);
 
   const [competitions, setCompetitions] = useState<NormalizedCompetitionItem[]>([]);
   const [challenges, setChallenges] = useState<CtfChallengeSummary[]>([]);
   const [recentCtfIds, setRecentCtfIds] = useState<number[]>(() => readRecentCtfIds());
+  const [selectedCtfCategory, setSelectedCtfCategory] = useState<'All' | CoreCtfCategory>('All');
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
-  // Dragon modal & owner studio state (hidden from regular homepage UI)
+  // Progression & Super Admin preview state
   const [charConfig, setCharConfig] = useState<CharacterStudioConfigPayload>(() =>
     getDefaultCharacterStudioConfig(),
   );
@@ -151,7 +281,6 @@ export const HomeDashboard: React.FC<{
   const [adminPremium, setAdminPremium] = useState<EffectiveAdminPremiumAccess>(() =>
     getDisabledAdminPremiumAccess(),
   );
-  const [charModalOpen, setCharModalOpen] = useState(false);
 
   const [studioConfig, setStudioConfig] = useState<DashboardStudioConfig>(() =>
     getDefaultDashboardStudioConfig(),
@@ -173,20 +302,6 @@ export const HomeDashboard: React.FC<{
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  const lastDragonSignalRef = useRef<number>(openDragonStudioSignal ?? 0);
-
-  useEffect(() => {
-    if (
-      typeof openDragonStudioSignal === 'number' &&
-      openDragonStudioSignal > 0 &&
-      openDragonStudioSignal !== lastDragonSignalRef.current
-    ) {
-      lastDragonSignalRef.current = openDragonStudioSignal;
-      setCharModalOpen(true);
-    }
-  }, [openDragonStudioSignal]);
-
-  // Refresh countdowns every 60s without visual jitter
   useEffect(() => {
     const id = window.setInterval(() => setNowMs(Date.now()), 60_000);
     return () => window.clearInterval(id);
@@ -197,7 +312,7 @@ export const HomeDashboard: React.FC<{
       setLoadError(null);
       setRecentCtfIds(readRecentCtfIds());
 
-      const [ctfRes, discRes, tournRes, prefRes, charRes] = await Promise.all([
+      const [ctfRes, discRes, tournRes, feedRes, prefRes, charRes] = await Promise.all([
         apiFetch<{ challenges: CtfChallengeSummary[] }>('/api/ctf'),
         apiFetch<{ soloEvents: DiscoverySoloEvent[] }>('/api/competitions/discovery').catch(() => ({
           soloEvents: [],
@@ -205,15 +320,25 @@ export const HomeDashboard: React.FC<{
         apiFetch<{ tournaments: TournamentItem[] }>('/api/tournaments').catch(() => ({
           tournaments: [],
         })),
-        fetch('/api/dashboard/preferences', { credentials: 'include' })
-          .then((r) => (r.ok ? r.json() : null))
-          .catch(() => null),
-        fetch('/api/character/config', { credentials: 'include' })
-          .then((r) => (r.ok ? r.json() : null))
-          .catch(() => null),
+        apiFetch<HudFeedPayload>('/api/dashboard/hud-feed').catch(() => null),
+        apiFetch<{
+          studioConfig?: DashboardStudioConfig;
+          canManageStudio?: boolean;
+          preference?: PlayerDashboardPreference;
+        }>('/api/dashboard/preferences').catch(() => null),
+        apiFetch<{
+          config?: CharacterStudioConfigPayload;
+          player?: {
+            loadout?: UserCharacterLoadoutSelection;
+            adminPremium?: EffectiveAdminPremiumAccess;
+          };
+        }>('/api/character/config').catch(() => null),
       ]);
 
       setChallenges(Array.isArray(ctfRes.challenges) ? ctfRes.challenges : []);
+      if (feedRes) {
+        setHudFeed(feedRes);
+      }
 
       const soloItems: NormalizedCompetitionItem[] = (discRes.soloEvents || []).map((ev) => {
         const phase = classifyCompetitionPhase({
@@ -278,14 +403,14 @@ export const HomeDashboard: React.FC<{
       setCompetitions(sortCompetitionsForDisplay([...soloItems, ...teamItems]));
 
       if (charRes && charRes.config) {
-        setCharConfig(charRes.config as CharacterStudioConfigPayload);
+        setCharConfig(charRes.config);
         const serverAdminPremium: EffectiveAdminPremiumAccess =
           user?.role === 'owner' && charRes.player?.adminPremium?.isOwner
-            ? (charRes.player.adminPremium as EffectiveAdminPremiumAccess)
+            ? charRes.player.adminPremium
             : getDisabledAdminPremiumAccess();
         setAdminPremium(serverAdminPremium);
         if (user && charRes.player?.loadout) {
-          setCharLoadout(charRes.player.loadout as UserCharacterLoadoutSelection);
+          setCharLoadout(charRes.player.loadout);
         } else {
           const guestDragon = readGuestJson<UserCharacterLoadoutSelection>(GUEST_DRAGON_LOADOUT_KEY);
           if (guestDragon?.colors) setCharLoadout(guestDragon);
@@ -305,7 +430,7 @@ export const HomeDashboard: React.FC<{
       setDraftWidgets(nextStudio.defaultWidgets);
       setDraftCursorEnabled(nextStudio.defaultCursorEnabled);
     } catch (err) {
-      setLoadError(formatApiFailureMessage(err, 'Unable to load competitions and CTF challenges.'));
+      setLoadError(formatApiFailureMessage(err, 'Unable to load dashboard data.'));
     } finally {
       setLoading(false);
     }
@@ -315,15 +440,10 @@ export const HomeDashboard: React.FC<{
     void fetchHomeData();
   }, [fetchHomeData]);
 
-  // Derived data for the 3 mandatory homepage sections
-  const liveAndUpcomingCompetitions = useMemo(
-    () => competitions.filter((c) => c.phase === 'live' || c.phase === 'upcoming').slice(0, 4),
-    [competitions],
-  );
-
-  const featuredCtfChallenges = useMemo(
-    () => selectHomepageCtfChallenges(challenges, 6),
-    [challenges],
+  // Derived real platform & player data
+  const featuredActivity = useMemo(
+    () => selectFeaturedCyberActivity({ competitions, challenges }),
+    [competitions, challenges],
   );
 
   const joinedCompetitions = useMemo(
@@ -331,30 +451,88 @@ export const HomeDashboard: React.FC<{
     [competitions],
   );
 
-  const continueItems = useMemo(
-    () =>
-      buildContinuePlayingItems({
-        recentChallengeIds: recentCtfIds,
-        challenges,
-        joinedCompetitions,
-        limit: 4,
-      }),
-    [recentCtfIds, challenges, joinedCompetitions],
-  );
+  const unifiedContinueItems = useMemo(() => {
+    const labSessionsForContinue = (hudFeed?.labSessions || []).map((s) => ({
+      id: s.id,
+      labId: s.labId,
+      labSlug: String(s.labId),
+      labTitle: s.labTitle,
+      labCategory: s.labCategory,
+      labDifficulty: s.labDifficulty,
+      status: s.status,
+      completedAt: s.verified || s.status === 'completed' ? s.startedAt : null,
+      startedAt: s.startedAt,
+    }));
 
-  const firstChallengeCandidate = useMemo(() => {
-    const easyUnsolved = challenges.find(
-      (c) => !c.solved && c.unlocked !== false && normalizeDifficultyTier(c.difficulty) === 'Easy',
-    );
-    return easyUnsolved || challenges.find((c) => !c.solved && c.unlocked !== false) || challenges[0] || null;
+    return buildUnifiedContinueItems({
+      recentChallengeIds: recentCtfIds,
+      challenges,
+      joinedCompetitions,
+      labSessions: labSessionsForContinue,
+      courses: hudFeed?.courses || [],
+      missions: hudFeed?.activeMissions || [],
+      limit: 2,
+    });
+  }, [recentCtfIds, challenges, joinedCompetitions, hudFeed]);
+
+  const availableCtfCategories = useMemo(() => {
+    const present = new Set<CoreCtfCategory>();
+    for (const ch of challenges) {
+      present.add(mapToCoreCtfCategory(ch.normalizedCategory || ch.category));
+    }
+    return CORE_CTF_CATEGORIES.filter((cat) => present.has(cat));
   }, [challenges]);
 
-  // Dragon & Super Admin studio helpers
+  const featuredCtfChallenges = useMemo(() => {
+    const filtered =
+      selectedCtfCategory === 'All'
+        ? challenges
+        : challenges.filter(
+            (ch) => mapToCoreCtfCategory(ch.normalizedCategory || ch.category) === selectedCtfCategory,
+          );
+    return selectHomepageCtfChallenges(filtered, 6);
+  }, [challenges, selectedCtfCategory]);
+
+  const highlightedLabs = useMemo(
+    () => selectHighlightedLabs(hudFeed?.labs || [], Boolean(hudFeed?.runnerConnected), 2),
+    [hudFeed?.labs, hudFeed?.runnerConnected],
+  );
+
+  const learningPaths = useMemo(() => {
+    const mappedCourses = (hudFeed?.courses || []).map((c) => {
+      const total = Math.max(1, c.totalLessons ?? 1);
+      const done = Math.min(total, Math.max(0, c.completedLessons ?? 0));
+      return {
+        id: c.id,
+        slug: c.slug,
+        stage: c.stage,
+        difficulty: c.difficulty,
+        estimatedMinutes: c.estimatedMinutes,
+        completedLessons: done,
+        lessons: Array.from({ length: total }, (_, idx) => ({
+          id: c.id * 1000 + idx,
+          progress: { completed: idx < done },
+        })),
+      };
+    });
+    return buildLearningPathSummaries(mappedCourses);
+  }, [hudFeed?.courses]);
+
+  // Player stats & progression
   const liveXp = user?.xp ?? 0;
+  const playerLevel = user?.level ?? 1;
+  const streakCount = user?.dailyStreak ?? 0;
+  const solvedChallengesCount = useMemo(() => challenges.filter((c) => c.solved).length, [challenges]);
+  const playerRank = hudFeed?.userRank ?? null;
+
   const evolution = useMemo(
     () => resolveEvolutionStageFromXp(liveXp, charConfig),
     [liveXp, charConfig],
   );
+
+  const levelProgressPct = user?.levelProgress?.progressPct ?? evolution.stageProgressPct;
+
+  // Super Admin studio helpers
   const activeThemeId = editMode ? draftThemeId : preference.themeId;
   const activeTheme = useMemo(() => getDashboardThemeSpec(activeThemeId), [activeThemeId]);
   const dragonAppearance = useMemo(
@@ -383,15 +561,15 @@ export const HomeDashboard: React.FC<{
       username: user?.username || 'guest',
       role: user?.role || 'guest',
       xp: liveXp,
-      level: user?.level ?? 1,
-      levelProgressPct: user?.levelProgress?.progressPct ?? evolution.stageProgressPct,
-      globalRank: 0,
+      level: playerLevel,
+      levelProgressPct,
+      globalRank: playerRank ?? 0,
       skillRating: 1000,
       ctfPoints: user?.ctfPoints ?? 0,
-      dailyStreak: user?.dailyStreak ?? 0,
-      solvedChallengesCount: challenges.filter((c) => c.solved).length,
+      dailyStreak: streakCount,
+      solvedChallengesCount,
       totalChallengesCount: challenges.length,
-      completedLabsCount: 0,
+      completedLabsCount: (hudFeed?.labSessions || []).filter((s) => s.verified || s.status === 'completed').length,
       firstBloodCount: 0,
       evolution,
       dragonColors: dragonAppearance.colors,
@@ -399,18 +577,25 @@ export const HomeDashboard: React.FC<{
       upcomingEvents: [],
       platformAnnouncement: '',
     }),
-    [user, liveXp, challenges, evolution, dragonAppearance.colors, equippedItemsList],
+    [
+      user,
+      liveXp,
+      playerLevel,
+      levelProgressPct,
+      playerRank,
+      streakCount,
+      solvedChallengesCount,
+      challenges.length,
+      hudFeed?.labSessions,
+      evolution,
+      dragonAppearance.colors,
+      equippedItemsList,
+    ],
   );
 
   const handleToggleEditMode = async () => {
     if (!canManageStudio) return;
     if (!editMode) {
-      if (!hudFeed) {
-        const feed = await fetch('/api/dashboard/hud-feed', { credentials: 'include' })
-          .then((r) => (r.ok ? r.json() : null))
-          .catch(() => null);
-        if (feed) setHudFeed(feed as HudFeedPayload);
-      }
       setDraftThemeId(studioConfig.defaultThemeId);
       setDraftLayoutMode(studioConfig.defaultLayoutMode);
       setDraftWidgets(studioConfig.defaultWidgets);
@@ -509,7 +694,7 @@ export const HomeDashboard: React.FC<{
       try {
         window.localStorage.setItem(GUEST_DRAGON_LOADOUT_KEY, JSON.stringify(next));
       } catch {
-        // Ignore storage write errors
+        // Ignore storage errors
       }
     }
   };
@@ -522,21 +707,41 @@ export const HomeDashboard: React.FC<{
     }
   };
 
-  const openCompetition = (comp?: NormalizedCompetitionItem, modeOverride?: CompetitionNavigationIntent['mode']) => {
+  const openCompetition = (
+    comp?: NormalizedCompetitionItem,
+    modeOverride?: CompetitionNavigationIntent['mode'],
+  ) => {
     if (onOpenCompetition) {
-      const mode = modeOverride || (comp?.kind === 'solo' ? 'solo' : comp?.kind === 'team' ? 'brackets' : 'hub');
+      const mode =
+        modeOverride || (comp?.kind === 'solo' ? 'solo' : comp?.kind === 'team' ? 'brackets' : 'hub');
       onOpenCompetition({ mode, competitionId: comp?.id });
     } else {
       onNavigate('tournaments');
     }
   };
 
+  const openLearningTier = (tier: LearningPathTierId) => {
+    if (onOpenLearningPath) {
+      onOpenLearningPath(tier);
+    } else {
+      onNavigate('academy');
+    }
+  };
+
+  const openTerminal = () => {
+    if (onOpenTerminal) {
+      onOpenTerminal();
+    } else {
+      onNavigate('learn-kali');
+    }
+  };
+
   if (loading && challenges.length === 0 && competitions.length === 0) {
     return (
-      <div className="max-w-5xl mx-auto rounded-2xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-10 text-center space-y-3">
+      <div className="max-w-6xl mx-auto rounded-2xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-10 text-center space-y-3">
         <RefreshCw className="mx-auto h-5 w-5 animate-spin text-emerald-600 dark:text-kali-accent" />
         <p className="text-sm font-medium text-slate-600 dark:text-slate-300">
-          Loading competitions and CTF challenges...
+          Loading your Kali3977 cybersecurity workspace...
         </p>
       </div>
     );
@@ -544,7 +749,7 @@ export const HomeDashboard: React.FC<{
 
   if (loadError && challenges.length === 0 && competitions.length === 0) {
     return (
-      <div className="max-w-5xl mx-auto rounded-2xl border border-rose-200 dark:border-rose-900/60 bg-white dark:bg-kali-surface p-6 space-y-3">
+      <div className="max-w-6xl mx-auto rounded-2xl border border-rose-200 dark:border-rose-900/60 bg-white dark:bg-kali-surface p-6 space-y-3">
         <div className="flex items-center gap-2 text-rose-600 dark:text-rose-400 font-semibold text-sm">
           <ShieldAlert className="h-4 w-4" />
           Unable to load dashboard
@@ -553,7 +758,7 @@ export const HomeDashboard: React.FC<{
         <button
           type="button"
           onClick={() => void fetchHomeData()}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700"
+          className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 dark:bg-kali-accent px-4 py-2 text-sm font-semibold text-white dark:text-kali-accent-ink hover:bg-emerald-700 dark:hover:bg-kali-accent-hover"
         >
           <RefreshCw className="h-4 w-4" />
           Retry
@@ -579,7 +784,7 @@ export const HomeDashboard: React.FC<{
       editMode={editMode && canManageStudio}
       draggingWidgetId={draggingWidgetId}
       onNavigate={onNavigate}
-      onOpenCustomize={() => setCharModalOpen(true)}
+      onOpenCustomize={() => onNavigate('analytics')}
       onResize={(id: DashboardWidgetId, nextSize: DashboardWidgetSize) =>
         setDraftWidgets((prev) => prev.map((w) => (w.id === id ? { ...w, size: nextSize } : w)))
       }
@@ -600,12 +805,16 @@ export const HomeDashboard: React.FC<{
     />
   );
 
+  const topContinueItem = unifiedContinueItems[0] || null;
+
   return (
     <div
       data-testid="kali3977-home-dashboard"
-      className="max-w-5xl mx-auto space-y-10 pb-8"
+      className="relative isolate max-w-7xl mx-auto space-y-14 pb-12"
     >
-      {/* Discreet Super Admin-only Global Dashboard Editor trigger (hidden from regular players) */}
+      {/* Subtle animated ambient atmosphere + desktop-only cursor-reactive ambient light */}
+      <DashboardAtmosphere />
+      {/* Discreet Super Admin-only Global Dashboard Editor trigger */}
       {canManageStudio && user?.role === 'owner' && (
         <div className="flex justify-end">
           <button
@@ -684,183 +893,144 @@ export const HomeDashboard: React.FC<{
       )}
 
       {/* =====================================================================
-          SECTION A — LIVE COMPETITIONS (HIGHEST PRIORITY)
+          BAND 1 — HOME DASHBOARD OVERVIEW & REAL-DATA STATUS CARDS
+      ====================================================================== */}
+      <HackerMascotDashboard
+        authenticated={Boolean(user)}
+        displayName={user?.displayName || user?.username || 'Player'}
+        liveXp={liveXp}
+        playerLevel={playerLevel}
+        levelProgressPct={levelProgressPct}
+        streakCount={streakCount}
+        solvedChallengesCount={solvedChallengesCount}
+        totalChallengesCount={challenges.length}
+        completedLabsCount={playerSnapshot.completedLabsCount}
+        challenges={challenges}
+        competitions={competitions}
+        hudFeed={hudFeed}
+        evolution={evolution}
+        topContinueItem={topContinueItem}
+        onNavigate={onNavigate}
+        onOpenTerminal={openTerminal}
+        onResumeContinue={(item) => {
+          if (item.kind === 'competition') {
+            const comp = competitions.find((c) => c.id === item.id);
+            openCompetition(comp);
+          } else if (item.kind === 'lab') {
+            onNavigate('labs');
+          } else if (item.kind === 'learning') {
+            if (item.learningTier) openLearningTier(item.learningTier);
+            else onNavigate('learn-kali');
+          } else {
+            openChallenge(item.id);
+          }
+        }}
+      />
+
+      {/* =====================================================================
+          BAND 2 — SCROLL-DRIVEN STORYTELLING (RECON -> LABS -> EVOLUTION)
+      ====================================================================== */}
+      <CyberScrollStory
+        featuredActivity={featuredActivity}
+        highlightedLabs={highlightedLabs}
+        evolutionStageName={evolution.stage.name}
+        evolutionStageNumber={evolution.stageNumber}
+        evolutionTotalStages={evolution.totalStages}
+        evolutionNextStageName={evolution.nextStage ? evolution.nextStage.name : null}
+        evolutionProgressPct={evolution.stageProgressPct}
+        evolutionXpNeeded={evolution.xpNeededForNextStage}
+        liveXp={liveXp}
+        coursesCount={hudFeed?.courses?.length ?? 0}
+        booksCount={hudFeed?.booksCount ?? 0}
+        nowMs={nowMs}
+        onOpenCompetition={openCompetition}
+        onOpenChallenge={openChallenge}
+        onNavigate={onNavigate}
+        onOpenTerminal={openTerminal}
+        onOpenAnalytics={() => onNavigate('analytics')}
+      />
+
+      {/* =====================================================================
+          INTERACTIVE 3D CYBERSECURITY HARDWARE CAROUSEL (20 DEVICES)
+      ====================================================================== */}
+      <div className="kali-section-band-teal">
+        <HardwareDashboardCarousel
+          onOpenDevice={(slug) => {
+            if (onOpenHardwareDevice) {
+              onOpenHardwareDevice(slug);
+            } else {
+              onNavigate('hardware');
+            }
+          }}
+          onExploreAll={() => onNavigate('hardware')}
+        />
+      </div>
+
+      {/* =====================================================================
+          BAND 3 — CTF CHALLENGES (KINETIC MASK + 3D PERSPECTIVE TILT CARDS)
       ====================================================================== */}
       <section
-        data-testid="home-competitions-section"
-        aria-labelledby="home-competitions-heading"
-        className="space-y-4"
+        ref={ctfSectionRef}
+        data-testid="home-ctf-section"
+        aria-labelledby="home-ctf-heading"
+        className="space-y-5 scroll-mt-24"
       >
-        <div className="flex items-center justify-between gap-4">
-          <div className="space-y-0.5">
-            <h1
-              id="home-competitions-heading"
-              className="font-display text-2xl font-bold tracking-tight text-slate-900 dark:text-white"
-            >
-              Live Competitions
-            </h1>
-            <p className="text-sm text-slate-600 dark:text-slate-400">
-              Active and upcoming cybersecurity competitions open on Kali3977.
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div className="space-y-1">
+            <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-emerald-700 dark:text-kali-accent">
+              Capture The Flag
             </p>
+            <KineticMaskHeading
+              as="h2"
+              id="home-ctf-heading"
+              className="font-display text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white"
+            >
+              Featured Challenges
+            </KineticMaskHeading>
           </div>
-          <button
-            type="button"
-            onClick={() => openCompetition(undefined, 'hub')}
-            className="inline-flex items-center gap-1.5 text-sm font-medium text-emerald-700 dark:text-kali-accent hover:underline whitespace-nowrap shrink-0"
-          >
-            All Competitions
-            <ArrowRight className="h-4 w-4" />
-          </button>
+          <div className="flex items-center gap-4">
+            <span className="font-mono text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+              {solvedChallengesCount}/{challenges.length} solved
+            </span>
+            <button
+              type="button"
+              data-testid="home-view-all-ctf"
+              onClick={() => onNavigate('ctf')}
+              className="inline-flex items-center gap-1.5 text-sm font-medium text-emerald-700 dark:text-kali-accent hover:underline whitespace-nowrap shrink-0"
+            >
+              Explore All Challenges
+              <ArrowRight className="h-4 w-4" />
+            </button>
+          </div>
         </div>
 
-        {liveAndUpcomingCompetitions.length > 0 ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {liveAndUpcomingCompetitions.map((comp) => {
-              const isLive = comp.phase === 'live';
-              const countdown = isLive
-                ? formatCompetitionCountdown(comp.endsAt, nowMs)
-                : formatCompetitionCountdown(comp.startsAt, nowMs);
-
+        {availableCtfCategories.length > 1 && (
+          <div
+            role="tablist"
+            aria-label="Filter CTF challenges by category"
+            className="flex flex-wrap items-center gap-1.5"
+          >
+            {(['All', ...availableCtfCategories] as const).map((cat) => {
+              const active = selectedCtfCategory === cat;
               return (
-                <article
-                  key={comp.key}
-                  data-testid={`home-competition-card-${comp.key}`}
-                  className={`flex flex-col justify-between rounded-xl border bg-white dark:bg-kali-surface p-5 space-y-4 ${
-                    isLive
-                      ? 'border-emerald-500/60 dark:border-kali-accent/60'
-                      : 'border-slate-200 dark:border-kali-border'
+                <button
+                  key={cat}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setSelectedCtfCategory(cat)}
+                  className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                    active
+                      ? 'bg-emerald-600 text-white dark:bg-kali-accent dark:text-kali-accent-ink font-semibold'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200/80 dark:bg-kali-surface dark:text-slate-300 dark:hover:bg-kali-elevated'
                   }`}
                 >
-                  <div className="space-y-2.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                      <span className="inline-flex items-center gap-2 font-medium text-slate-600 dark:text-slate-400">
-                        <span
-                          className={`font-semibold ${
-                            isLive
-                              ? 'text-emerald-700 dark:text-kali-accent'
-                              : 'text-slate-700 dark:text-slate-300'
-                          }`}
-                        >
-                          {isLive ? 'Live Now' : 'Upcoming'}
-                        </span>
-                        <span aria-hidden="true">·</span>
-                        <span>{comp.modeLabel}</span>
-                      </span>
-                      <span
-                        className={`font-mono text-xs tabular-nums ${
-                          comp.isRegistered
-                            ? 'font-semibold text-emerald-700 dark:text-kali-accent'
-                            : 'text-slate-600 dark:text-slate-400'
-                        }`}
-                      >
-                        {comp.registrationStatus}
-                      </span>
-                    </div>
-
-                    <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-white leading-snug">
-                      {comp.name}
-                    </h2>
-
-                    {comp.description ? (
-                      <p className="text-sm text-slate-600 dark:text-slate-400 line-clamp-2 leading-relaxed">
-                        {comp.description}
-                      </p>
-                    ) : null}
-
-                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-0.5 text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
-                      {countdown ? (
-                        <span className="inline-flex items-center gap-1.5 text-slate-800 dark:text-slate-200 font-semibold">
-                          <Clock className="h-3.5 w-3.5 text-emerald-600 dark:text-kali-accent" />
-                          {isLive ? `Ends in ${countdown}` : `Starts in ${countdown}`}
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1.5">
-                          <Calendar className="h-3.5 w-3.5" />
-                          {formatShortDate(comp.startsAt)}
-                        </span>
-                      )}
-                      {comp.capacityLabel ? (
-                        <span className="inline-flex items-center gap-1.5">
-                          <Users className="h-3.5 w-3.5" />
-                          {comp.capacityLabel}
-                        </span>
-                      ) : null}
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2.5 pt-3 border-t border-slate-100 dark:border-kali-border">
-                    <button
-                      type="button"
-                      onClick={() => openCompetition(comp, comp.kind === 'solo' ? 'solo' : 'brackets')}
-                      className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-600 dark:bg-kali-accent px-4 py-2 text-xs font-semibold text-white dark:text-kali-accent-ink hover:bg-emerald-700 dark:hover:bg-kali-accent-hover transition-colors whitespace-nowrap min-h-[40px]"
-                    >
-                      <Trophy className="h-3.5 w-3.5 shrink-0" />
-                      {comp.isRegistered ? 'Open Competition' : 'Join Competition'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => openCompetition(comp, 'hub')}
-                      className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 dark:border-kali-border px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-kali-elevated transition-colors whitespace-nowrap min-h-[40px]"
-                    >
-                      View Competition
-                    </button>
-                  </div>
-                </article>
+                  {cat}
+                </button>
               );
             })}
           </div>
-        ) : (
-          <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface px-5 py-6 flex flex-wrap items-center justify-between gap-4">
-            <div className="space-y-1">
-              <p className="text-sm font-semibold text-slate-900 dark:text-white">
-                No live or upcoming competitions right now
-              </p>
-              <p className="text-xs text-slate-600 dark:text-slate-400">
-                Practice in the CTF Challenges board below or review past competition results.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => openCompetition(undefined, 'hub')}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-kali-border px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-kali-elevated whitespace-nowrap min-h-[40px]"
-            >
-              View Competitions
-              <ArrowRight className="h-3.5 w-3.5" />
-            </button>
-          </div>
         )}
-      </section>
-
-      {/* =====================================================================
-          SECTION B — CTF CHALLENGES (SECOND PRIORITY)
-      ====================================================================== */}
-      <section
-        data-testid="home-ctf-section"
-        aria-labelledby="home-ctf-heading"
-        className="space-y-4"
-      >
-        <div className="flex items-center justify-between gap-4">
-          <div className="space-y-0.5">
-            <h2
-              id="home-ctf-heading"
-              className="font-display text-xl font-bold tracking-tight text-slate-900 dark:text-white"
-            >
-              CTF Challenges
-            </h2>
-            <p className="text-sm text-slate-600 dark:text-slate-400">
-              Featured and recently added Capture The Flag challenges.
-            </p>
-          </div>
-          <button
-            type="button"
-            data-testid="home-view-all-ctf"
-            onClick={() => onNavigate('ctf')}
-            className="inline-flex items-center gap-1.5 text-sm font-medium text-emerald-700 dark:text-kali-accent hover:underline whitespace-nowrap shrink-0"
-          >
-            View All Challenges
-            <ArrowRight className="h-4 w-4" />
-          </button>
-        </div>
 
         {featuredCtfChallenges.length > 0 ? (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -869,17 +1039,18 @@ export const HomeDashboard: React.FC<{
               const tier = normalizeDifficultyTier(ch.difficulty);
               const xpReward = ch.netPotentialPoints ?? ch.currentPoints;
               return (
-                <button
+                <CyberTiltCard
                   key={ch.id}
-                  type="button"
-                  data-testid={`home-ctf-card-${ch.id}`}
+                  testId={`home-ctf-card-${ch.id}`}
                   onClick={() => openChallenge(ch.id)}
-                  className="group flex flex-col justify-between text-left rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-5 hover:border-emerald-500/60 dark:hover:border-kali-accent/60 transition-colors h-full"
+                  className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-5 hover:border-emerald-500/60 dark:hover:border-kali-accent/60 h-full w-full"
                 >
                   <div className="space-y-2">
                     <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
                       <span className="truncate">
-                        <span className="font-semibold text-slate-800 dark:text-slate-200">{coreCat}</span>
+                        <span className="font-semibold text-slate-800 dark:text-slate-200">
+                          {coreCat}
+                        </span>
                         <span className="mx-1.5" aria-hidden="true">·</span>
                         <span>{tier}</span>
                       </span>
@@ -899,7 +1070,7 @@ export const HomeDashboard: React.FC<{
 
                   <div className="pt-4 mt-4 border-t border-slate-100 dark:border-kali-border flex items-center justify-between gap-2 text-xs">
                     {ch.solved ? (
-                      <span className="inline-flex items-center gap-1 font-semibold text-emerald-700 dark:text-kali-accent">
+                      <span className="inline-flex items-center gap-1 font-semibold text-emerald-700 dark:text-emerald-400">
                         <CheckCircle2 className="h-3.5 w-3.5" />
                         Solved
                       </span>
@@ -908,21 +1079,24 @@ export const HomeDashboard: React.FC<{
                     )}
                     <span className="font-medium text-slate-700 dark:text-slate-300 group-hover:text-emerald-700 dark:group-hover:text-kali-accent inline-flex items-center gap-1">
                       Open
-                      <ArrowRight className="h-3.5 w-3.5" />
+                      <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
                     </span>
                   </div>
-                </button>
+                </CyberTiltCard>
               );
             })}
           </div>
         ) : (
           <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-6 flex flex-wrap items-center justify-between gap-4">
             <p className="text-sm text-slate-600 dark:text-slate-400">
-              No CTF challenges are published right now.
+              No published CTF challenges match this filter.
             </p>
             <button
               type="button"
-              onClick={() => onNavigate('ctf')}
+              onClick={() => {
+                setSelectedCtfCategory('All');
+                onNavigate('ctf');
+              }}
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-kali-border px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-kali-elevated"
             >
               Open CTF Board
@@ -932,126 +1106,12 @@ export const HomeDashboard: React.FC<{
       </section>
 
       {/* =====================================================================
-          SECTION C — CONTINUE PLAYING (THIRD PRIORITY)
+          BAND 4 — LEARNING PATHS PROGRESSION RAIL (SCROLL-SCRUBBED CONNECTOR)
       ====================================================================== */}
-      <section
-        data-testid="home-continue-section"
-        aria-labelledby="home-continue-heading"
-        className="space-y-4"
-      >
-        <div className="space-y-0.5">
-          <h2
-            id="home-continue-heading"
-            className="font-display text-xl font-bold tracking-tight text-slate-900 dark:text-white"
-          >
-            Continue Playing
-          </h2>
-          <p className="text-sm text-slate-600 dark:text-slate-400">
-            {continueItems.length > 0
-              ? 'Jump right back into your recent challenges and joined competitions.'
-              : 'Pick up your first challenge and capture your first flag.'}
-          </p>
-        </div>
-
-        {continueItems.length > 0 ? (
-          <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface divide-y divide-slate-100 dark:divide-kali-border">
-            {continueItems.map((item) => (
-              <div
-                key={item.key}
-                className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-              >
-                <div className="flex items-start gap-3.5 min-w-0">
-                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-100 dark:bg-kali-inset text-slate-700 dark:text-slate-300">
-                    {item.kind === 'competition' ? (
-                      <Trophy className="h-4 w-4" />
-                    ) : (
-                      <Flag className="h-4 w-4" />
-                    )}
-                  </div>
-                  <div className="min-w-0 space-y-0.5">
-                    <h3 className="font-display text-sm sm:text-base font-semibold text-slate-900 dark:text-white truncate">
-                      {item.title}
-                    </h3>
-                    <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500 dark:text-slate-400">
-                      <span className="font-medium text-slate-700 dark:text-slate-300">
-                        {item.statusLabel}
-                      </span>
-                      <span aria-hidden="true">·</span>
-                      <span>{item.subtitle}</span>
-                      <span aria-hidden="true">·</span>
-                      <span className="font-mono text-emerald-700 dark:text-kali-accent tabular-nums">
-                        {item.metaLabel}
-                      </span>
-                    </p>
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (item.kind === 'competition') {
-                      const comp = competitions.find((c) => c.id === item.id);
-                      openCompetition(comp);
-                    } else {
-                      openChallenge(item.id);
-                    }
-                  }}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-emerald-600/40 bg-emerald-50 dark:bg-emerald-950/30 px-4 py-2 text-xs font-semibold text-emerald-800 dark:text-kali-accent hover:bg-emerald-600 hover:text-white dark:hover:bg-kali-accent dark:hover:text-kali-accent-ink transition-colors whitespace-nowrap shrink-0 min-h-[40px]"
-                >
-                  <Play className="h-3.5 w-3.5 shrink-0" />
-                  {item.ctaLabel}
-                </button>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <div
-            data-testid="home-first-challenge-card"
-            className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-          >
-            <div className="space-y-1">
-              <h3 className="font-display text-base font-semibold text-slate-900 dark:text-white">
-                Start Your First Challenge
-              </h3>
-              <p className="text-sm text-slate-600 dark:text-slate-400">
-                {firstChallengeCandidate
-                  ? `Begin with "${firstChallengeCandidate.title}" (${mapToCoreCtfCategory(
-                      firstChallengeCandidate.normalizedCategory || firstChallengeCandidate.category,
-                    )} · ${normalizeDifficultyTier(firstChallengeCandidate.difficulty)}) and earn +${
-                      firstChallengeCandidate.netPotentialPoints ?? firstChallengeCandidate.currentPoints
-                    } XP.`
-                  : 'Open the CTF Challenges board, solve your first flag, and start earning XP.'}
-              </p>
-            </div>
-            <button
-              type="button"
-              data-testid="home-start-first-challenge"
-              onClick={() => {
-                if (firstChallengeCandidate) {
-                  openChallenge(firstChallengeCandidate.id);
-                } else {
-                  onNavigate('ctf');
-                }
-              }}
-              className="inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-600 dark:bg-kali-accent px-5 py-2.5 text-sm font-semibold text-white dark:text-kali-accent-ink hover:bg-emerald-700 dark:hover:bg-kali-accent-hover transition-colors whitespace-nowrap shrink-0 min-h-[44px]"
-            >
-              <span>Start Your First Challenge</span>
-              <ArrowRight className="h-4 w-4 shrink-0" />
-            </button>
-          </div>
-        )}
-      </section>
-
-      {/* Dragon Companion Studio Modal — accessible from PROFILE -> Dragon without cluttering Homepage */}
-      <CharacterPreviewModal
-        open={charModalOpen}
-        onClose={() => setCharModalOpen(false)}
-        config={charConfig}
-        evolution={evolution}
-        loadout={charLoadout}
-        authenticated={Boolean(user)}
-        adminPremium={adminPremium}
-        onSaved={handleDragonSaved}
+      <LearningPathsRail
+        paths={learningPaths}
+        onOpenTier={openLearningTier}
+        onNavigate={onNavigate}
       />
     </div>
   );

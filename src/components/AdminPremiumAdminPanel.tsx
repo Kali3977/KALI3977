@@ -183,7 +183,7 @@ export const AdminPremiumAdminPanel: React.FC = () => {
               Super Admin Premium Mode
             </h2>
             <p className="text-sm text-slate-600 dark:text-slate-400">
-              Unrestricted administrative access to every Dragon Evolution stage, Dragon Gear Studio item,
+              Unrestricted administrative access to every progression tier, studio theme,
               color palette, progression-gated course, CTF challenge, hint, and platform reward without
               XP grinding. Strictly isolated from regular player progression and leaderboards.
             </p>
@@ -338,15 +338,15 @@ export const AdminPremiumAdminPanel: React.FC = () => {
               },
               {
                 key: 'unlockDragonStages' as const,
-                title: 'Unlock All 5 Dragon Stages',
-                desc: 'Switch freely between Baby, Awakened, Battle, Ancient, and Legendary dragon stages without XP.',
+                title: 'Unlock All 5 Progression Tiers',
+                desc: 'Preview all 5 operator progression tiers and unlocked milestones without modifying XP.',
                 icon: Sparkles,
                 checked: cfg.unlockDragonStages,
               },
               {
                 key: 'unlockDragonCosmetics' as const,
-                title: 'Unlock All Dragon Cosmetics & Palettes',
-                desc: 'Equip every color palette, crown, armor plate, wing stabilizer, and aura effect in Dragon Gear Studio.',
+                title: 'Unlock All Platform Studio Themes & Badges',
+                desc: 'Preview every locked platform studio theme and progression perk without altering player stats.',
                 icon: Palette,
                 checked: cfg.unlockDragonCosmetics,
               },
@@ -360,7 +360,7 @@ export const AdminPremiumAdminPanel: React.FC = () => {
               {
                 key: 'previewAllUnlocks' as const,
                 title: 'Preview Platform With All Unlocks Indicator',
-                desc: 'Display clean Admin-Unlocked vs XP-Unlocked status indicators across Dragon Studio, CTF, and Academy.',
+                desc: 'Display clean Admin-Unlocked vs XP-Unlocked status indicators across 3D Analytics, CTF, and Academy.',
                 icon: Eye,
                 checked: cfg.previewAllUnlocks,
               },
@@ -457,9 +457,9 @@ export const AdminPremiumAdminPanel: React.FC = () => {
             {(
               [
                 { id: 'all', label: `All (${totals?.totalItems ?? 0})` },
-                { id: 'dragonStages', label: `Dragon Stages (${data.catalogSummary.categories.dragonStages.length})` },
-                { id: 'dragonPalettes', label: `Palettes (${data.catalogSummary.categories.dragonPalettes.length})` },
-                { id: 'dragonCosmetics', label: `Cosmetics (${data.catalogSummary.categories.dragonCosmetics.length})` },
+                { id: 'dragonStages', label: `Progression Tiers (${data.catalogSummary.categories.dragonStages.length})` },
+                { id: 'dragonPalettes', label: `Studio Themes (${data.catalogSummary.categories.dragonPalettes.length})` },
+                { id: 'dragonCosmetics', label: `Unlockable Perks (${data.catalogSummary.categories.dragonCosmetics.length})` },
                 { id: 'ctfChallenges', label: `CTF Challenges (${data.catalogSummary.categories.ctfChallenges.length})` },
                 { id: 'academyCourses', label: `Academy Courses (${data.catalogSummary.categories.academyCourses.length})` },
                 { id: 'platformRewards', label: `Rewards (${data.catalogSummary.categories.platformRewards.length})` },

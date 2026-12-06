@@ -14,6 +14,7 @@ import { useToast } from '../context/ToastContext';
 import { LoadErrorState, LoadingState } from './LoadingState';
 import { CyberWarParticipantPortal } from './cyber-war/CyberWarParticipantPortal';
 import { AnimatedProgressBar } from './ui/MotionPrimitives';
+import { ScrollReveal } from './ui/CyberScrollMotion';
 import {
   classifyCompetitionPhase,
   formatCompetitionCountdown,
@@ -303,10 +304,10 @@ export const TournamentsView: React.FC<{
         : null;
 
     return (
+      <ScrollReveal key={item.key} variant="fade-up" className="h-full">
       <article
-        key={item.key}
         data-testid={`competition-card-${item.key}`}
-        className={`flex flex-col justify-between rounded-xl border bg-white dark:bg-kali-surface p-5 space-y-4 ${
+        className={`kali-cyber-card flex h-full flex-col justify-between rounded-xl border bg-white dark:bg-kali-surface p-5 space-y-4 ${
           isLive
             ? 'border-emerald-500/60 dark:border-kali-accent/60'
             : 'border-slate-200 dark:border-kali-border'
@@ -422,6 +423,7 @@ export const TournamentsView: React.FC<{
           </button>
         </div>
       </article>
+      </ScrollReveal>
     );
   };
 

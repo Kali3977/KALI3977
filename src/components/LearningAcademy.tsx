@@ -28,6 +28,7 @@ import {
   formatEstimatedHours,
   type LearningPathTierId,
 } from '../lib/domain/learning-paths';
+import { ScrollProgressBar, ScrollReveal } from './ui/CyberScrollMotion';
 
 const ADAPTIVE_LEVELS = [
   'All',
@@ -494,13 +495,13 @@ export const LearningAcademy: React.FC<{
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
-          {pathSummaries.map((path) => {
+          {pathSummaries.map((path, idx) => {
             const isSelected = selectedTier === path.spec.id;
             return (
+              <ScrollReveal key={path.spec.id} variant="fade-up" delayMs={idx * 55} className="h-full">
               <div
-                key={path.spec.id}
                 data-testid={`learning-path-card-${path.spec.id}`}
-                className={`flex flex-col justify-between rounded-2xl border p-4 transition-colors ${
+                className={`kali-cyber-card flex h-full flex-col justify-between rounded-2xl border p-4 transition-colors ${
                   isSelected
                     ? 'border-emerald-500 bg-emerald-50/40 dark:bg-emerald-950/20'
                     : 'border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface'
@@ -546,12 +547,11 @@ export const LearningAcademy: React.FC<{
                         <Zap className="h-3 w-3" /> +{path.totalXpReward} XP
                       </span>
                     </div>
-                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
-                      <div
-                        className="h-full rounded-full bg-emerald-600 transition-all duration-300"
-                        style={{ width: `${Math.max(path.progressPct > 0 ? 6 : 0, path.progressPct)}%` }}
-                      />
-                    </div>
+                    <ScrollProgressBar
+                      percent={path.progressPct}
+                      label={`${path.spec.label} learning path progress`}
+                      tone="emerald"
+                    />
                   </div>
                   <button
                     type="button"
@@ -572,6 +572,7 @@ export const LearningAcademy: React.FC<{
                   </button>
                 </div>
               </div>
+              </ScrollReveal>
             );
           })}
         </div>

@@ -11,6 +11,8 @@
  *   idle TTL, max TTL, command size, category execution timeouts, and rate limits.
  */
 
+export const TERMINAL_POLICY_SETTING_KEY = 'terminal_admin_policy';
+
 export const TERMINAL_LIMITS = {
   maxConcurrentSessionsPerUser: 2,
   maxTabsPerSession: 4,

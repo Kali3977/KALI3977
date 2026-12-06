@@ -182,9 +182,20 @@ async function startServer() {
     }
 
     logStructuredError('server.unhandled_error', err);
-    return res.status(status >= 400 && status < 600 ? status : 500).json({
-      error: status >= 500 ? 'Internal server error.' : ((err as Error)?.message || 'Request failed.'),
-    });
+    const safeStatus = status >= 400 && status < 600 ? status : 500;
+    const safeMessage =
+      safeStatus === 400
+        ? 'Invalid request.'
+        : safeStatus === 401
+          ? 'Authentication required.'
+          : safeStatus === 403
+            ? 'Access denied.'
+            : safeStatus === 404
+              ? 'Resource not found.'
+              : safeStatus === 429
+                ? 'Too many requests.'
+                : 'Internal server error.';
+    return res.status(safeStatus).json({ error: safeMessage });
   });
 
   httpServer.listen(PORT, '0.0.0.0', () => {

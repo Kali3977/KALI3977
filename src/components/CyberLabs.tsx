@@ -15,6 +15,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { LoadErrorState, LoadingState } from './LoadingState';
 import labDiagramImg from '../assets/images/academy_lab_diagram_1794688362798.jpg';
+import { ScrollReveal } from './ui/CyberScrollMotion';
 
 interface WalkthroughStep {
   step: number;
@@ -217,7 +218,10 @@ export const CyberLabs: React.FC = () => {
             </span>
           </div>
         </div>
-        <div className="lg:col-span-5 relative min-h-[180px] overflow-hidden rounded-xl border border-slate-200 dark:border-kali-border">
+        <ScrollReveal
+          variant="mask-reveal"
+          className="lg:col-span-5 relative min-h-[180px] overflow-hidden rounded-xl border border-slate-200 dark:border-kali-border"
+        >
           {!imgFailed ? (
             <img
               src={labDiagramImg}
@@ -229,7 +233,7 @@ export const CyberLabs: React.FC = () => {
           ) : (
             <div className="h-full w-full bg-gradient-to-br from-slate-900 to-cyan-950" />
           )}
-        </div>
+        </ScrollReveal>
       </div>
 
       {learningExperience === 'beginner' && (
@@ -282,7 +286,7 @@ export const CyberLabs: React.FC = () => {
         />
       ) : (
         <div className="grid gap-5 md:grid-cols-2">
-        {filtered.map((lab) => {
+        {filtered.map((lab, idx) => {
           const latestSession = sessions.find((s) => s.labId === lab.id);
           const isCompleted = sessions.some((s) => s.labId === lab.id && s.status === 'completed');
           const hasAwardedXp = sessions.some((s) => s.labId === lab.id && s.xpAwarded);
@@ -301,9 +305,9 @@ export const CyberLabs: React.FC = () => {
                   : 'Completed';
 
           return (
+            <ScrollReveal key={lab.id} variant="fade-up" delayMs={(idx % 4) * 50} className="h-full">
             <div
-              key={lab.id}
-              className="flex flex-col justify-between rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-4 sm:p-5 space-y-4 min-w-0 max-w-full"
+              className="kali-cyber-card flex h-full flex-col justify-between rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-4 sm:p-5 space-y-4 min-w-0 max-w-full"
             >
               <div className="space-y-3 min-w-0">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-kali-muted">
@@ -524,6 +528,7 @@ export const CyberLabs: React.FC = () => {
                 )}
               </div>
             </div>
+            </ScrollReveal>
           );
         })}
         </div>

@@ -29,7 +29,11 @@ import {
 } from '../db/schema.ts';
 import { AuthRequest, optionalAuth, requireAuth, requirePermission } from '../middleware/auth.ts';
 import { requireSectionEnabled } from '../middleware/section-guard.ts';
-import { generateSecureCode, sanitizeText } from '../lib/domain/security.ts';
+import {
+  sanitizePublicDisplayName,
+  sanitizePublicHandle,
+} from '../lib/domain/player-privacy.ts';
+import { constantTimeEqualString, generateSecureCode, sanitizeText } from '../lib/domain/security.ts';
 import { evaluateActivityStreak } from '../lib/domain/streak.ts';
 import { GAME_COSMETICS_CATALOG, type GameEngineType } from '../lib/games/catalog-data.ts';
 import {
@@ -50,7 +54,11 @@ import {
   parsePositiveIntId,
   patchRouterAsyncErrors,
 } from '../lib/domain/security-hardening.ts';
-import { checkSharedRateLimit } from './rate-limit-store.ts';
+import {
+  checkUserAndIpRateLimit,
+  getTrustedClientIp,
+} from './rate-limit-store.ts';
+import { gameRoomJoinBodySchema, validateBody } from './validation.ts';
 
 function getPeriodKeys(now = new Date()): { dailyKey: string; weeklyKey: string } {
   const dailyKey = now.toISOString().slice(0, 10);
@@ -781,11 +789,14 @@ export function createGamesRouter(): Router {
     });
   });
 
-  router.post('/rooms/join', requireAuth, async (req: AuthRequest, res) => {
+  router.post('/rooms/join', requireAuth, validateBody(gameRoomJoinBodySchema), async (req: AuthRequest, res) => {
     const u = req.dbUser!;
-    const joinRate = await checkSharedRateLimit({
-      bucketKey: `games:join:${u.id}`,
-      maxAttempts: 12,
+    const joinRate = await checkUserAndIpRateLimit({
+      namespace: 'games:join',
+      userId: u.id,
+      ip: getTrustedClientIp(req),
+      userMaxAttempts: 12,
+      ipMaxAttempts: 24,
       windowMs: 60_000,
       lockoutMs: 5 * 60_000,
     });
@@ -802,11 +813,18 @@ export function createGamesRouter(): Router {
       return res.status(400).json({ error: 'Room Code is required.' });
     }
 
-    const [room] = await db.select().from(gameRooms).where(eq(gameRooms.roomCode, roomCode)).limit(1);
+    const [foundRoom] = await db.select().from(gameRooms).where(eq(gameRooms.roomCode, roomCode)).limit(1);
+    const room =
+      foundRoom && constantTimeEqualString(foundRoom.roomCode.toUpperCase(), roomCode)
+        ? foundRoom
+        : undefined;
     let team: typeof gameTeams.$inferSelect | null = null;
     if (teamCode) {
       const [foundTeam] = await db.select().from(gameTeams).where(eq(gameTeams.teamCode, teamCode)).limit(1);
-      team = foundTeam || null;
+      team =
+        foundTeam && constantTimeEqualString(foundTeam.teamCode.toUpperCase(), teamCode)
+          ? foundTeam
+          : null;
       if (!team) {
         return res.status(400).json({ error: 'Provided Team Code is invalid or does not exist.' });
       }
@@ -1159,9 +1177,12 @@ export function createGamesRouter(): Router {
 
   router.post('/rooms/:roomCode/action', requireAuth, async (req: AuthRequest, res) => {
     const u = req.dbUser!;
-    const actionRate = await checkSharedRateLimit({
-      bucketKey: `games:action:${u.id}`,
-      maxAttempts: 45,
+    const actionRate = await checkUserAndIpRateLimit({
+      namespace: 'games:action',
+      userId: u.id,
+      ip: getTrustedClientIp(req),
+      userMaxAttempts: 45,
+      ipMaxAttempts: 120,
       windowMs: 60_000,
     });
     if (!actionRate.allowed) {
@@ -1315,9 +1336,12 @@ export function createGamesRouter(): Router {
 
   router.post('/rooms/:roomCode/chat', requireAuth, async (req: AuthRequest, res) => {
     const u = req.dbUser!;
-    const chatRate = await checkSharedRateLimit({
-      bucketKey: `games:chat:${u.id}`,
-      maxAttempts: 25,
+    const chatRate = await checkUserAndIpRateLimit({
+      namespace: 'games:chat',
+      userId: u.id,
+      ip: getTrustedClientIp(req),
+      userMaxAttempts: 25,
+      ipMaxAttempts: 60,
       windowMs: 60_000,
     });
     if (!chatRate.allowed) {
@@ -1400,29 +1424,41 @@ export function createGamesRouter(): Router {
     }
 
     const idempKey = `mission:${u.id}:${mission.id}:${periodKey}`;
-    const [reward] = await db
-      .insert(gameRewards)
-      .values({
-        userId: u.id,
-        idempotencyKey: idempKey,
-        sourceType: 'mission',
-        sourceId: `${mission.code}:${periodKey}`,
-        xpDelta: mission.xpReward,
-        coinsDelta: mission.coinsReward,
-        description: `Mission claimed: ${mission.title}`,
-      })
-      .onConflictDoNothing()
-      .returning();
+    await ensureGameProfile(u.id);
+    const claimResult = await db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT id FROM users WHERE id = ${u.id} FOR UPDATE`);
+      await tx.execute(sql`SELECT user_id FROM game_player_profiles WHERE user_id = ${u.id} FOR UPDATE`);
 
-    await db
-      .update(userGameMissions)
-      .set({ claimed: true, updatedAt: new Date() })
-      .where(eq(userGameMissions.id, um.id));
+      const [reward] = await tx
+        .insert(gameRewards)
+        .values({
+          userId: u.id,
+          idempotencyKey: idempKey,
+          sourceType: 'mission',
+          sourceId: `${mission.code}:${periodKey}`,
+          xpDelta: mission.xpReward,
+          coinsDelta: mission.coinsReward,
+          description: `Mission claimed: ${mission.title}`,
+        })
+        .onConflictDoNothing()
+        .returning();
 
-    if (reward) {
-      const profile = await ensureGameProfile(u.id);
-      const nextXp = profile.gameXp + mission.xpReward;
-      await db
+      await tx
+        .update(userGameMissions)
+        .set({ claimed: true, updatedAt: new Date() })
+        .where(eq(userGameMissions.id, um.id));
+
+      if (!reward) {
+        return { alreadyClaimed: true as const };
+      }
+
+      const [profile] = await tx
+        .select()
+        .from(gamePlayerProfiles)
+        .where(eq(gamePlayerProfiles.userId, u.id))
+        .limit(1);
+      const nextXp = (profile?.gameXp ?? 0) + mission.xpReward;
+      await tx
         .update(gamePlayerProfiles)
         .set({
           gameXp: nextXp,
@@ -1430,7 +1466,12 @@ export function createGamesRouter(): Router {
           gameCoins: sql`${gamePlayerProfiles.gameCoins} + ${mission.coinsReward}`,
         })
         .where(eq(gamePlayerProfiles.userId, u.id));
-      await db.update(users).set({ xp: sql`${users.xp} + ${mission.xpReward}` }).where(eq(users.id, u.id));
+      await tx.update(users).set({ xp: sql`${users.xp} + ${mission.xpReward}` }).where(eq(users.id, u.id));
+      return { alreadyClaimed: false as const };
+    });
+
+    if (claimResult.alreadyClaimed) {
+      return res.status(400).json({ error: 'Mission reward already claimed for this period.' });
     }
 
     res.json({ ok: true, xpAwarded: mission.xpReward, coinsAwarded: mission.coinsReward });
@@ -1525,12 +1566,23 @@ export function createGamesRouter(): Router {
     res.json({ ok: true, friend: { id: friend.id, username: friend.username, displayName: friend.displayName } });
   });
 
-  router.get('/leaderboards', optionalAuth, async (req: AuthRequest, res) => {
+  router.get('/leaderboards', optionalAuth, requireSectionEnabled('leaderboard'), async (req: AuthRequest, res) => {
     const gameId = req.query.gameId ? Number(req.query.gameId) : null;
     const now = Date.now();
     const weekStart = new Date(now - 7 * 86_400_000);
     const monthStart = new Date(now - 30 * 86_400_000);
     const seasonStart = new Date(now - 90 * 86_400_000);
+
+    const sanitizeBoardRow = <T extends { userId: number; username: string; displayName: string }>(
+      row: T,
+    ): T => {
+      const safeUsername = sanitizePublicHandle(row.username, row.userId);
+      return {
+        ...row,
+        username: safeUsername,
+        displayName: sanitizePublicDisplayName(row.displayName, safeUsername, row.userId),
+      };
+    };
 
     const [globalBoard, campusBoard, weeklyBoard, monthlyBoard, seasonalBoard] = await Promise.all([
       db
@@ -1546,6 +1598,7 @@ export function createGamesRouter(): Router {
         })
         .from(gamePlayerProfiles)
         .innerJoin(users, eq(gamePlayerProfiles.userId, users.id))
+        .where(and(eq(users.isBanned, false), eq(users.profileVisibility, 'public')))
         .orderBy(desc(gamePlayerProfiles.gameXp))
         .limit(20),
       db
@@ -1573,7 +1626,13 @@ export function createGamesRouter(): Router {
         })
         .from(gameResults)
         .innerJoin(users, eq(gameResults.userId, users.id))
-        .where(gte(gameResults.createdAt, weekStart))
+        .where(
+          and(
+            gte(gameResults.createdAt, weekStart),
+            eq(users.isBanned, false),
+            eq(users.profileVisibility, 'public'),
+          ),
+        )
         .groupBy(users.id)
         .orderBy(desc(sql`SUM(${gameResults.finalScore})`))
         .limit(15),
@@ -1588,7 +1647,13 @@ export function createGamesRouter(): Router {
         })
         .from(gameResults)
         .innerJoin(users, eq(gameResults.userId, users.id))
-        .where(gte(gameResults.createdAt, monthStart))
+        .where(
+          and(
+            gte(gameResults.createdAt, monthStart),
+            eq(users.isBanned, false),
+            eq(users.profileVisibility, 'public'),
+          ),
+        )
         .groupBy(users.id)
         .orderBy(desc(sql`SUM(${gameResults.finalScore})`))
         .limit(15),
@@ -1603,7 +1668,13 @@ export function createGamesRouter(): Router {
         })
         .from(gameResults)
         .innerJoin(users, eq(gameResults.userId, users.id))
-        .where(gte(gameResults.createdAt, seasonStart))
+        .where(
+          and(
+            gte(gameResults.createdAt, seasonStart),
+            eq(users.isBanned, false),
+            eq(users.profileVisibility, 'public'),
+          ),
+        )
         .groupBy(users.id)
         .orderBy(desc(sql`SUM(${gameResults.finalScore})`))
         .limit(15),
@@ -1629,7 +1700,7 @@ export function createGamesRouter(): Router {
         })
         .from(gamePlayerProfiles)
         .innerJoin(users, eq(gamePlayerProfiles.userId, users.id))
-        .where(inArray(users.id, ids))
+        .where(and(inArray(users.id, ids), eq(users.isBanned, false)))
         .orderBy(desc(gamePlayerProfiles.gameXp));
     }
 
@@ -1644,20 +1715,26 @@ export function createGamesRouter(): Router {
           })
           .from(gameResults)
           .innerJoin(users, eq(gameResults.userId, users.id))
-          .where(eq(gameResults.gameId, gameId))
+          .where(
+            and(
+              eq(gameResults.gameId, gameId),
+              eq(users.isBanned, false),
+              eq(users.profileVisibility, 'public'),
+            ),
+          )
           .groupBy(users.id)
           .orderBy(desc(sql`MAX(${gameResults.finalScore})`))
           .limit(15)
       : [];
 
     res.json({
-      global: globalBoard,
-      friends: friendsBoard,
+      global: globalBoard.map(sanitizeBoardRow),
+      friends: friendsBoard.map(sanitizeBoardRow),
       campus: campusBoard,
-      game: perGameBoard,
-      weekly: weeklyBoard,
-      monthly: monthlyBoard,
-      seasonal: seasonalBoard,
+      game: perGameBoard.map(sanitizeBoardRow),
+      weekly: weeklyBoard.map(sanitizeBoardRow),
+      monthly: monthlyBoard.map(sanitizeBoardRow),
+      seasonal: seasonalBoard.map(sanitizeBoardRow),
     });
   });
 

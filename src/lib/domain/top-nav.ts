@@ -1,4 +1,4 @@
-import type { NavSection } from '../../types/kali';
+import type { NavSection, PlatformModuleKey } from '../../types/kali';
 import type { CompetitionPhase } from './ctf-home';
 
 export type TopNavGroupId =
@@ -19,6 +19,7 @@ export type TopNavIconId =
   | 'book-open'
   | 'graduation-cap'
   | 'library'
+  | 'cpu'
   | 'radio'
   | 'calendar'
   | 'history'
@@ -40,6 +41,8 @@ export interface TopNavRouteItem {
   label: string;
   icon: TopNavIconId;
   section: NavSection;
+  /** Optional granular module key (e.g. 'leaderboard', 'discussions', 'events') checked alongside `section` */
+  moduleKey?: PlatformModuleKey;
   focusAnchor?: string;
   competitionMode?: 'hub' | 'leaderboard';
   competitionPhase?: 'all' | CompetitionPhase;
@@ -51,7 +54,8 @@ export interface TopNavActionItem {
   key: string;
   label: string;
   icon: TopNavIconId;
-  actionId: 'terminal' | 'dragon';
+  actionId: 'terminal';
+  moduleKey?: PlatformModuleKey;
 }
 
 export type TopNavSubItem = TopNavRouteItem | TopNavActionItem;
@@ -88,6 +92,7 @@ export const TOP_NAV_GROUPS: readonly TopNavGroup[] = [
       { kind: 'route', key: 'learn-paths', label: 'Learning Paths', icon: 'book-open', section: 'academy' },
       { kind: 'route', key: 'learn-academy', label: 'Academy', icon: 'graduation-cap', section: 'learn-kali' },
       { kind: 'route', key: 'learn-books', label: 'Books', icon: 'library', section: 'books' },
+      { kind: 'route', key: 'learn-hardware', label: 'Hardware Lab', icon: 'cpu', section: 'hardware' },
     ],
   },
   {
@@ -127,6 +132,7 @@ export const TOP_NAV_GROUPS: readonly TopNavGroup[] = [
         label: 'Leaderboard',
         icon: 'bar-chart',
         section: 'tournaments',
+        moduleKey: 'leaderboard',
         competitionMode: 'leaderboard',
         focusAnchor: 'tournaments-leaderboard',
       },
@@ -150,6 +156,7 @@ export const TOP_NAV_GROUPS: readonly TopNavGroup[] = [
         label: 'Discussions',
         icon: 'message-square',
         section: 'community',
+        moduleKey: 'discussions',
         communityView: 'discussions',
         focusAnchor: 'community-discussions',
       },
@@ -159,6 +166,7 @@ export const TOP_NAV_GROUPS: readonly TopNavGroup[] = [
         label: 'Events',
         icon: 'calendar',
         section: 'community',
+        moduleKey: 'events',
         communityView: 'events',
         focusAnchor: 'community-events',
       },
@@ -174,6 +182,7 @@ export const TOP_NAV_GROUPS: readonly TopNavGroup[] = [
         label: 'Kali Terminal',
         icon: 'terminal',
         actionId: 'terminal',
+        moduleKey: 'terminal',
       },
       {
         kind: 'route',
@@ -200,8 +209,7 @@ export const TOP_NAV_GROUPS: readonly TopNavGroup[] = [
         key: 'space-progress',
         label: 'My Progress',
         icon: 'trending-up',
-        section: 'profile',
-        focusAnchor: 'profile-progress',
+        section: 'analytics',
       },
       {
         kind: 'route',
@@ -210,13 +218,6 @@ export const TOP_NAV_GROUPS: readonly TopNavGroup[] = [
         icon: 'award',
         section: 'profile',
         focusAnchor: 'profile-achievements',
-      },
-      {
-        kind: 'action',
-        key: 'space-dragon',
-        label: 'My Dragon',
-        icon: 'flame',
-        actionId: 'dragon',
       },
       {
         kind: 'route',
@@ -230,7 +231,7 @@ export const TOP_NAV_GROUPS: readonly TopNavGroup[] = [
 ] as const;
 
 export interface VisibleTopNavParams {
-  isSectionVisibleInNav: (section: NavSection) => boolean;
+  isSectionVisibleInNav: (section: PlatformModuleKey) => boolean;
   isAuthenticated?: boolean;
   hideProtectedWhenGuest?: boolean;
 }
@@ -261,8 +262,12 @@ export function getVisibleTopNavGroups(params: VisibleTopNavParams): TopNavGroup
     }
 
     const visibleItems = group.items.filter((item) => {
-      if (item.kind === 'action') return true;
+      if (item.kind === 'action') {
+        if (item.moduleKey && !isSectionVisibleInNav(item.moduleKey)) return false;
+        return true;
+      }
       if (!isSectionVisibleInNav(item.section)) return false;
+      if (item.moduleKey && !isSectionVisibleInNav(item.moduleKey)) return false;
       if (hideProtectedWhenGuest && !isAuthenticated && AUTH_PROTECTED_SECTIONS.has(item.section)) {
         return false;
       }
@@ -312,9 +317,6 @@ export function resolveActiveTopNavState(params: {
   }
 
   if (activeSection === 'home') {
-    if (activeNavItemKey === 'space-dragon') {
-      return { activeGroupId: 'my-space', activeItemKey: 'space-dragon' };
-    }
     return { activeGroupId: 'home', activeItemKey: 'home' };
   }
 

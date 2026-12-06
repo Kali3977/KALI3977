@@ -43,10 +43,19 @@ import {
   type AuthRequest,
   type DbUser,
 } from '../middleware/auth.ts';
+import { requireSectionEnabled } from '../middleware/section-guard.ts';
 import {
+  canViewPlayerPii,
+  sanitizePublicDisplayName,
+  sanitizePublicHandle,
+} from '../lib/domain/player-privacy.ts';
+import {
+  logStructuredError,
   parsePositiveIntId,
   patchRouterAsyncErrors,
+  sanitizeChallengeForAdminApi,
   TtlResponseCache,
+  validateAndExtractChallengeZip,
 } from '../lib/domain/security-hardening.ts';
 import {
   broadcastCyberWarPublicEvent,
@@ -123,6 +132,7 @@ import {
   type RegistrationStatus,
 } from '../lib/domain/cyber-war-lifecycle.ts';
 import {
+  constantTimeEqualString,
   detectSuspiciousInput,
   generateSecureCode,
   hashFlag,
@@ -131,7 +141,8 @@ import {
   validateCustomRoomCode,
   verifyFlagConstantTime,
 } from '../lib/domain/security.ts';
-import { checkSharedRateLimit } from './rate-limit-store.ts';
+import { checkUserAndIpRateLimit, getTrustedClientIp } from './rate-limit-store.ts';
+import { flagSubmitBodySchema, validateBody } from './validation.ts';
 const cwExportCache = new TtlResponseCache<{
   contentType: string;
   disposition: string;
@@ -571,6 +582,7 @@ async function buildCyberWarReportData(
 
 export function createCyberWarRouter(): Router {
   const router = patchRouterAsyncErrors(Router());
+  router.use(optionalAuth, requireSectionEnabled('tournaments'));
 
   // =========================================================================
   // PUBLIC & SOLO PARTICIPANT ENDPOINTS (/api/cyber-war/*)
@@ -848,9 +860,12 @@ export function createCyberWarRouter(): Router {
     const competitionId = parsePositiveIntId(req.params.id);
     if (!competitionId) return res.status(400).json({ error: 'Invalid competition ID.' });
 
-    const rate = await checkSharedRateLimit({
-      bucketKey: `cw:reg:${u.id}`,
-      maxAttempts: 10,
+    const rate = await checkUserAndIpRateLimit({
+      namespace: 'cw:reg',
+      userId: u.id,
+      ip: getTrustedClientIp(req),
+      userMaxAttempts: 10,
+      ipMaxAttempts: 20,
       windowMs: 60_000,
       lockoutMs: 5 * 60_000,
     });
@@ -916,7 +931,11 @@ export function createCyberWarRouter(): Router {
           .from(rooms)
           .where(and(eq(rooms.competitionId, competitionId), eq(rooms.roomCode, roomCode)))
           .limit(1);
-        if (!matchingRoom || !matchingRoom.isActive) {
+        if (
+          !matchingRoom ||
+          !matchingRoom.isActive ||
+          !constantTimeEqualString(matchingRoom.roomCode.toUpperCase(), roomCode)
+        ) {
           return res.status(400).json({ error: 'Invalid or inactive Room Code.' });
         }
       }
@@ -996,7 +1015,7 @@ export function createCyberWarRouter(): Router {
         .from(rooms)
         .where(and(eq(rooms.competitionId, competitionId), eq(rooms.roomCode, roomCode)))
         .limit(1);
-      if (!room || !room.isActive) {
+      if (!room || !room.isActive || !constantTimeEqualString(room.roomCode.toUpperCase(), roomCode)) {
         return res.status(400).json({ error: 'Invalid or inactive Room Code.' });
       }
       if (room.isLocked) {
@@ -2109,9 +2128,13 @@ export function createCyberWarRouter(): Router {
       return res.status(400).json({ error: 'Invalid competition or challenge ID.' });
     }
 
-    const rate = await checkSharedRateLimit({
-      bucketKey: `cw:sub:${u.id}:${challengeId}`,
-      maxAttempts: 12,
+    const rate = await checkUserAndIpRateLimit({
+      namespace: 'cw:sub',
+      userId: u.id,
+      ip: getTrustedClientIp(req),
+      resourceKey: challengeId,
+      userMaxAttempts: 12,
+      ipMaxAttempts: 24,
       windowMs: 60_000,
       lockoutMs: 2 * 60_000,
     });
@@ -2122,7 +2145,11 @@ export function createCyberWarRouter(): Router {
       });
     }
 
-    const submittedFlag = sanitizeText(String(req.body?.flag || ''), 160);
+    const parsedBody = flagSubmitBodySchema.safeParse(req.body ?? {});
+    if (!parsedBody.success) {
+      return res.status(400).json({ error: parsedBody.error.issues[0]?.message || 'Invalid flag submission.' });
+    }
+    const submittedFlag = sanitizeText(parsedBody.data.flag, 160);
     if (!submittedFlag) {
       return res.status(400).json({ error: 'Flag submission cannot be empty.' });
     }
@@ -2498,7 +2525,7 @@ export function createCyberWarRouter(): Router {
     });
   });
 
-  router.get('/events/:id/leaderboard', optionalAuth, async (req: AuthRequest, res) => {
+  router.get('/events/:id/leaderboard', optionalAuth, requireSectionEnabled('leaderboard'), async (req: AuthRequest, res) => {
     const competitionId = Number(req.params.id);
     await reconcileSingleCyberWarEvent(competitionId);
     const snapshot = await computeLeaderboardSnapshot(competitionId);
@@ -2531,7 +2558,10 @@ export function createCyberWarRouter(): Router {
       viewerUserId: viewerId,
       viewerIsSuperAdmin,
       publicTopCount: 10,
-    });
+    }).map((row) => ({
+      ...row,
+      username: sanitizePublicHandle(row.username, row.userId),
+    }));
 
     const queryText = sanitizeText(String(req.query.q || ''), 60).toLowerCase();
     const filtered = queryText
@@ -2816,13 +2846,18 @@ export function createCyberWarAdminRouter(): Router {
       staffCtx.effectiveRole === 'SUPER_ADMIN'
         ? staffList
         : staffCtx.effectiveRole === 'EVENT_HEAD'
-          ? staffList.filter(
-              (s) =>
-                s.userId === req.dbUser!.id ||
-                staffCtx.assignedEventIds.length === 0 ||
-                (Array.isArray(s.assignedEventIdsJson) &&
-                  s.assignedEventIdsJson.some((eid) => staffCtx.assignedEventIds.includes(eid))),
-            )
+          ? staffList
+              .filter(
+                (s) =>
+                  s.userId === req.dbUser!.id ||
+                  staffCtx.assignedEventIds.length === 0 ||
+                  (Array.isArray(s.assignedEventIdsJson) &&
+                    s.assignedEventIdsJson.some((eid) => staffCtx.assignedEventIds.includes(eid))),
+              )
+              .map((s) => ({
+                ...s,
+                email: s.userId === req.dbUser!.id ? s.email : null,
+              }))
           : staffList
               .filter((s) => s.userId === req.dbUser!.id)
               .map((s) => ({ ...s, email: s.email }));
@@ -4097,7 +4132,7 @@ export function createCyberWarAdminRouter(): Router {
       changedById: actor.id,
     });
 
-    res.status(201).json({ challenge: created });
+    res.status(201).json({ challenge: sanitizeChallengeForAdminApi(created) });
   });
 
   // Method 2: AI-Assisted Challenge Creation (mandatory human verification gate!)
@@ -4171,10 +4206,11 @@ export function createCyberWarAdminRouter(): Router {
         ipAddress: req.ip,
       });
 
-      res.status(201).json({ challenge: created });
+      res.status(201).json({ challenge: sanitizeChallengeForAdminApi(created) });
     } catch (err) {
+      logStructuredError('cyber_war.ai_draft_failed', err);
       res.status(502).json({
-        error: err instanceof Error ? err.message : 'Unable to generate AI challenge draft.',
+        error: 'Unable to generate AI challenge draft right now.',
       });
     }
   });
@@ -4182,7 +4218,8 @@ export function createCyberWarAdminRouter(): Router {
   // Method 3: JSON / ZIP Package Import
   router.post('/events/:id/challenges/import', requireAuth, withStaffCapability('manage_challenges'), async (req: AuthRequest, res) => {
     const actor = req.dbUser!;
-    const competitionId = Number(req.params.id);
+    const competitionId = parsePositiveIntId(req.params.id);
+    if (!competitionId) return res.status(400).json({ error: 'Invalid competition ID.' });
 
     let rawManifest: Record<string, unknown> | null = null;
     let attachmentOverride: { name: string; content: string } | null = null;
@@ -4190,24 +4227,16 @@ export function createCyberWarAdminRouter(): Router {
     if (typeof req.body?.zipBase64 === 'string' && req.body.zipBase64.length > 0) {
       try {
         const buf = Buffer.from(req.body.zipBase64, 'base64');
-        const zip = await JSZip.loadAsync(buf);
-        const manifestFile = zip.file('challenge.json') || zip.file('manifest.json');
-        if (!manifestFile) {
-          return res.status(400).json({ error: 'ZIP package must include challenge.json or manifest.json.' });
+        const extracted = await validateAndExtractChallengeZip(buf);
+        if (!extracted.ok) {
+          return res.status(400).json({ error: extracted.error });
         }
-        rawManifest = JSON.parse(await manifestFile.async('string')) as Record<string, unknown>;
-        for (const [fname, fileObj] of Object.entries(zip.files)) {
-          if (!fileObj.dir && fname !== 'challenge.json' && fname !== 'manifest.json') {
-            attachmentOverride = {
-              name: fname.split('/').pop() || fname,
-              content: (await fileObj.async('string')).slice(0, 12_000),
-            };
-            break;
-          }
-        }
+        rawManifest = extracted.manifest;
+        attachmentOverride = extracted.attachment;
       } catch (err) {
+        logStructuredError('cyber_war.zip_import_parse_failed', err);
         return res.status(400).json({
-          error: `Invalid ZIP archive: ${err instanceof Error ? err.message : 'parse failure'}`,
+          error: 'Invalid or unsupported ZIP archive.',
         });
       }
     } else if (req.body?.manifest && typeof req.body.manifest === 'object') {
@@ -4273,7 +4302,7 @@ export function createCyberWarAdminRouter(): Router {
       })
       .returning();
 
-    res.status(201).json({ challenge: created });
+    res.status(201).json({ challenge: sanitizeChallengeForAdminApi(created) });
   });
 
   router.post('/challenges/:chId/test', requireAuth, withStaffCapability('manage_challenges'), async (req: AuthRequest, res) => {
@@ -4325,7 +4354,7 @@ export function createCyberWarAdminRouter(): Router {
       .where(eq(ctfChallenges.id, chId))
       .returning();
 
-    res.json({ challenge: updated, testRun: run, suite });
+    res.json({ challenge: sanitizeChallengeForAdminApi(updated), testRun: run, suite });
   });
 
   router.post('/challenges/:chId/verify-human', requireAuth, withStaffCapability('verify_ai_challenge'), async (req: AuthRequest, res) => {
@@ -4350,7 +4379,7 @@ export function createCyberWarAdminRouter(): Router {
       .where(eq(ctfChallenges.id, chId))
       .returning();
 
-    res.json({ challenge: updated });
+    res.json({ challenge: sanitizeChallengeForAdminApi(updated) });
   });
 
   router.post('/challenges/:chId/lifecycle', requireAuth, withStaffCapability('manage_challenges'), async (req: AuthRequest, res) => {
@@ -4407,11 +4436,13 @@ export function createCyberWarAdminRouter(): Router {
       ipAddress: req.ip,
     });
 
-    res.json({ challenge: updated });
+    res.json({ challenge: sanitizeChallengeForAdminApi(updated) });
   });
 
   // Registrations & Score Ledger Override
-  router.get('/events/:id/registrations', requireAuth, withStaffCapability(), async (req, res) => {
+  router.get('/events/:id/registrations', requireAuth, withStaffCapability(), async (req: AuthRequest, res) => {
+    const actor = req.dbUser!;
+    const allowPii = canViewPlayerPii(actor);
     const competitionId = Number(req.params.id);
     const snapshot = await computeLeaderboardSnapshot(competitionId);
     const scoreByUser = new Map(snapshot?.ranked.map((r) => [r.userId, r]) ?? []);
@@ -4428,28 +4459,66 @@ export function createCyberWarAdminRouter(): Router {
       .where(eq(competitionRegistrations.competitionId, competitionId))
       .orderBy(desc(competitionRegistrations.createdAt));
 
+    await writeCwAudit({
+      actorId: actor.id,
+      actorEmail: actor.email,
+      action: 'ADMIN_VIEWED_COMPETITION_REGISTRATIONS',
+      resourceType: 'competition',
+      resourceId: String(competitionId),
+      competitionId,
+      newStateJson: {
+        viewerRole: actor.role,
+        piiIncluded: allowPii,
+        recordCount: rows.length,
+      },
+      ipAddress: req.ip,
+    });
+
     res.json({
-      registrations: rows.map((r) => ({
-        ...r.reg,
-        username: r.username,
-        displayName: r.displayName,
-        email: r.email,
-        currentScore: scoreByUser.get(r.reg.userId)?.score ?? 0,
-        currentRank: scoreByUser.get(r.reg.userId)?.rank ?? null,
-        solvedCount: scoreByUser.get(r.reg.userId)?.solvedCount ?? 0,
-      })),
+      piiRedacted: !allowPii,
+      registrations: rows.map((r) => {
+        const safeHandle = sanitizePublicHandle(r.username, r.reg.userId);
+        return {
+          ...r.reg,
+          username: safeHandle,
+          displayName: sanitizePublicDisplayName(r.displayName, safeHandle, r.reg.userId),
+          email: allowPii ? r.email : null,
+          contactEmail: allowPii ? r.reg.contactEmail : null,
+          studentId: allowPii ? r.reg.studentId : null,
+          currentScore: scoreByUser.get(r.reg.userId)?.score ?? 0,
+          currentRank: scoreByUser.get(r.reg.userId)?.rank ?? null,
+          solvedCount: scoreByUser.get(r.reg.userId)?.solvedCount ?? 0,
+        };
+      }),
     });
   });
 
   // Export registered participant roster & submitted registration details (CSV / XLSX / PDF)
   router.get('/events/:id/registrations/export', requireAuth, withStaffCapability(), async (req: AuthRequest, res) => {
+    const actor = req.dbUser!;
+    const allowPii = canViewPlayerPii(actor);
     const competitionId = Number(req.params.id);
     const formatRaw = String(req.query.format || 'csv').toLowerCase();
     const format: ExportFormat = ['csv', 'xlsx', 'pdf', 'json'].includes(formatRaw)
       ? (formatRaw as ExportFormat)
       : 'csv';
 
-    const cacheKey = `cw:${competitionId}:registrations:${format}`;
+    await writeCwAudit({
+      actorId: actor.id,
+      actorEmail: actor.email,
+      action: 'ADMIN_EXPORTED_COMPETITION_REGISTRATIONS',
+      resourceType: 'competition',
+      resourceId: String(competitionId),
+      competitionId,
+      newStateJson: {
+        viewerRole: actor.role,
+        format,
+        piiIncluded: allowPii,
+      },
+      ipAddress: req.ip,
+    });
+
+    const cacheKey = `cw:${competitionId}:registrations:${format}:${allowPii ? 'pii' : 'redacted'}`;
     const cached = cwExportCache.get(cacheKey);
     if (cached) {
       res.setHeader('Content-Type', cached.contentType);
@@ -4503,7 +4572,7 @@ export function createCyberWarAdminRouter(): Router {
           playerId: r.reg.playerId,
           registrationStatus: r.reg.status,
           registeredAt: r.reg.createdAt,
-          username: r.username,
+          username: sanitizePublicHandle(r.username, r.reg.userId),
         })),
         events: scoreEvents,
         challengesById: new Map(challs.map((c) => [c.id, c])),
@@ -4518,36 +4587,67 @@ export function createCyberWarAdminRouter(): Router {
       competitionName: comp.name,
       eventCode: comp.eventCode || `EVT-${comp.id}`,
       generatedAt: new Date().toISOString(),
-      columns: [
-        'playerId',
-        'username',
-        'fullName',
-        'institution',
-        'studentId',
-        'academicCourseYear',
-        'contactEmail',
-        'status',
-        'rulesVersionAccepted',
-        'requiresRulesReacceptance',
-        'currentScore',
-        'currentRank',
-        'registeredAt',
-      ],
-      rows: rows.map((r) => ({
-        playerId: r.reg.playerId,
-        username: r.username,
-        fullName: r.reg.fullName || r.displayName,
-        institution: r.reg.institution || '',
-        studentId: r.reg.studentId || '',
-        academicCourseYear: r.reg.academicCourseYear || '',
-        contactEmail: r.reg.contactEmail || r.email,
-        status: r.reg.status,
-        rulesVersionAccepted: r.reg.governanceVersionAccepted,
-        requiresRulesReacceptance: r.reg.requiresRulesReacceptance ? 'yes' : 'no',
-        currentScore: scoreByUser.get(r.reg.userId)?.score ?? 0,
-        currentRank: scoreByUser.get(r.reg.userId)?.rank ?? '',
-        registeredAt: r.reg.createdAt.toISOString(),
-      })),
+      columns: allowPii
+        ? [
+            'playerId',
+            'username',
+            'fullName',
+            'institution',
+            'studentId',
+            'academicCourseYear',
+            'contactEmail',
+            'status',
+            'rulesVersionAccepted',
+            'requiresRulesReacceptance',
+            'currentScore',
+            'currentRank',
+            'registeredAt',
+          ]
+        : [
+            'playerId',
+            'username',
+            'displayName',
+            'institution',
+            'status',
+            'rulesVersionAccepted',
+            'requiresRulesReacceptance',
+            'currentScore',
+            'currentRank',
+            'registeredAt',
+          ],
+      rows: rows.map((r): Record<string, string | number | boolean | null> => {
+        const safeHandle = sanitizePublicHandle(r.username, r.reg.userId);
+        const safeDisplay = sanitizePublicDisplayName(r.displayName, safeHandle, r.reg.userId);
+        if (allowPii) {
+          return {
+            playerId: r.reg.playerId,
+            username: safeHandle,
+            fullName: r.reg.fullName || safeDisplay,
+            institution: r.reg.institution || '',
+            studentId: r.reg.studentId || '',
+            academicCourseYear: r.reg.academicCourseYear || '',
+            contactEmail: r.reg.contactEmail || r.email,
+            status: r.reg.status,
+            rulesVersionAccepted: r.reg.governanceVersionAccepted,
+            requiresRulesReacceptance: r.reg.requiresRulesReacceptance ? 'yes' : 'no',
+            currentScore: scoreByUser.get(r.reg.userId)?.score ?? 0,
+            currentRank: scoreByUser.get(r.reg.userId)?.rank ?? '',
+            registeredAt: r.reg.createdAt.toISOString(),
+          };
+        }
+        return {
+          playerId: r.reg.playerId,
+          username: safeHandle,
+          displayName: safeDisplay,
+          institution: r.reg.institution || '',
+          status: r.reg.status,
+          rulesVersionAccepted: r.reg.governanceVersionAccepted,
+          requiresRulesReacceptance: r.reg.requiresRulesReacceptance ? 'yes' : 'no',
+          currentScore: scoreByUser.get(r.reg.userId)?.score ?? 0,
+          currentRank: scoreByUser.get(r.reg.userId)?.rank ?? '',
+          registeredAt: r.reg.createdAt.toISOString(),
+        };
+      }),
       summaryMetrics: {
         totalRegistrations: rows.length,
         registrationStatus: comp.registrationStatus,

@@ -38,6 +38,8 @@ import {
 } from '../lib/domain/maintenance.ts';
 import { getMaintenanceConfig } from './maintenance-store.ts';
 import { createTerminalWsServer } from './terminal-ws.ts';
+import { isSectionEnabledForRole } from '../middleware/section-guard.ts';
+import { sanitizePublicHandle } from '../lib/domain/player-privacy.ts';
 
 interface ClientMeta {
   ws: WebSocket;
@@ -298,7 +300,7 @@ export function initRealtimeServer(httpServer: HttpServer) {
           }
 
           meta.userId = u.id;
-          meta.username = u.username;
+          meta.username = sanitizePublicHandle(u.username, u.id);
           meta.role = u.role;
           const sid = consumed.sessionId;
           const tid = isValidPresenceTabId(msg.tabId)
@@ -425,6 +427,16 @@ export function initRealtimeServer(httpServer: HttpServer) {
             ws.send(JSON.stringify({ type: 'games:error', error: 'Authentication required for game room subscriptions.' }));
             return;
           }
+          if (!(await isSectionEnabledForRole('games', meta.role)).allowed) {
+            ws.send(
+              JSON.stringify({
+                type: 'games:error',
+                code: 'SECTION_UNAVAILABLE',
+                error: 'Cyber Games & Arena is currently disabled by platform administration.',
+              }),
+            );
+            return;
+          }
           const [room] = await db.select().from(gameRooms).where(eq(gameRooms.roomCode, roomCode)).limit(1);
           if (!room) {
             ws.send(JSON.stringify({ type: 'games:error', error: 'Game room not found.' }));
@@ -458,6 +470,17 @@ export function initRealtimeServer(httpServer: HttpServer) {
           meta.subscribedGameRooms.delete(roomCode);
         } else if (msg.type === 'games:heartbeat' && meta.userId) {
           if (!meta.subscribedGameRooms.has(roomCode)) return;
+          if (!(await isSectionEnabledForRole('games', meta.role)).allowed) {
+            meta.subscribedGameRooms.delete(roomCode);
+            ws.send(
+              JSON.stringify({
+                type: 'games:error',
+                code: 'SECTION_UNAVAILABLE',
+                error: 'Cyber Games & Arena is currently disabled by platform administration.',
+              }),
+            );
+            return;
+          }
           const [room] = await db.select().from(gameRooms).where(eq(gameRooms.roomCode, roomCode)).limit(1);
           if (room) {
             await db

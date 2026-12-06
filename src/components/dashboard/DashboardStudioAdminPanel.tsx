@@ -264,8 +264,8 @@ export const DashboardStudioAdminPanel: React.FC = () => {
             </h2>
             <p className="mt-1 text-xs text-slate-600 dark:text-kali-muted max-w-2xl">
               Control the default predominantly-white gaming dashboard, allowed light studio themes,
-              layout presets, Cyber Cursor default, and optional widgets. Essential identity, 3D Dragon
-              Companion stage, and security alert modules remain protected.
+              layout presets, Cyber Cursor default, and optional widgets. Essential identity, 3D Progress
+              Analytics stage, and security alert modules remain protected.
             </p>
           </div>
 
@@ -384,10 +384,10 @@ export const DashboardStudioAdminPanel: React.FC = () => {
             }}
           >
             <div className="text-xs font-bold uppercase tracking-wider" style={{ color: previewTheme.primaryAccent }}>
-              Central 3D Dragon Companion Sanctuary
+              Central 3D Progress &amp; Analytics Stage
             </div>
             <p className="text-[11px] mt-1 max-w-xs" style={{ color: previewTheme.textMuted }}>
-              Living cursor-aware 3D Dragon on a clean floating island sanctuary (zero grid lines)
+              Interactive 3D cybersecurity visualizations for verified XP, skills, labs, and CTF stats
               synced to {previewTheme.name}.
             </p>
           </div>

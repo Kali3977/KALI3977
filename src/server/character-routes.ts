@@ -345,9 +345,12 @@ export function createCharacterRouter() {
       }
 
       const data = await fs.readFile(resolvedPath);
+      const safeDownloadName = path.basename(asset.storagePath).replace(/[^a-zA-Z0-9._-]/g, '_');
       res.setHeader('Content-Type', asset.mimeType);
       res.setHeader('X-Content-Type-Options', 'nosniff');
-      res.setHeader('Content-Disposition', 'inline');
+      res.setHeader('Content-Disposition', `attachment; filename="${safeDownloadName}"`);
+      res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+      res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
       res.setHeader('Cache-Control', 'public, max-age=3600');
       return res.send(data);
     } catch {

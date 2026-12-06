@@ -1,9 +1,43 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 
 const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+const LEGACY_DEV_FALLBACK_SECRET = 'kali3977-dev-ephemeral-flag-secret-change-in-prod';
+const LOCAL_DEV_SECRET_FILE = path.resolve(process.cwd(), '.local-dev-flag-secret');
 
 let warnedAboutFlagSecretFallback = false;
-let ephemeralDevFlagSecret: string | null = null;
+let cachedLocalDevFlagSecret: string | null = null;
+
+function loadOrCreateStableLocalDevSecret(): string {
+  if (cachedLocalDevFlagSecret) return cachedLocalDevFlagSecret;
+
+  // In test runs, keep a deterministic process-local test secret without touching disk
+  if (process.env.NODE_ENV === 'test') {
+    cachedLocalDevFlagSecret = crypto
+      .createHash('sha256')
+      .update('kali3977:unit-test-only-flag-secret')
+      .digest('hex');
+    return cachedLocalDevFlagSecret;
+  }
+
+  try {
+    if (fs.existsSync(LOCAL_DEV_SECRET_FILE)) {
+      const existing = fs.readFileSync(LOCAL_DEV_SECRET_FILE, 'utf8').trim();
+      if (/^[a-f0-9]{64}$/i.test(existing)) {
+        cachedLocalDevFlagSecret = existing;
+        return existing;
+      }
+    }
+    const generated = crypto.randomBytes(32).toString('hex');
+    fs.writeFileSync(LOCAL_DEV_SECRET_FILE, `${generated}\n`, { mode: 0o600 });
+    cachedLocalDevFlagSecret = generated;
+    return generated;
+  } catch {
+    cachedLocalDevFlagSecret = crypto.randomBytes(32).toString('hex');
+    return cachedLocalDevFlagSecret;
+  }
+}
 
 export function getFlagHmacSecret(): string {
   const configured = process.env.FLAG_HMAC_SECRET?.trim();
@@ -40,16 +74,33 @@ export function getFlagHmacSecret(): string {
     );
   }
 
-  if (!ephemeralDevFlagSecret) {
-    ephemeralDevFlagSecret = crypto.randomBytes(32).toString('hex');
-    if (!warnedAboutFlagSecretFallback && process.env.NODE_ENV !== 'test') {
-      warnedAboutFlagSecretFallback = true;
-      console.warn(
-        '[SECURITY WARNING] FLAG_HMAC_SECRET is not set; generated an ephemeral per-process development secret. Set a 32+ byte FLAG_HMAC_SECRET in Secret Manager before production launch.',
-      );
-    }
+  const stableDevSecret = loadOrCreateStableLocalDevSecret();
+  if (!warnedAboutFlagSecretFallback && process.env.NODE_ENV !== 'test') {
+    warnedAboutFlagSecretFallback = true;
+    console.warn(
+      '[SECURITY WARNING] FLAG_HMAC_SECRET is not set; using persistent local dev secret (.local-dev-flag-secret). Set a dedicated 32+ byte FLAG_HMAC_SECRET in Secret Manager before production launch.',
+    );
   }
-  return ephemeralDevFlagSecret;
+  return stableDevSecret;
+}
+
+/**
+ * Returns secondary secrets configured for zero-downtime key rotation
+ * (`FLAG_HMAC_SECRET_PREVIOUS`, comma-separated) and, ONLY when explicitly opted-in
+ * during migration (`ALLOW_LEGACY_DEV_SECRET_MIGRATION=true`), the historical dev fallback.
+ */
+export function getPreviousFlagHmacSecrets(): string[] {
+  const previousRaw = process.env.FLAG_HMAC_SECRET_PREVIOUS?.trim() || '';
+  const list = previousRaw
+    .split(',')
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 16);
+
+  if (process.env.ALLOW_LEGACY_DEV_SECRET_MIGRATION === 'true') {
+    list.push(LEGACY_DEV_FALLBACK_SECRET);
+  }
+
+  return Array.from(new Set(list));
 }
 
 export function hashFlag(flag: string, secret: string = getFlagHmacSecret()): string {
@@ -57,19 +108,46 @@ export function hashFlag(flag: string, secret: string = getFlagHmacSecret()): st
   return crypto.createHmac('sha256', secret).update(normalized, 'utf8').digest('hex');
 }
 
-export function verifyFlagConstantTime(
-  submitted: string,
-  expectedHash: string,
-  secret: string = getFlagHmacSecret(),
-): boolean {
-  if (!submitted || !expectedHash || expectedHash.length !== 64) {
-    return false;
-  }
+function verifyFlagWithSingleSecret(submitted: string, expectedHash: string, secret: string): boolean {
   const candidateHash = hashFlag(submitted, secret);
   const a = Buffer.from(candidateHash, 'hex');
   const b = Buffer.from(expectedHash, 'hex');
   if (a.length !== b.length) return false;
   return crypto.timingSafeEqual(a, b);
+}
+
+export function verifyFlagConstantTime(
+  submitted: string,
+  expectedHash: string,
+  secret?: string,
+): boolean {
+  if (!submitted || !expectedHash || expectedHash.length !== 64 || !/^[a-f0-9]{64}$/i.test(expectedHash)) {
+    return false;
+  }
+  const primary = secret ?? getFlagHmacSecret();
+  if (verifyFlagWithSingleSecret(submitted, expectedHash, primary)) {
+    return true;
+  }
+  // If no explicit override secret was passed, check rotation keys so rotated secrets keep working seamlessly
+  if (secret === undefined) {
+    for (const prevSecret of getPreviousFlagHmacSecrets()) {
+      if (verifyFlagWithSingleSecret(submitted, expectedHash, prevSecret)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Constant-time string comparison (hashes both inputs with SHA-256 first so even
+ * mismatched lengths do not leak timing information).
+ */
+export function constantTimeEqualString(a: string, b: string): boolean {
+  if (typeof a !== 'string' || typeof b !== 'string') return false;
+  const digestA = crypto.createHash('sha256').update(a, 'utf8').digest();
+  const digestB = crypto.createHash('sha256').update(b, 'utf8').digest();
+  return crypto.timingSafeEqual(digestA, digestB) && a.length === b.length;
 }
 
 export function maskFlag(flag: string): string {
