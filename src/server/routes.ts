@@ -18,6 +18,9 @@ import {
   competitions,
   courses,
   ctfBookmarks,
+  ctfChallengeDefinitions,
+  ctfChallengeInstances,
+  ctfChallengeStageProgress,
   ctfChallenges,
   ctfHintUnlocks,
   ctfSubmissions,
@@ -166,6 +169,19 @@ import {
   normalizeCtfCategory,
   resolveFirstBloodMap,
 } from '../lib/domain/ctf-arena.ts';
+import {
+  evaluateStandardCtfIsolationGate,
+  sanitizeChallengeSolverRows,
+  stripSensitiveChallengeSecrets,
+} from '../lib/domain/ctf-security-helpers.ts';
+import {
+  buildDefaultMultiStages,
+  verifyHashConstantTime,
+} from '../lib/domain/ctf-dynamic-engine.ts';
+import { getFlagHmacSecret } from '../lib/domain/security.ts';
+import { ensureCtfEcosystemTables } from './ctf-ecosystem-store.ts';
+import { createCtfGuideRouter } from './ctf-guide-routes.ts';
+import { createCtfEcosystemRouter } from './ctf-ecosystem-routes.ts';
 import {
   evaluateCvss4Vector,
   suggestRawOpsPointsFromCvss,
@@ -3201,9 +3217,44 @@ export function createApiRouter(): Router {
         updatedAt: ctfChallenges.updatedAt,
       })
       .from(ctfChallenges)
-      .where(and(eq(ctfChallenges.id, challengeId), eq(ctfChallenges.published, true)))
+      .where(and(eq(ctfChallenges.id, challengeId), eq(ctfChallenges.published, true), isNull(ctfChallenges.cyberWarDifficulty)))
       .limit(1);
     if (!c) return res.status(404).json({ error: 'Challenge not found.' });
+
+    const detailAdminPremium = resolveEffectiveAdminPremium(
+      req.dbUser?.role,
+      await getAdminPremiumConfig(),
+    );
+
+    if (c.unlockAfterSlug && !detailAdminPremium.unlockAllContent) {
+      const [prereq] = await db
+        .select({ id: ctfChallenges.id, title: ctfChallenges.title })
+        .from(ctfChallenges)
+        .where(eq(ctfChallenges.slug, c.unlockAfterSlug))
+        .limit(1);
+      if (prereq) {
+        const prereqSolved = req.dbUser
+          ? await db
+              .select({ id: ctfSubmissions.id })
+              .from(ctfSubmissions)
+              .where(
+                and(
+                  eq(ctfSubmissions.userId, req.dbUser.id),
+                  eq(ctfSubmissions.challengeId, prereq.id),
+                  eq(ctfSubmissions.isCorrect, true),
+                ),
+              )
+              .limit(1)
+          : [];
+        if (prereqSolved.length === 0) {
+          return res.status(403).json({
+            error: `Solve "${prereq.title}" first to unlock this challenge.`,
+            locked: true,
+            prerequisiteTitle: prereq.title,
+          });
+        }
+      }
+    }
 
     const [solversRows, userSubs, userHints] = await Promise.all([
       db
@@ -3211,6 +3262,7 @@ export function createApiRouter(): Router {
           userId: ctfSubmissions.userId,
           username: users.username,
           displayName: users.displayName,
+          profileVisibility: users.profileVisibility,
           pointsAwarded: ctfSubmissions.pointsAwarded,
           createdAt: ctfSubmissions.createdAt,
         })
@@ -3241,10 +3293,6 @@ export function createApiRouter(): Router {
         : Promise.resolve([]),
     ]);
 
-    const detailAdminPremium = resolveEffectiveAdminPremium(
-      req.dbUser?.role,
-      await getAdminPremiumConfig(),
-    );
     const solved = userSubs.some((s) => s.isCorrect);
     const unlockedMap = new Map(userHints.map((h) => [h.hintIndex, h.penaltyPoints]));
     let myUnlockedHintPenalty = 0;
@@ -3265,15 +3313,10 @@ export function createApiRouter(): Router {
     });
 
     const runnerStatus = getExternalRunnerConfigStatus();
-    const recentSolvers = solversRows.map((s, idx) => ({
-      rank: idx + 1,
-      userId: s.userId,
-      username: s.username,
-      displayName: s.displayName,
-      pointsAwarded: s.pointsAwarded,
-      solvedAt: s.createdAt,
-      isFirstBlood: idx === 0,
-    }));
+    const recentSolvers = sanitizeChallengeSolverRows(solversRows, {
+      sanitizeHandle: sanitizePublicHandle,
+      sanitizeDisplayName: sanitizePublicDisplayName,
+    });
 
     res.json({
       challenge: {
@@ -3334,7 +3377,7 @@ export function createApiRouter(): Router {
           unlockAfterSlug: ctfChallenges.unlockAfterSlug,
         })
         .from(ctfChallenges)
-        .where(and(eq(ctfChallenges.id, challengeId), eq(ctfChallenges.published, true)))
+        .where(and(eq(ctfChallenges.id, challengeId), eq(ctfChallenges.published, true), isNull(ctfChallenges.cyberWarDifficulty)))
         .limit(1);
       if (!challenge) return res.status(404).json({ error: 'Challenge not found.' });
 
@@ -3347,6 +3390,33 @@ export function createApiRouter(): Router {
         u.role,
         await getAdminPremiumConfig(),
       );
+
+      if (challenge.unlockAfterSlug && !hintAdminPremium.unlockAllContent) {
+        const [prereq] = await db
+          .select({ id: ctfChallenges.id, title: ctfChallenges.title })
+          .from(ctfChallenges)
+          .where(eq(ctfChallenges.slug, challenge.unlockAfterSlug))
+          .limit(1);
+        if (prereq) {
+          const solvedPrereq = await db
+            .select({ id: ctfSubmissions.id })
+            .from(ctfSubmissions)
+            .where(
+              and(
+                eq(ctfSubmissions.userId, u.id),
+                eq(ctfSubmissions.challengeId, prereq.id),
+                eq(ctfSubmissions.isCorrect, true),
+              ),
+            )
+            .limit(1);
+          if (solvedPrereq.length === 0) {
+            return res.status(403).json({
+              error: `Solve "${prereq.title}" first to unlock hints for this challenge.`,
+            });
+          }
+        }
+      }
+
       const penaltyPoints = getHintPenaltyPoints(challenge.basePoints, hintIndex);
 
       if (hintAdminPremium.unlockAllContent) {
@@ -3468,7 +3538,7 @@ export function createApiRouter(): Router {
         unlockAfterSlug: ctfChallenges.unlockAfterSlug,
       })
       .from(ctfChallenges)
-      .where(and(eq(ctfChallenges.id, challengeId), eq(ctfChallenges.published, true)))
+      .where(and(eq(ctfChallenges.id, challengeId), eq(ctfChallenges.published, true), isNull(ctfChallenges.cyberWarDifficulty)))
       .limit(1);
     if (!ch || !ch.attachmentName || !ch.attachmentContent) {
       return res.status(404).json({ error: 'Challenge artifact not found.' });
@@ -3559,10 +3629,18 @@ export function createApiRouter(): Router {
     const [challengePre] = await db
       .select()
       .from(ctfChallenges)
-      .where(and(eq(ctfChallenges.id, challengeId), eq(ctfChallenges.published, true)))
+      .where(and(eq(ctfChallenges.id, challengeId), eq(ctfChallenges.published, true), isNull(ctfChallenges.cyberWarDifficulty)))
       .limit(1);
     if (!challengePre) {
       return res.status(404).json({ error: 'Challenge not found.' });
+    }
+
+    const isolationGate = evaluateStandardCtfIsolationGate({
+      requiresIsolationInfra: Boolean(challengePre.requiresIsolationInfra),
+      runnerConfigured: getExternalRunnerConfigStatus().configured,
+    });
+    if (!isolationGate.allowed) {
+      return res.status(isolationGate.status).json({ error: isolationGate.reason });
     }
 
     if (challengePre.unlockAfterSlug) {
@@ -3595,7 +3673,52 @@ export function createApiRouter(): Router {
       }
     }
 
-    const isCorrect = verifyFlagConstantTime(rawFlag, challengePre.flagHash);
+    // Check if this challenge uses dynamic runtime-instance flags (multi-stage verified)
+    await ensureCtfEcosystemTables();
+    const [dynDef] = await db
+      .select({
+        dynamicEnabled: ctfChallengeDefinitions.dynamicEnabled,
+        runtimeFlagMode: ctfChallengeDefinitions.runtimeFlagMode,
+        stagesJson: ctfChallengeDefinitions.stagesJson,
+      })
+      .from(ctfChallengeDefinitions)
+      .where(eq(ctfChallengeDefinitions.challengeId, challengeId))
+      .limit(1);
+
+    let isCorrect = false;
+    if (dynDef?.dynamicEnabled && dynDef.runtimeFlagMode === 'runtime_instance') {
+      const [instRow] = await db
+        .select()
+        .from(ctfChallengeInstances)
+        .where(and(eq(ctfChallengeInstances.challengeId, challengeId), eq(ctfChallengeInstances.userId, u.id)))
+        .limit(1);
+      if (!instRow) {
+        return res.status(400).json({ error: 'Start your dynamic challenge instance and complete all stages before submitting a runtime flag.' });
+      }
+      const stages =
+        Array.isArray(dynDef.stagesJson) && dynDef.stagesJson.length > 0
+          ? dynDef.stagesJson
+          : buildDefaultMultiStages({
+              title: challengePre.title,
+              category: challengePre.category,
+              dynamicEnabled: true,
+            });
+      if (stages.length > 0) {
+        const stageProg = await db
+          .select({ stageId: ctfChallengeStageProgress.stageId, verified: ctfChallengeStageProgress.verified })
+          .from(ctfChallengeStageProgress)
+          .where(and(eq(ctfChallengeStageProgress.challengeId, challengeId), eq(ctfChallengeStageProgress.userId, u.id)));
+        const verifiedIds = new Set(stageProg.filter((s) => s.verified).map((s) => s.stageId));
+        const allStagesVerified = stages.every((st) => typeof st.id === 'string' && verifiedIds.has(st.id));
+        if (!allStagesVerified) {
+          return res.status(403).json({ error: 'Complete and verify all challenge stages server-side before submitting the runtime flag.' });
+        }
+      }
+      isCorrect = verifyHashConstantTime(rawFlag, instRow.dynamicFlagHash, getFlagHmacSecret());
+    } else {
+      isCorrect = verifyFlagConstantTime(rawFlag, challengePre.flagHash);
+    }
+
     const suspicion = detectSuspiciousInput(rawFlag);
     const suspicionScore = suspicion.isSuspicious ? 65 : rate.remaining <= 1 ? 30 : 0;
 
@@ -3607,7 +3730,7 @@ export function createApiRouter(): Router {
       const [challenge] = await tx
         .select()
         .from(ctfChallenges)
-        .where(and(eq(ctfChallenges.id, challengeId), eq(ctfChallenges.published, true)))
+        .where(and(eq(ctfChallenges.id, challengeId), eq(ctfChallenges.published, true), isNull(ctfChallenges.cyberWarDifficulty)))
         .limit(1);
       if (!challenge) {
         return { kind: 'not_found' as const };
@@ -4930,9 +5053,16 @@ export function createApiRouter(): Router {
   });
 
   // =========================================================================
-  // 9. AI CYBER MENTOR (Database-Enforced Quotas, Budget & Admin Controls)
+  // 9. AI CYBER MENTOR (Database-Enforced Quotas, Budget & Admin Controls) — UNTOUCHED
   // =========================================================================
   router.use(createAiMentorRouter());
+
+  // =========================================================================
+  // 9B. INDEPENDENT KALI3977 CTF GUIDE & AI-RESISTANT CTF ECOSYSTEM
+  // (Strictly separate from AI Mentor above)
+  // =========================================================================
+  router.use(createCtfGuideRouter({ recordAuditLog }));
+  router.use(createCtfEcosystemRouter({ recordAuditLog, grantAchievementIfMissing }));
 
   // =========================================================================
   // 10. COMMUNITY, NOTIFICATIONS, LEADERBOARDS, CERTIFICATE VERIFICATION
@@ -7205,7 +7335,8 @@ export function createApiRouter(): Router {
     requirePermission('admin:manage_content'),
     async (req: AuthRequest, res) => {
       const actor = req.dbUser!;
-      const id = Number(req.params.id);
+      const id = parsePositiveIntId(req.params.id);
+      if (!id) return res.status(400).json({ error: 'Invalid challenge ID.' });
       const patch: Record<string, unknown> = { updatedAt: new Date() };
       if (typeof req.body.published === 'boolean') patch.published = req.body.published;
       if (typeof req.body.difficulty === 'string') patch.difficulty = sanitizeText(req.body.difficulty, 30);
@@ -7219,6 +7350,7 @@ export function createApiRouter(): Router {
         .set(patch)
         .where(eq(ctfChallenges.id, id))
         .returning();
+      if (!updated) return res.status(404).json({ error: 'Challenge not found.' });
       ctfArtifactCache.invalidatePrefix(`ctf:${id}`);
       await recordAuditLog({
         actorId: actor.id,
@@ -7229,10 +7361,7 @@ export function createApiRouter(): Router {
         newStateJson: { published: updated?.published, difficulty: updated?.difficulty },
         ipAddress: req.ip,
       });
-      const sanitizedUpdated = updated
-        ? (({ flagHash: _flagHash, ...rest }) => rest)(updated)
-        : null;
-      res.json({ challenge: sanitizedUpdated });
+      res.json({ challenge: stripSensitiveChallengeSecrets(updated as unknown as Record<string, unknown>) });
     },
   );
 

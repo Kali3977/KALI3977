@@ -27,6 +27,8 @@ import { mapToCoreCtfCategory, normalizeDifficultyTier } from '../lib/domain/ctf
 import { isSafeExternalUrl } from '../lib/domain/rich-text';
 import { SafeRichText } from './SafeRichText';
 import { FirstBloodCelebration, SkeletonBlock } from './ui/MotionPrimitives';
+import { CtfGuidePanel } from './ctf/CtfGuidePanel';
+import { CtfEcosystemPanel } from './ctf/CtfEcosystemPanel';
 
 export interface ProgressiveHint {
   index: number;
@@ -126,7 +128,7 @@ export const CtfChallengeModal: React.FC<CtfChallengeModalProps> = ({
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
   const [firstBloodBanner, setFirstBloodBanner] = useState<{ title: string; points: number } | null>(null);
   const [unlockingHintIdx, setUnlockingHintIdx] = useState<number | null>(null);
-  const [activeTab, setActiveTab] = useState<'brief' | 'solvers' | 'history'>('brief');
+  const [activeTab, setActiveTab] = useState<'brief' | 'ecosystem' | 'guide' | 'solvers' | 'history'>('brief');
 
   const loadDetail = React.useCallback(async () => {
     setLoading(true);
@@ -356,9 +358,11 @@ export const CtfChallengeModal: React.FC<CtfChallengeModalProps> = ({
 
         {/* Sub-Navigation Tabs */}
         {detail ? (
-          <div className="flex items-center gap-1 border-b border-slate-200 dark:border-kali-border px-5 pt-2 bg-white dark:bg-kali-surface">
+          <div className="flex items-center gap-1 overflow-x-auto border-b border-slate-200 dark:border-kali-border px-5 pt-2 bg-white dark:bg-kali-surface">
             {[
               { id: 'brief' as const, label: 'Briefing & Flag' },
+              { id: 'ecosystem' as const, label: 'Stages & Mastery' },
+              { id: 'guide' as const, label: 'CTF Guide' },
               { id: 'solvers' as const, label: `Solvers (${detail.recentSolvers.length})` },
               { id: 'history' as const, label: `My Attempts (${detail.submissionHistory.length})` },
             ].map((t) => (
@@ -663,6 +667,16 @@ export const CtfChallengeModal: React.FC<CtfChallengeModalProps> = ({
                 </div>
               ) : null}
             </>
+          ) : activeTab === 'ecosystem' ? (
+            <CtfEcosystemPanel
+              challengeId={challengeId}
+              onMasteryChanged={() => {
+                void loadDetail();
+                onSolved();
+              }}
+            />
+          ) : activeTab === 'guide' ? (
+            <CtfGuidePanel challengeId={challengeId} />
           ) : activeTab === 'solvers' ? (
             <div className="space-y-3">
               <div className="text-xs text-slate-600 dark:text-kali-muted">

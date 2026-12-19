@@ -37,6 +37,7 @@ import {
   X,
 } from 'lucide-react';
 import { BrandMark } from './BrandMark';
+import { LiveOnlineCounter } from './LiveOnlineCounter';
 import { useDialogA11y } from '../hooks/useDialogA11y';
 import type { AppearanceTheme, LayoutPreference, LearningExperience, NavSection, PlatformModuleKey, UserProfile } from '../types/kali';
 import { LAYOUT_OPTIONS } from '../lib/domain/responsive-layout';
@@ -403,9 +404,9 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
         data-testid="smart-topbar"
         className="kali-topbar shrink-0 sticky top-0 z-40 h-14 lg:h-16 border-b border-slate-200 dark:border-kali-border bg-white/95 dark:bg-kali-bg/95 backdrop-blur-md max-w-full"
       >
-        <div className="mx-auto flex h-full max-w-[1440px] items-center justify-between gap-2 lg:gap-3 px-2.5 sm:px-4 lg:px-6">
+        <div className="mx-auto flex h-full max-w-[1440px] items-center justify-between gap-1.5 sm:gap-2 lg:gap-3 px-2 sm:px-4 lg:px-6">
           {/* Left: Mobile Drawer Trigger (when !showDesktopNav) + BrandMark */}
-          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-2.5 shrink-0">
             {!showDesktopNav && (
               <button
                 type="button"
@@ -414,7 +415,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
                 aria-label="Open navigation menu"
                 aria-expanded={mobileMenuOpen}
                 aria-controls="mobile-nav-drawer"
-                className="relative inline-flex items-center justify-center rounded-lg p-2 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-kali-elevated min-h-[44px] min-w-[44px] shrink-0"
+                className="relative inline-flex items-center justify-center rounded-lg p-2 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-kali-elevated min-h-[38px] min-w-[38px] sm:min-h-[44px] sm:min-w-[44px] shrink-0"
               >
                 <Menu className="h-5 w-5" aria-hidden="true" />
                 {user && unreadNotifications > 0 && (
@@ -668,26 +669,9 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
           )}
 
           {/* Right Utility Controls */}
-          <div className="flex items-center gap-1.5 shrink-0">
-            {/* Terminal Quick Toggle */}
-            {isSectionVisibleInNav('terminal') && (
-              <button
-                type="button"
-                data-testid="topbar-terminal-toggle"
-                onClick={onToggleTerminal}
-                aria-label="Toggle Integrated Workspace Terminal"
-                aria-pressed={terminalOpen}
-                aria-keyshortcuts="Control+` Control+Shift+T"
-                title="Integrated Workspace Terminal (Ctrl+`)"
-                className={`hidden sm:inline-flex items-center justify-center rounded-lg border p-2 shrink-0 min-h-[38px] min-w-[38px] transition-colors ${
-                  terminalOpen
-                    ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                    : 'border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface text-slate-700 dark:text-slate-200 hover:border-emerald-500/40 hover:bg-slate-100 dark:hover:bg-kali-elevated'
-                }`}
-              >
-                <Terminal className="h-4 w-4 shrink-0" aria-hidden="true" />
-              </button>
-            )}
+          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+            {/* Active Players Indicator */}
+            <LiveOnlineCounter onAdminClick={() => onNavigateDirect('admin')} />
 
             {/* Search (Ctrl+K) */}
             <button

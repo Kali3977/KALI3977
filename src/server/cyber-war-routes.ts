@@ -49,6 +49,7 @@ import {
   sanitizePublicDisplayName,
   sanitizePublicHandle,
 } from '../lib/domain/player-privacy.ts';
+import { evaluateCyberWarHintAccess } from '../lib/domain/ctf-security-helpers.ts';
 import {
   logStructuredError,
   parsePositiveIntId,
@@ -2034,9 +2035,12 @@ export function createCyberWarRouter(): Router {
 
   router.post('/events/:id/challenges/:chId/hints/:idx/unlock', requireAuth, async (req: AuthRequest, res) => {
     const u = req.dbUser!;
-    const competitionId = Number(req.params.id);
-    const challengeId = Number(req.params.chId);
+    const competitionId = parsePositiveIntId(req.params.id);
+    const challengeId = parsePositiveIntId(req.params.chId);
     const hintIndex = Number(req.params.idx);
+    if (!competitionId || !challengeId) {
+      return res.status(400).json({ error: 'Invalid competition or challenge ID.' });
+    }
 
     const [comp] = await db.select().from(competitions).where(eq(competitions.id, competitionId)).limit(1);
     const [ch] = await db
@@ -2045,7 +2049,78 @@ export function createCyberWarRouter(): Router {
       .where(and(eq(ctfChallenges.id, challengeId), eq(ctfChallenges.competitionId, competitionId)))
       .limit(1);
     if (!comp || !ch) return res.status(404).json({ error: 'Challenge not found.' });
-    if (!comp.hintsEnabled) return res.status(400).json({ error: 'Hints are disabled for this event.' });
+
+    const staffCtx = await getUserStaffContext(u);
+    const isStaff = staffCtx.isActive && staffCtx.effectiveRole !== 'NONE';
+
+    const accessWindow = evaluateCompetitionAccessWindow({
+      startsAt: comp.startsAt,
+      endsAt: comp.endsAt,
+      registrationOpensAt: comp.registrationOpensAt,
+      registrationDeadline: comp.registrationDeadline,
+      timezone: comp.timezone,
+      registrationOpen: comp.registrationOpen,
+      lifecycleState: comp.lifecycleState,
+      status: comp.status,
+      archivedAt: comp.archivedAt,
+      submissionsDisabled: comp.submissionsDisabled,
+      isStaff,
+    });
+
+    const [reg] = await db
+      .select()
+      .from(competitionRegistrations)
+      .where(
+        and(
+          eq(competitionRegistrations.competitionId, competitionId),
+          eq(competitionRegistrations.userId, u.id),
+        ),
+      )
+      .limit(1);
+
+    let prerequisitesMet = true;
+    let missingPrerequisiteTitle: string | null = null;
+    if (ch.unlockAfterSlug && !isStaff) {
+      const [prereq] = await db
+        .select({ id: ctfChallenges.id, title: ctfChallenges.title })
+        .from(ctfChallenges)
+        .where(eq(ctfChallenges.slug, ch.unlockAfterSlug))
+        .limit(1);
+      if (prereq) {
+        const solvedPrereq = await db
+          .select({ id: ctfSubmissions.id })
+          .from(ctfSubmissions)
+          .where(
+            and(
+              eq(ctfSubmissions.userId, u.id),
+              eq(ctfSubmissions.challengeId, prereq.id),
+              eq(ctfSubmissions.isCorrect, true),
+            ),
+          )
+          .limit(1);
+        if (solvedPrereq.length === 0) {
+          prerequisitesMet = false;
+          missingPrerequisiteTitle = prereq.title;
+        }
+      }
+    }
+
+    const accessCheck = evaluateCyberWarHintAccess({
+      isStaff,
+      hasRegistration: Boolean(reg),
+      registrationStatus: reg?.status ?? null,
+      competitionHintsEnabled: Boolean(comp.hintsEnabled),
+      challengePublished: Boolean(ch.published),
+      challengeLifecycleState: ch.lifecycleState ?? null,
+      canSubmitWindow: accessWindow.canSubmitFlags,
+      windowReason: accessWindow.submissionBlockReason ?? null,
+      prerequisitesMet,
+      missingPrerequisiteTitle,
+    });
+    if (!accessCheck.allowed) {
+      return res.status(accessCheck.status).json({ error: accessCheck.error });
+    }
+
     if (!Number.isInteger(hintIndex) || hintIndex < 0 || hintIndex >= (ch.hintsJson?.length ?? 0)) {
       return res.status(400).json({ error: 'Invalid hint index.' });
     }

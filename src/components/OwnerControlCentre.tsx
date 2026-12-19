@@ -39,6 +39,7 @@ import { DashboardStudioAdminPanel } from './dashboard/DashboardStudioAdminPanel
 import { MaintenanceAdminPanel } from './MaintenanceAdminPanel';
 import { AdminPremiumAdminPanel } from './AdminPremiumAdminPanel';
 import { TerminalAdminPanel } from './TerminalAdminPanel';
+import { CtfEcosystemAdminPanel } from './ctf/CtfEcosystemAdminPanel';
 
 interface AdminOverview {
   metrics: {
@@ -354,7 +355,8 @@ type AdminTab =
   | 'dashboard_studio'
   | 'maintenance'
   | 'admin_premium'
-  | 'terminal_ops';
+  | 'terminal_ops'
+  | 'ctf_ecosystem';
 
 interface AdminUserDetail {
   user: {
@@ -1089,6 +1091,7 @@ export const OwnerControlCentre: React.FC = () => {
               group: 'Content, Labs & Safety',
               items: [
                 { id: 'learning', label: 'E. Challenges & Learning', allowed: isOwner || isEventAdmin },
+                { id: 'ctf_ecosystem', label: 'V. CTF Guide & Benchmark', allowed: isOwner || isEventAdmin },
                 { id: 'labs', label: 'K. Cyber Labs Ops', allowed: isOwner || isEventAdmin },
                 { id: 'learn_kali', label: 'L. Learn KALI', allowed: isOwner || isEventAdmin },
                 { id: 'games', label: 'H. Games Arena', allowed: isOwner || isEventAdmin },
@@ -3840,6 +3843,9 @@ export const OwnerControlCentre: React.FC = () => {
 
       {/* SECTION U: SUPER ADMIN TERMINAL & ISOLATED SANDBOX CONTROL */}
       {tab === 'terminal_ops' && <TerminalAdminPanel />}
+
+      {/* SECTION V: INDEPENDENT CTF GUIDE & AI RESISTANCE BENCHMARK */}
+      {tab === 'ctf_ecosystem' && <CtfEcosystemAdminPanel />}
 
       <ConfirmDialog
         open={Boolean(confirmAction)}

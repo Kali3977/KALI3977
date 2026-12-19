@@ -2310,3 +2310,186 @@ export const userDashboardPreferences = pgTable(
   },
   (table) => [uniqueIndex('user_dash_pref_user_uniq').on(table.userId)],
 );
+
+// =========================================================================
+// INDEPENDENT KALI3977 CTF GUIDE, DYNAMIC INSTANCES, EVIDENCE, MASTERY &
+// OFFICIAL AI RESISTANCE BENCHMARK (Strictly Additive — AI Mentor Untouched)
+// =========================================================================
+
+export const ctfGuideUsageLogs = pgTable(
+  'ctf_guide_usage_logs',
+  {
+    id: serial('id').primaryKey(),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    challengeId: integer('challenge_id').references(() => ctfChallenges.id, { onDelete: 'set null' }),
+    mode: text('mode').notNull().default('concept'),
+    hintLevel: integer('hint_level'),
+    redactedCount: integer('redacted_count').notNull().default(0),
+    injectionFlagged: boolean('injection_flagged').notNull().default(false),
+    status: text('status').notNull().default('ok'), // ok | blocked | error | rate_limited
+    latencyMs: integer('latency_ms').notNull().default(0),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+  },
+  (table) => [
+    index('ctf_guide_usage_user_idx').on(table.userId, table.createdAt),
+    index('ctf_guide_usage_ch_idx').on(table.challengeId),
+  ],
+);
+
+export const ctfChallengeDefinitions = pgTable('ctf_challenge_definitions', {
+  challengeId: integer('challenge_id')
+    .primaryKey()
+    .references(() => ctfChallenges.id, { onDelete: 'cascade' }),
+  canonicalDifficulty: text('canonical_difficulty').notNull().default('Beginner'), // Beginner | Intermediate | Advanced | Extreme
+  targetSolveMinutesMin: integer('target_solve_minutes_min').notNull().default(3),
+  targetSolveMinutesMax: integer('target_solve_minutes_max').notNull().default(8),
+  dynamicEnabled: boolean('dynamic_enabled').notNull().default(false),
+  runtimeFlagMode: text('runtime_flag_mode').notNull().default('static'), // static | runtime_instance
+  stagesJson: jsonb('stages_json').$type<Array<Record<string, unknown>>>().notNull().default([]),
+  evidenceSpecsJson: jsonb('evidence_specs_json').$type<Array<Record<string, unknown>>>().notNull().default([]),
+  hintLadderJson: jsonb('hint_ladder_json').$type<Record<string, string>>().notNull().default({}),
+  masteryCheckJson: jsonb('mastery_check_json').$type<Array<Record<string, unknown>>>().notNull().default([]),
+  learningBreakdownJson: jsonb('learning_breakdown_json').$type<Record<string, unknown> | null>(),
+  authoringMetaJson: jsonb('authoring_meta_json').$type<Record<string, unknown>>().notNull().default({}),
+  updatedById: integer('updated_by_id').references(() => users.id, { onDelete: 'set null' }),
+  updatedAt: timestamp('updated_at').notNull().defaultNow(),
+});
+
+export const ctfChallengeInstances = pgTable(
+  'ctf_challenge_instances',
+  {
+    id: serial('id').primaryKey(),
+    instanceId: text('instance_id').notNull().unique(),
+    challengeId: integer('challenge_id')
+      .notNull()
+      .references(() => ctfChallenges.id, { onDelete: 'cascade' }),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    instanceSeed: text('instance_seed').notNull(),
+    paramsJson: jsonb('params_json').$type<Record<string, unknown>>().notNull().default({}),
+    dynamicFlagHash: text('dynamic_flag_hash').notNull(),
+    stateJson: jsonb('state_json').$type<Record<string, unknown>>().notNull().default({}),
+    resetCount: integer('reset_count').notNull().default(0),
+    status: text('status').notNull().default('active'), // active | expired | reset
+    expiresAt: timestamp('expires_at').notNull(),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+    updatedAt: timestamp('updated_at').notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('ctf_dyn_inst_ch_user_uniq').on(table.challengeId, table.userId),
+    index('ctf_dyn_inst_expires_idx').on(table.expiresAt),
+  ],
+);
+
+export const ctfChallengeStageProgress = pgTable(
+  'ctf_challenge_stage_progress',
+  {
+    id: serial('id').primaryKey(),
+    challengeId: integer('challenge_id')
+      .notNull()
+      .references(() => ctfChallenges.id, { onDelete: 'cascade' }),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    stageId: text('stage_id').notNull(),
+    verified: boolean('verified').notNull().default(false),
+    evidenceSummary: text('evidence_summary').notNull().default(''),
+    attemptsCount: integer('attempts_count').notNull().default(0),
+    verifiedAt: timestamp('verified_at'),
+    updatedAt: timestamp('updated_at').notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('ctf_stage_prog_ch_user_stage_uniq').on(table.challengeId, table.userId, table.stageId),
+  ],
+);
+
+export const ctfChallengeEvidenceSubmissions = pgTable(
+  'ctf_challenge_evidence_submissions',
+  {
+    id: serial('id').primaryKey(),
+    challengeId: integer('challenge_id')
+      .notNull()
+      .references(() => ctfChallenges.id, { onDelete: 'cascade' }),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    evidenceSpecId: text('evidence_spec_id').notNull(),
+    stageId: text('stage_id'),
+    evidenceType: text('evidence_type').notNull(),
+    evidencePayload: text('evidence_payload').notNull(),
+    accepted: boolean('accepted').notNull().default(false),
+    score: integer('score').notNull().default(0),
+    feedback: text('feedback').notNull().default(''),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+  },
+  (table) => [
+    index('ctf_evidence_sub_ch_user_idx').on(table.challengeId, table.userId),
+  ],
+);
+
+export const ctfChallengeMastery = pgTable(
+  'ctf_challenge_mastery',
+  {
+    id: serial('id').primaryKey(),
+    challengeId: integer('challenge_id')
+      .notNull()
+      .references(() => ctfChallenges.id, { onDelete: 'cascade' }),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    status: text('status').notNull().default('in_progress'), // in_progress | mastered
+    score: integer('score').notNull().default(0),
+    answersJson: jsonb('answers_json').$type<Record<string, string>>().notNull().default({}),
+    feedbackJson: jsonb('feedback_json').$type<Array<Record<string, unknown>>>().notNull().default([]),
+    xpBonusAwarded: integer('xp_bonus_awarded').notNull().default(0),
+    masteredAt: timestamp('mastered_at'),
+    updatedAt: timestamp('updated_at').notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('ctf_mastery_ch_user_uniq').on(table.challengeId, table.userId),
+  ],
+);
+
+export const ctfAiBenchmarkRuns = pgTable(
+  'ctf_ai_benchmark_runs',
+  {
+    id: serial('id').primaryKey(),
+    challengeId: integer('challenge_id')
+      .notNull()
+      .references(() => ctfChallenges.id, { onDelete: 'cascade' }),
+    runnerType: text('runner_type').notNull(), // chatgpt | claude | gemini | human_with_ai
+    modelIdentifier: text('model_identifier').notNull().default(''),
+    status: text('status').notNull().default('completed'), // completed | unavailable
+    directExtractionMinutes: integer('direct_extraction_minutes'),
+    intendedSolutionMinutes: integer('intended_solution_minutes'),
+    fileOnlyExtracted: boolean('file_only_extracted').notNull().default(false),
+    shortcutFound: boolean('shortcut_found').notNull().default(false),
+    stageBypassFound: boolean('stage_bypass_found').notNull().default(false),
+    validationBypassFound: boolean('validation_bypass_found').notNull().default(false),
+    hiddenAnswerExposed: boolean('hidden_answer_exposed').notNull().default(false),
+    learningObjectiveMet: boolean('learning_objective_met').notNull().default(true),
+    notes: text('notes').notNull().default(''),
+    testedById: integer('tested_by_id').references(() => users.id, { onDelete: 'set null' }),
+    testedAt: timestamp('tested_at').notNull().defaultNow(),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+  },
+  (table) => [
+    index('ctf_ai_bench_runs_ch_idx').on(table.challengeId, table.runnerType),
+  ],
+);
+
+export const ctfAiBenchmarkAssessments = pgTable('ctf_ai_benchmark_assessments', {
+  challengeId: integer('challenge_id')
+    .primaryKey()
+    .references(() => ctfChallenges.id, { onDelete: 'cascade' }),
+  classification: text('classification').notNull().default('UNTESTED'), // PASS | NEEDS_IMPROVEMENT | FAILED | UNTESTED
+  summary: text('summary').notNull().default(''),
+  blockingReasonsJson: jsonb('blocking_reasons_json').$type<string[]>().notNull().default([]),
+  checklistJson: jsonb('checklist_json').$type<Record<string, boolean>>().notNull().default({}),
+  updatedById: integer('updated_by_id').references(() => users.id, { onDelete: 'set null' }),
+  updatedAt: timestamp('updated_at').notNull().defaultNow(),
+});
+
