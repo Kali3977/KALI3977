@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Activity,
   ArrowRight,
@@ -29,6 +30,7 @@ import {
   getCyberDiscoveryByIndex,
   type CyberDiscoveryItem,
 } from '../../lib/mascot3d/mascotState';
+import { useDialogA11y } from '../../hooks/useDialogA11y';
 import { MagneticButton } from './InteractiveMotionPrimitives';
 
 export interface HackerMascotDashboardProps {
@@ -77,6 +79,25 @@ export const HackerMascotDashboard: React.FC<HackerMascotDashboardProps> = ({
 }) => {
   const [discoveryIdx, setDiscoveryIdx] = useState<number>(0);
   const [openDiscovery, setOpenDiscovery] = useState<CyberDiscoveryItem | null>(null);
+  const discoveryPanelRef = useRef<HTMLDivElement | null>(null);
+  const discoveryCloseBtnRef = useRef<HTMLButtonElement | null>(null);
+
+  useDialogA11y(discoveryPanelRef, {
+    open: Boolean(openDiscovery),
+    onClose: () => setOpenDiscovery(null),
+    closeOnEscape: true,
+    initialFocusRef: discoveryCloseBtnRef,
+  });
+
+  // Lock background page scroll while the technical brief modal is open
+  useEffect(() => {
+    if (!openDiscovery || typeof document === 'undefined') return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [openDiscovery]);
 
   // Rotate cybersecurity discovery gently every 28s while modal is closed
   useEffect(() => {
@@ -85,17 +106,6 @@ export const HackerMascotDashboard: React.FC<HackerMascotDashboardProps> = ({
       setDiscoveryIdx((prev) => (prev + 1) % CYBER_DISCOVERIES.length);
     }, 28_000);
     return () => window.clearInterval(id);
-  }, [openDiscovery]);
-
-  // Escape closes discovery modal
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && openDiscovery) {
-        setOpenDiscovery(null);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
   }, [openDiscovery]);
 
   const activeDiscovery = useMemo(
@@ -156,29 +166,29 @@ export const HackerMascotDashboard: React.FC<HackerMascotDashboardProps> = ({
     [competitions, hudFeed?.recentFlagSolves, hudFeed?.squads],
   );
 
-  const cardSurface =
-    'rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-elevated/55 p-4 sm:p-5 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-sm hover:border-emerald-500/50 dark:hover:border-kali-accent/55 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 dark:focus-visible:ring-kali-accent';
+  const cellBase =
+    'bg-kali-surface p-5 sm:p-6 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-kali-accent';
 
   return (
     <section
       data-testid="home-hero-section"
       aria-labelledby="home-welcome-heading"
-      className="kali-hero-atmosphere rounded-2xl border border-slate-200 dark:border-kali-border bg-white/95 dark:bg-kali-surface/95 p-5 sm:p-7 shadow-sm space-y-6"
+      className="space-y-8"
     >
-      {/* Clean Command Header */}
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between pb-5 border-b border-slate-200/80 dark:border-kali-border">
-        <div className="space-y-1.5 min-w-0">
-          <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-emerald-700 dark:text-kali-accent">
-            Kali3977 Security Platform
+      {/* Open Editorial Hero — rests directly on page background, zero wrapping card */}
+      <div className="pt-2 sm:pt-4 pb-2 flex flex-col gap-7 lg:flex-row lg:items-end lg:justify-between">
+        <div className="space-y-4 min-w-0 max-w-3xl">
+          <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-kali-accent font-medium">
+            Kali3977 · Practical Cybersecurity Workspace
           </p>
           <h1
             id="home-welcome-heading"
-            className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-slate-900 dark:text-white leading-[1.12] [text-wrap:balance]"
+            className="font-display text-[2.5rem] sm:text-[3.5rem] lg:text-[4.25rem] font-bold tracking-[-0.04em] text-kali-text leading-[0.98] [text-wrap:balance]"
           >
-            {authenticated ? `Welcome back, ${displayName}` : 'Learn. Hack. Compete.'}
+            {authenticated ? `Welcome back, ${displayName}.` : 'Learn security by doing.'}
           </h1>
-          <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed max-w-2xl">
-            Master offensive and defensive security through real CTF challenges, hands-on Linux labs, and live competitions.
+          <p className="text-[15px] sm:text-base text-kali-muted leading-relaxed max-w-2xl">
+            Build practical offensive and defensive instincts through guided Linux labs, interactive Capture The Flag puzzles, and live competitions—from first command to real incident triage.
           </p>
         </div>
 
@@ -188,36 +198,98 @@ export const HackerMascotDashboard: React.FC<HackerMascotDashboardProps> = ({
               type="button"
               data-testid="home-quick-resume"
               onClick={() => onResumeContinue(topContinueItem)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 dark:border-kali-accent/35 bg-emerald-50/80 dark:bg-kali-accent/10 px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-emerald-800 dark:text-kali-accent hover:bg-emerald-100 dark:hover:bg-kali-accent/20 transition-colors whitespace-nowrap min-h-[42px]"
+              className="inline-flex items-center gap-2 rounded-[2px] border border-kali-accent/50 bg-kali-accent/10 px-4 py-2.5 font-mono text-[11px] font-semibold uppercase tracking-[0.06em] text-kali-accent hover:bg-kali-accent/18 transition-colors whitespace-nowrap min-h-[42px] cursor-pointer"
             >
-              <Play className="h-3.5 w-3.5 shrink-0" />
-              <span className="max-w-[180px] truncate">Resume: {topContinueItem.title}</span>
+              <Play className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span className="max-w-[190px] truncate normal-case tracking-normal font-sans text-xs font-semibold">
+                Resume: {topContinueItem.title}
+              </span>
             </button>
           )}
           <MagneticButton
             type="button"
             onClick={() => onNavigate('ctf')}
-            className="inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-600 dark:bg-kali-accent px-4 py-2.5 text-sm font-semibold text-white dark:text-kali-accent-ink hover:bg-emerald-700 dark:hover:bg-kali-accent-hover whitespace-nowrap min-h-[42px]"
+            className="inline-flex items-center justify-center gap-2 rounded-[2px] bg-kali-accent px-5 py-2.5 font-mono text-[11px] font-semibold uppercase tracking-[0.08em] text-kali-accent-ink hover:bg-kali-accent-hover whitespace-nowrap min-h-[42px] cursor-pointer"
           >
-            <Flag className="h-4 w-4 shrink-0" />
+            <Flag className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             Explore CTF Arena
           </MagneticButton>
           <button
             type="button"
             onClick={onOpenTerminal}
-            className="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-elevated px-4 py-2.5 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-kali-border transition-colors whitespace-nowrap min-h-[42px]"
+            className="inline-flex items-center justify-center gap-2 rounded-[2px] border border-kali-border-strong bg-kali-surface px-5 py-2.5 font-mono text-[11px] font-semibold uppercase tracking-[0.08em] text-kali-text hover:bg-kali-elevated transition-colors whitespace-nowrap min-h-[42px] cursor-pointer"
           >
-            <Terminal className="h-4 w-4 shrink-0 text-emerald-600 dark:text-kali-accent" />
+            <Terminal className="h-3.5 w-3.5 shrink-0 text-kali-accent" aria-hidden="true" />
             Kali Terminal
           </button>
         </div>
       </div>
 
+      {/* 4-Column Hairline Telemetry Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 border border-kali-border gap-px bg-kali-border">
+        <div className="bg-kali-bg px-4 sm:px-5 py-4 space-y-1">
+          <div className="font-mono text-[10px] uppercase tracking-[0.12em] text-kali-muted">
+            01 · XP Earned
+          </div>
+          <div className="font-display text-2xl sm:text-[1.75rem] font-semibold tracking-[-0.03em] text-kali-text tabular-nums leading-none">
+            {personalProgress.xp.toLocaleString()}
+          </div>
+          <div className="font-mono text-[11px] text-kali-accent tabular-nums">
+            Level {personalProgress.level} · {evolution.stage.name}
+          </div>
+        </div>
+
+        <div className="bg-kali-bg px-4 sm:px-5 py-4 space-y-1">
+          <div className="font-mono text-[10px] uppercase tracking-[0.12em] text-kali-muted">
+            02 · Flags Solved
+          </div>
+          <div className="font-display text-2xl sm:text-[1.75rem] font-semibold tracking-[-0.03em] text-kali-text tabular-nums leading-none">
+            {personalProgress.challengesCompleted}
+            <span className="text-base font-normal text-kali-muted">
+              /{personalProgress.totalChallenges}
+            </span>
+          </div>
+          <div className="font-mono text-[11px] text-kali-muted tabular-nums">
+            {personalProgress.skillsExplored} domains active
+          </div>
+        </div>
+
+        <div className="bg-kali-bg px-4 sm:px-5 py-4 space-y-1">
+          <div className="font-mono text-[10px] uppercase tracking-[0.12em] text-kali-muted">
+            03 · Learning Path
+          </div>
+          <div className="font-display text-2xl sm:text-[1.75rem] font-semibold tracking-[-0.03em] text-kali-text tabular-nums leading-none">
+            {personalProgress.learningProgressPct}%
+          </div>
+          <div className="font-mono text-[11px] text-kali-muted tabular-nums">
+            {completedLabsCount} labs verified
+          </div>
+        </div>
+
+        <div className="bg-kali-bg px-4 sm:px-5 py-4 space-y-1">
+          <div className="font-mono text-[10px] uppercase tracking-[0.12em] text-kali-muted">
+            04 · Daily Streak
+          </div>
+          <div
+            data-testid="home-streak-counter"
+            className="font-display text-2xl sm:text-[1.75rem] font-semibold tracking-[-0.03em] text-kali-text tabular-nums leading-none inline-flex items-baseline gap-1.5"
+          >
+            <Flame className="h-4 w-4 text-kali-accent self-center shrink-0" aria-hidden="true" />
+            <span>{personalProgress.dailyStreak}</span>
+            <span className="font-mono text-xs font-normal text-kali-muted">days</span>
+          </div>
+          <div className="font-mono text-[11px] text-kali-muted tabular-nums">
+            {achievementsData.earnedCount}/{achievementsData.totalCount} badges unlocked
+          </div>
+        </div>
+      </div>
+
       {/* =====================================================================
-          PRIMARY BENTO ROW: PERSONAL PROGRESS · LIVE LEADERBOARD · DISCOVERY
+          SEAMLESS 1px SHARED-HAIRLINE BENTO MATRIX (5 Real-Data Panels)
+          Zero nested rounded boxes — flat cells separated only by 1px rules.
       ====================================================================== */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        {/* PERSONAL PROGRESS (5 cols) */}
+      <div className="border border-kali-border gap-px bg-kali-border grid grid-cols-1 lg:grid-cols-12">
+        {/* 01. PERSONAL PROGRESS (5 cols) */}
         <article
           data-testid="floating-card-progress"
           onClick={() => onNavigate('analytics')}
@@ -229,80 +301,79 @@ export const HackerMascotDashboard: React.FC<HackerMascotDashboardProps> = ({
           }}
           role="button"
           tabIndex={0}
-          className={`${cardSurface} lg:col-span-5 cursor-pointer flex flex-col justify-between gap-4`}
+          className={`${cellBase} lg:col-span-5 cursor-pointer flex flex-col justify-between gap-6 hover:bg-kali-elevated/65`}
         >
-          <div className="space-y-3.5">
-            <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100 dark:border-kali-border/80">
-              <div className="flex items-center gap-2 min-w-0">
-                <BarChart3 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-kali-accent" />
-                <h2 className="font-display text-xs font-bold uppercase tracking-wider text-slate-800 dark:text-slate-100 truncate">
-                  Personal Progress
+          <div className="space-y-4">
+            <div className="flex items-start justify-between gap-3 pb-3 border-b border-kali-border">
+              <div className="space-y-0.5 min-w-0">
+                <div className="font-mono text-[10px] uppercase tracking-[0.12em] text-kali-muted">
+                  01 · Analytics
+                </div>
+                <h2 className="font-display text-base sm:text-[17px] font-semibold tracking-[-0.02em] text-kali-text flex items-center gap-2">
+                  <BarChart3 className="h-4 w-4 shrink-0 text-kali-accent" aria-hidden="true" />
+                  <span>Personal Progress</span>
                 </h2>
               </div>
-              <span className="font-mono text-xs font-bold text-emerald-700 dark:text-kali-accent shrink-0 tabular-nums">
-                Lv. {personalProgress.level} · {evolution.stage.name}
+              <span className="font-mono text-[11px] text-kali-accent tabular-nums shrink-0 mt-1">
+                {Math.round(personalProgress.levelProgressPct)}% to next Lv
               </span>
             </div>
 
-            <div className="flex items-baseline justify-between gap-2">
-              <div className="font-display text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
-                {personalProgress.xp.toLocaleString()}{' '}
-                <span className="font-mono text-xs font-semibold text-emerald-700 dark:text-kali-accent">
-                  XP
+            <div className="space-y-2.5">
+              <div className="flex items-baseline justify-between gap-3">
+                <span className="font-display text-3xl font-bold tracking-[-0.03em] text-kali-text tabular-nums">
+                  {personalProgress.xp.toLocaleString()}
+                  <span className="ml-1.5 font-mono text-xs font-medium text-kali-accent">XP</span>
+                </span>
+                <span className="font-mono text-[11px] text-kali-muted tabular-nums">
+                  Lv. {personalProgress.level} · {evolution.stage.name}
                 </span>
               </div>
-              <span
-                data-testid="home-streak-counter"
-                className="inline-flex items-center gap-1 font-mono text-xs font-semibold text-amber-600 dark:text-amber-400 tabular-nums"
-              >
-                <Flame className="h-3.5 w-3.5" />
-                {personalProgress.dailyStreak}d streak
-              </span>
+
+              <div className="h-1 w-full bg-kali-border overflow-hidden">
+                <div
+                  className="h-full bg-kali-accent transition-all duration-500"
+                  style={{ width: `${Math.max(3, personalProgress.levelProgressPct)}%` }}
+                />
+              </div>
             </div>
 
-            <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-kali-inset">
-              <div
-                className="h-full rounded-full bg-emerald-600 dark:bg-kali-accent transition-all duration-500"
-                style={{ width: `${Math.max(4, personalProgress.levelProgressPct)}%` }}
-              />
-            </div>
-
-            <div className="grid grid-cols-3 gap-2.5 pt-1">
-              <div className="rounded-lg bg-slate-50 dark:bg-kali-inset/80 px-3 py-2">
-                <div className="text-[11px] text-slate-500 dark:text-slate-400">Flags</div>
-                <div className="font-mono text-sm font-bold text-slate-900 dark:text-white tabular-nums">
+            <dl className="grid grid-cols-3 divide-x divide-kali-border pt-1">
+              <div className="pr-3">
+                <dt className="font-mono text-[10px] uppercase tracking-[0.1em] text-kali-muted">Flags</dt>
+                <dd className="mt-1 font-mono text-base font-semibold text-kali-text tabular-nums">
                   {personalProgress.challengesCompleted}/{personalProgress.totalChallenges}
-                </div>
+                </dd>
               </div>
-              <div className="rounded-lg bg-slate-50 dark:bg-kali-inset/80 px-3 py-2">
-                <div className="text-[11px] text-slate-500 dark:text-slate-400">Learning</div>
-                <div className="font-mono text-sm font-bold text-slate-900 dark:text-white tabular-nums">
+              <div className="px-3">
+                <dt className="font-mono text-[10px] uppercase tracking-[0.1em] text-kali-muted">Learning</dt>
+                <dd className="mt-1 font-mono text-base font-semibold text-kali-text tabular-nums">
                   {personalProgress.learningProgressPct}%
-                </div>
+                </dd>
               </div>
-              <div className="rounded-lg bg-slate-50 dark:bg-kali-inset/80 px-3 py-2">
-                <div className="text-[11px] text-slate-500 dark:text-slate-400">Skills</div>
-                <div className="font-mono text-sm font-bold text-slate-900 dark:text-white tabular-nums">
+              <div className="pl-3">
+                <dt className="font-mono text-[10px] uppercase tracking-[0.1em] text-kali-muted">Domains</dt>
+                <dd className="mt-1 font-mono text-base font-semibold text-kali-text tabular-nums">
                   {personalProgress.skillsExplored}
-                </div>
+                </dd>
               </div>
-            </div>
+            </dl>
           </div>
 
-          <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-kali-border/80 text-xs text-slate-500 dark:text-slate-400">
-            <span className="truncate">
-              Next milestone:{' '}
-              <strong className="font-semibold text-slate-800 dark:text-slate-200">
+          <div className="flex items-center justify-between gap-3 pt-3 border-t border-kali-border text-xs">
+            <span className="truncate text-kali-muted">
+              Next:{' '}
+              <strong className="font-medium text-kali-text">
                 {personalProgress.nextMilestoneTitle}
               </strong>
             </span>
-            <span className="inline-flex items-center gap-1 font-semibold text-emerald-700 dark:text-kali-accent shrink-0">
-              Analytics <ArrowRight className="h-3.5 w-3.5" />
+            <span className="inline-flex items-center gap-1 font-mono text-[11px] font-medium uppercase tracking-[0.06em] text-kali-accent shrink-0">
+              View <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
             </span>
           </div>
         </article>
 
-        {/* LIVE LEADERBOARD (4 cols) */}
+        {/* 02. LIVE LEADERBOARD (4 cols) */}
         <article
           data-testid="floating-card-leaderboard"
           onClick={() => onNavigate('arena')}
@@ -314,50 +385,49 @@ export const HackerMascotDashboard: React.FC<HackerMascotDashboardProps> = ({
           }}
           role="button"
           tabIndex={0}
-          className={`${cardSurface} lg:col-span-4 cursor-pointer flex flex-col justify-between gap-3`}
+          className={`${cellBase} lg:col-span-4 cursor-pointer flex flex-col justify-between gap-5 hover:bg-kali-elevated/65`}
         >
-          <div className="space-y-3">
-            <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100 dark:border-kali-border/80">
-              <div className="flex items-center gap-2 min-w-0">
-                <Trophy className="h-4 w-4 shrink-0 text-amber-500 dark:text-amber-400" />
-                <h2 className="font-display text-xs font-bold uppercase tracking-wider text-slate-800 dark:text-slate-100 truncate">
-                  Live Leaderboard
+          <div className="space-y-4">
+            <div className="flex items-start justify-between gap-3 pb-3 border-b border-kali-border">
+              <div className="space-y-0.5 min-w-0">
+                <div className="font-mono text-[10px] uppercase tracking-[0.12em] text-kali-muted">
+                  02 · Rankings
+                </div>
+                <h2 className="font-display text-base sm:text-[17px] font-semibold tracking-[-0.02em] text-kali-text flex items-center gap-2">
+                  <Trophy className="h-4 w-4 shrink-0 text-kali-accent" aria-hidden="true" />
+                  <span>Leaderboard</span>
                 </h2>
               </div>
-              <span className="font-mono text-[11px] text-emerald-700 dark:text-kali-accent shrink-0">
-                {leaderboardData.hasLiveData ? 'Synced' : 'Arena'}
+              <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-kali-accent shrink-0 mt-1">
+                {leaderboardData.hasLiveData ? 'Live' : 'Arena'}
               </span>
             </div>
 
             {leaderboardData.rows.length === 0 ? (
-              <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed py-4">
+              <p className="text-xs text-kali-muted leading-relaxed py-4">
                 No ranked scores recorded yet. Solve your first CTF challenge to claim #1.
               </p>
             ) : (
-              <ul className="space-y-1.5">
+              <ul className="divide-y divide-kali-border">
                 {leaderboardData.rows.map((row) => (
                   <li
                     key={`${row.rank}-${row.publicName}`}
-                    className={`flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-xs ${
-                      row.isCurrentUser
-                        ? 'bg-emerald-50 dark:bg-kali-accent/15 text-emerald-950 dark:text-white font-semibold'
-                        : 'bg-slate-50 dark:bg-kali-inset/80 text-slate-800 dark:text-slate-200'
+                    className={`flex items-center justify-between gap-3 py-2.5 text-xs ${
+                      row.isCurrentUser ? 'text-kali-accent font-semibold' : 'text-kali-text'
                     }`}
                   >
-                    <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="flex items-center gap-3 min-w-0">
                       <span
-                        className={`font-mono text-xs font-bold w-6 shrink-0 ${
-                          row.rank === 1
-                            ? 'text-amber-600 dark:text-amber-400'
-                            : 'text-slate-500 dark:text-slate-400'
+                        className={`font-mono text-[11px] font-semibold w-6 shrink-0 tabular-nums ${
+                          row.rank === 1 ? 'text-kali-accent' : 'text-kali-muted'
                         }`}
                       >
-                        #{row.rank}
+                        {String(row.rank).padStart(2, '0')}
                       </span>
                       <span className="truncate font-medium">{row.publicName}</span>
                     </div>
-                    <span className="font-mono text-xs font-bold text-emerald-700 dark:text-kali-accent tabular-nums shrink-0">
-                      {row.score.toLocaleString()} XP
+                    <span className="font-mono text-xs font-medium text-kali-text tabular-nums shrink-0">
+                      {row.score.toLocaleString()} <span className="text-kali-muted">XP</span>
                     </span>
                   </li>
                 ))}
@@ -365,28 +435,33 @@ export const HackerMascotDashboard: React.FC<HackerMascotDashboardProps> = ({
             )}
           </div>
 
-          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 pt-2 border-t border-slate-100 dark:border-kali-border/80">
-            <span className="truncate">{leaderboardData.updatedLabel}</span>
-            <span className="inline-flex items-center gap-1 font-semibold text-emerald-700 dark:text-kali-accent shrink-0">
-              Full Rankings <ArrowRight className="h-3.5 w-3.5" />
+          <div className="flex items-center justify-between gap-3 pt-3 border-t border-kali-border text-xs">
+            <span className="font-mono text-[11px] text-kali-muted truncate">
+              {leaderboardData.updatedLabel}
+            </span>
+            <span className="inline-flex items-center gap-1 font-mono text-[11px] font-medium uppercase tracking-[0.06em] text-kali-accent shrink-0">
+              Rankings <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
             </span>
           </div>
         </article>
 
-        {/* SECURITY DISCOVERY (3 cols) */}
+        {/* 03. SECURITY DISCOVERY (3 cols) */}
         <article
           data-testid="floating-card-discovery"
-          className={`${cardSurface} lg:col-span-3 flex flex-col justify-between gap-3`}
+          className={`${cellBase} lg:col-span-3 flex flex-col justify-between gap-5`}
         >
-          <div className="space-y-3">
-            <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100 dark:border-kali-border/80">
-              <div className="flex items-center gap-2 min-w-0">
-                <Compass className="h-4 w-4 shrink-0 text-cyan-600 dark:text-cyan-400" />
-                <h2 className="font-display text-xs font-bold uppercase tracking-wider text-slate-800 dark:text-slate-100 truncate">
-                  Security Discovery
+          <div className="space-y-4">
+            <div className="flex items-start justify-between gap-2 pb-3 border-b border-kali-border">
+              <div className="space-y-0.5 min-w-0">
+                <div className="font-mono text-[10px] uppercase tracking-[0.12em] text-kali-muted">
+                  03 · Brief {String(discoveryIdx + 1).padStart(2, '0')}/{CYBER_DISCOVERIES.length}
+                </div>
+                <h2 className="font-display text-base sm:text-[17px] font-semibold tracking-[-0.02em] text-kali-text flex items-center gap-2">
+                  <Compass className="h-4 w-4 shrink-0 text-kali-accent" aria-hidden="true" />
+                  <span>Discovery</span>
                 </h2>
               </div>
-              <div className="flex items-center gap-0.5 shrink-0">
+              <div className="flex items-center border border-kali-border shrink-0">
                 <button
                   type="button"
                   aria-label="Previous cybersecurity discovery"
@@ -395,9 +470,9 @@ export const HackerMascotDashboard: React.FC<HackerMascotDashboardProps> = ({
                       (prev) => (prev - 1 + CYBER_DISCOVERIES.length) % CYBER_DISCOVERIES.length,
                     )
                   }
-                  className="rounded p-1 text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-kali-elevated"
+                  className="p-1.5 text-kali-muted hover:text-kali-text hover:bg-kali-elevated transition-colors cursor-pointer"
                 >
-                  <ChevronLeft className="h-3.5 w-3.5" />
+                  <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
                 <button
                   type="button"
@@ -405,9 +480,9 @@ export const HackerMascotDashboard: React.FC<HackerMascotDashboardProps> = ({
                   onClick={() =>
                     setDiscoveryIdx((prev) => (prev + 1) % CYBER_DISCOVERIES.length)
                   }
-                  className="rounded p-1 text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-kali-elevated"
+                  className="border-l border-kali-border p-1.5 text-kali-muted hover:text-kali-text hover:bg-kali-elevated transition-colors cursor-pointer"
                 >
-                  <ChevronRight className="h-3.5 w-3.5" />
+                  <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
               </div>
             </div>
@@ -416,15 +491,15 @@ export const HackerMascotDashboard: React.FC<HackerMascotDashboardProps> = ({
               type="button"
               data-testid="open-discovery-modal"
               onClick={() => setOpenDiscovery(activeDiscovery)}
-              className="block w-full text-left group space-y-1.5"
+              className="block w-full text-left group space-y-2 cursor-pointer"
             >
-              <div className="font-mono text-[10px] uppercase tracking-wider text-cyan-700 dark:text-cyan-400">
-                {activeDiscovery.category} · {discoveryIdx + 1}/{CYBER_DISCOVERIES.length}
+              <div className="font-mono text-[10px] uppercase tracking-[0.1em] text-kali-accent">
+                {activeDiscovery.category}
               </div>
-              <div className="font-display text-base font-bold text-slate-900 dark:text-white group-hover:text-emerald-700 dark:group-hover:text-kali-accent transition-colors leading-snug">
+              <div className="font-display text-base font-semibold tracking-[-0.015em] text-kali-text group-hover:text-kali-accent transition-colors leading-snug">
                 {activeDiscovery.title}
               </div>
-              <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed line-clamp-4">
+              <p className="text-[13px] text-kali-muted leading-relaxed line-clamp-4">
                 {activeDiscovery.summary}
               </p>
             </button>
@@ -432,20 +507,16 @@ export const HackerMascotDashboard: React.FC<HackerMascotDashboardProps> = ({
 
           <button
             type="button"
+            data-testid="read-discovery-brief-btn"
             onClick={() => setOpenDiscovery(activeDiscovery)}
-            className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-kali-border/80 text-xs font-semibold text-emerald-700 dark:text-kali-accent hover:opacity-85 w-full"
+            className="flex items-center justify-between pt-3 border-t border-kali-border font-mono text-[11px] font-medium uppercase tracking-[0.06em] text-kali-accent hover:opacity-80 w-full cursor-pointer"
           >
             <span>Read technical brief</span>
-            <ArrowRight className="h-3.5 w-3.5" />
+            <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
         </article>
-      </div>
 
-      {/* =====================================================================
-          SECONDARY ROW: ACHIEVEMENTS · PLATFORM ACTIVITY
-      ====================================================================== */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {/* ACHIEVEMENTS */}
+        {/* 04. ACHIEVEMENTS (6 cols) */}
         <article
           data-testid="floating-card-achievements"
           onClick={() => onNavigate('profile')}
@@ -457,44 +528,57 @@ export const HackerMascotDashboard: React.FC<HackerMascotDashboardProps> = ({
           }}
           role="button"
           tabIndex={0}
-          className={`${cardSurface} cursor-pointer space-y-3`}
+          className={`${cellBase} lg:col-span-6 cursor-pointer space-y-4 hover:bg-kali-elevated/65`}
         >
-          <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100 dark:border-kali-border/80">
-            <div className="flex items-center gap-2 min-w-0">
-              <Award className="h-4 w-4 shrink-0 text-amber-500 dark:text-amber-400" />
-              <h2 className="font-display text-xs font-bold uppercase tracking-wider text-slate-800 dark:text-slate-100 truncate">
-                Achievements
-              </h2>
+          <div className="space-y-3 pb-3 border-b border-kali-border">
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-0.5 min-w-0">
+                <div className="font-mono text-[10px] uppercase tracking-[0.12em] text-kali-muted">
+                  04 · Milestones
+                </div>
+                <h2 className="font-display text-base sm:text-[17px] font-semibold tracking-[-0.02em] text-kali-text flex items-center gap-2">
+                  <Award className="h-4 w-4 shrink-0 text-kali-accent" aria-hidden="true" />
+                  <span>Achievements</span>
+                </h2>
+              </div>
+              <span className="font-mono text-[11px] text-kali-muted tabular-nums shrink-0 mt-1">
+                {achievementsData.earnedCount}/{achievementsData.totalCount} unlocked
+              </span>
             </div>
-            <span className="font-mono text-xs font-semibold text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
-              {achievementsData.earnedCount}/{achievementsData.totalCount} unlocked
-            </span>
+            {achievementsData.totalCount > 0 && (
+              <div className="h-1 w-full bg-kali-border overflow-hidden">
+                <div
+                  className="h-full bg-kali-accent transition-all duration-500"
+                  style={{
+                    width: `${Math.min(100, Math.round((achievementsData.earnedCount / achievementsData.totalCount) * 100))}%`,
+                  }}
+                />
+              </div>
+            )}
           </div>
 
           {achievementsData.items.length === 0 ? (
-            <p className="text-xs text-slate-600 dark:text-slate-400">
+            <p className="text-xs text-kali-muted">
               Complete challenges and labs to unlock verified badges and XP bonuses.
             </p>
           ) : (
-            <ul className="space-y-1.5">
+            <ul className="divide-y divide-kali-border">
               {achievementsData.items.map((badge) => (
                 <li
                   key={badge.id}
-                  className="flex items-center justify-between gap-3 rounded-lg bg-slate-50 dark:bg-kali-inset/80 px-3 py-2 text-xs"
+                  className="flex items-center justify-between gap-4 py-2.5 text-xs"
                 >
                   <div className="min-w-0">
-                    <div className="font-semibold text-slate-900 dark:text-slate-100 truncate">
+                    <div className="font-medium text-kali-text truncate">
                       {badge.title}
                     </div>
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                    <div className="text-[11px] text-kali-muted truncate">
                       {badge.earned ? 'Unlocked' : badge.description || badge.category}
                     </div>
                   </div>
                   <span
-                    className={`font-mono text-[11px] font-bold shrink-0 ${
-                      badge.earned
-                        ? 'text-emerald-700 dark:text-kali-accent'
-                        : 'text-amber-600 dark:text-amber-400'
+                    className={`font-mono text-[11px] font-medium shrink-0 tabular-nums ${
+                      badge.earned ? 'text-kali-accent' : 'text-kali-muted'
                     }`}
                   >
                     {badge.earned ? 'EARNED' : `+${badge.xpBonus} XP`}
@@ -505,52 +589,53 @@ export const HackerMascotDashboard: React.FC<HackerMascotDashboardProps> = ({
           )}
         </article>
 
-        {/* PLATFORM ACTIVITY */}
+        {/* 05. RECENT ACTIVITY (6 cols) */}
         <article
           data-testid="floating-card-activity"
-          onClick={() => onNavigate(activityItems[0]?.targetSection || 'tournaments')}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              onNavigate(activityItems[0]?.targetSection || 'tournaments');
-            }
-          }}
-          role="button"
-          tabIndex={0}
-          className={`${cardSurface} cursor-pointer space-y-3`}
+          className={`${cellBase} lg:col-span-6 space-y-4`}
         >
-          <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100 dark:border-kali-border/80">
-            <div className="flex items-center gap-2 min-w-0">
-              <Activity className="h-4 w-4 shrink-0 text-emerald-600 dark:text-kali-accent" />
-              <h2 className="font-display text-xs font-bold uppercase tracking-wider text-slate-800 dark:text-slate-100 truncate">
-                Platform Activity
+          <div className="flex items-start justify-between gap-3 pb-3 border-b border-kali-border">
+            <div className="space-y-0.5 min-w-0">
+              <div className="font-mono text-[10px] uppercase tracking-[0.12em] text-kali-muted">
+                05 · Feed
+              </div>
+              <h2 className="font-display text-base sm:text-[17px] font-semibold tracking-[-0.02em] text-kali-text flex items-center gap-2">
+                <Activity className="h-4 w-4 shrink-0 text-kali-accent" aria-hidden="true" />
+                <span>Recent Activity</span>
               </h2>
             </div>
-            <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400 shrink-0">
-              Live Feed
+            <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-kali-muted shrink-0 mt-1">
+              Updates
             </span>
           </div>
 
           {activityItems.length === 0 ? (
-            <p className="text-xs text-slate-600 dark:text-slate-400">
+            <p className="text-xs text-kali-muted">
               Competitions, verified CTF flag solves, and squad updates appear here as they happen.
             </p>
           ) : (
-            <ul className="space-y-1.5">
+            <ul className="divide-y divide-kali-border">
               {activityItems.map((item) => (
-                <li
-                  key={item.id}
-                  className="flex items-center justify-between gap-3 rounded-lg bg-slate-50 dark:bg-kali-inset/80 px-3 py-2 text-xs"
-                >
-                  <div className="min-w-0">
-                    <div className="font-semibold text-slate-900 dark:text-slate-100 truncate">
-                      {item.headline}
+                <li key={item.id}>
+                  <button
+                    type="button"
+                    data-testid={`activity-row-${item.id}`}
+                    onClick={() => onNavigate(item.targetSection)}
+                    className="group flex w-full items-center justify-between gap-4 py-2.5 text-left text-xs hover:text-kali-accent transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kali-accent"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-medium text-kali-text group-hover:text-kali-accent truncate transition-colors">
+                        {item.headline}
+                      </div>
+                      <div className="font-mono text-[11px] text-kali-muted truncate">
+                        {item.detail}
+                      </div>
                     </div>
-                    <div className="font-mono text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                      {item.detail}
-                    </div>
-                  </div>
-                  <ArrowRight className="h-3.5 w-3.5 shrink-0 text-slate-400 dark:text-slate-500" />
+                    <ArrowRight
+                      className="h-3.5 w-3.5 shrink-0 text-kali-muted group-hover:text-kali-accent transition-transform group-hover:translate-x-0.5"
+                      aria-hidden="true"
+                    />
+                  </button>
                 </li>
               ))}
             </ul>
@@ -559,122 +644,202 @@ export const HackerMascotDashboard: React.FC<HackerMascotDashboardProps> = ({
       </div>
 
       {/* =====================================================================
-          CYBERSECURITY DISCOVERY EXPLANATION MODAL
+          CYBERSECURITY DISCOVERY TECHNICAL BRIEF MODAL (PORTALED TO BODY)
       ====================================================================== */}
-      {openDiscovery && (
-        <div
-          data-testid="discovery-detail-modal"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="discovery-modal-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4"
-          onClick={() => setOpenDiscovery(null)}
-        >
+      {openDiscovery &&
+        typeof document !== 'undefined' &&
+        createPortal(
           <div
-            className="w-full max-w-lg rounded-2xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-6 shadow-xl space-y-4 kali-modal-enter"
-            onClick={(e) => e.stopPropagation()}
+            data-testid="discovery-detail-modal"
+            role="presentation"
+            className="fixed inset-0 z-[80] flex items-center justify-center bg-black/70 p-3 sm:p-5 backdrop-blur-[2px]"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setOpenDiscovery(null);
+            }}
           >
-            <div className="flex items-start justify-between gap-3">
-              <div className="space-y-1">
-                <div className="font-mono text-[11px] uppercase tracking-wider text-cyan-700 dark:text-cyan-400">
-                  Cybersecurity Discovery · {openDiscovery.category}
+            <div
+              ref={discoveryPanelRef}
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="discovery-modal-title"
+              className="kali-modal-enter flex w-full max-w-2xl max-h-[88dvh] flex-col overflow-hidden rounded-[2px] border border-kali-border-strong bg-kali-surface text-kali-text shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* Sticky header */}
+              <div className="flex items-start justify-between gap-4 border-b border-kali-border px-5 py-4 sm:px-6 shrink-0">
+                <div className="space-y-1 min-w-0">
+                  <div className="font-mono text-[11px] uppercase tracking-[0.12em] text-kali-accent font-medium">
+                    Technical Brief · {openDiscovery.category} · {String(discoveryIdx + 1).padStart(2, '0')}/{CYBER_DISCOVERIES.length}
+                  </div>
+                  <h2
+                    id="discovery-modal-title"
+                    className="font-display text-xl sm:text-2xl font-bold tracking-[-0.03em] text-kali-text leading-tight"
+                  >
+                    {openDiscovery.title}
+                  </h2>
                 </div>
-                <h2
-                  id="discovery-modal-title"
-                  className="font-display text-xl font-bold text-slate-900 dark:text-white"
-                >
-                  {openDiscovery.title}
-                </h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => setOpenDiscovery(null)}
-                aria-label="Close discovery explanation"
-                className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-kali-elevated"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <p className="text-sm font-medium text-slate-800 dark:text-slate-200 leading-relaxed">
-              {openDiscovery.summary}
-            </p>
-
-            <div className="space-y-3 border-t border-slate-200 dark:border-kali-border pt-3 text-sm">
-              <div>
-                <h3 className="font-mono text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                  How It Works
-                </h3>
-                <p className="mt-1 text-slate-700 dark:text-slate-300 leading-relaxed">
-                  {openDiscovery.explanation}
-                </p>
-              </div>
-
-              <div>
-                <h3 className="font-mono text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                  Real-World Security Impact
-                </h3>
-                <p className="mt-1 text-slate-700 dark:text-slate-300 leading-relaxed">
-                  {openDiscovery.realWorldImpact}
-                </p>
-              </div>
-
-              <div className="rounded-xl border border-emerald-200/80 dark:border-kali-accent/30 bg-emerald-50/60 dark:bg-kali-accent/10 p-3">
-                <div className="flex items-center gap-1.5 font-mono text-[11px] font-semibold uppercase tracking-wider text-emerald-800 dark:text-kali-accent">
-                  <ShieldCheck className="h-3.5 w-3.5" />
-                  Defensive Takeaway
-                </div>
-                <p className="mt-1 text-xs text-slate-800 dark:text-slate-200 leading-relaxed">
-                  {openDiscovery.defenseTakeaway}
-                </p>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200 dark:border-kali-border">
-              <div className="flex items-center gap-1">
                 <button
+                  ref={discoveryCloseBtnRef}
                   type="button"
-                  onClick={() => {
-                    const nextIdx =
-                      (discoveryIdx - 1 + CYBER_DISCOVERIES.length) % CYBER_DISCOVERIES.length;
-                    setDiscoveryIdx(nextIdx);
-                    setOpenDiscovery(getCyberDiscoveryByIndex(nextIdx));
-                  }}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-kali-border px-2.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-kali-elevated"
+                  data-testid="discovery-modal-close-btn"
+                  onClick={() => setOpenDiscovery(null)}
+                  aria-label="Close technical brief"
+                  className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[2px] border border-kali-border bg-kali-inset text-kali-muted hover:text-kali-text hover:border-kali-border-strong transition-colors cursor-pointer"
                 >
-                  <ChevronLeft className="h-3.5 w-3.5" />
-                  Prev
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const nextIdx = (discoveryIdx + 1) % CYBER_DISCOVERIES.length;
-                    setDiscoveryIdx(nextIdx);
-                    setOpenDiscovery(getCyberDiscoveryByIndex(nextIdx));
-                  }}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-kali-border px-2.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-kali-elevated"
-                >
-                  Next
-                  <ChevronRight className="h-3.5 w-3.5" />
+                  <X className="h-4 w-4" aria-hidden="true" />
                 </button>
               </div>
 
-              <button
-                type="button"
-                onClick={() => {
-                  const target = openDiscovery.relatedSection;
-                  setOpenDiscovery(null);
-                  onNavigate(target);
-                }}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 dark:bg-kali-accent px-4 py-2 text-xs font-semibold text-white dark:text-kali-accent-ink hover:bg-emerald-700 dark:hover:bg-kali-accent-hover transition-colors"
-              >
-                {openDiscovery.relatedActionLabel}
-                <ArrowRight className="h-3.5 w-3.5" />
-              </button>
+              {/* Scrollable technical brief body */}
+              <div className="flex-1 overflow-y-auto px-5 py-5 sm:px-6 space-y-5 text-sm">
+                <p className="text-[15px] font-medium text-kali-text leading-relaxed">
+                  {openDiscovery.summary}
+                </p>
+
+                {/* Beginner-friendly explanation */}
+                <div className="border-y border-kali-border bg-kali-inset/50 px-4 py-3.5 space-y-1.5">
+                  <h3 className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-kali-accent">
+                    Plain-English Guide
+                  </h3>
+                  <p className="text-sm text-kali-muted leading-relaxed">
+                    {openDiscovery.beginnerExplanation}
+                  </p>
+                </div>
+
+                {/* How it works */}
+                <div className="space-y-1.5">
+                  <h3 className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-kali-muted">
+                    How It Works
+                  </h3>
+                  <p className="text-sm text-kali-text/90 leading-relaxed">
+                    {openDiscovery.explanation}
+                  </p>
+                </div>
+
+                {/* Practical applications */}
+                <div className="space-y-2">
+                  <h3 className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-kali-muted">
+                    Practical Cybersecurity Applications
+                  </h3>
+                  <ul className="space-y-1.5 list-disc pl-5 text-sm text-kali-text/90 leading-relaxed">
+                    {openDiscovery.practicalApplications.map((app) => (
+                      <li key={app}>{app}</li>
+                    ))}
+                  </ul>
+                </div>
+
+                {/* Key protocols & concepts */}
+                <div className="space-y-2">
+                  <h3 className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-kali-muted">
+                    Key Protocols &amp; Concepts
+                  </h3>
+                  <div className="flex flex-wrap gap-1.5">
+                    {openDiscovery.keyConcepts.map((concept) => (
+                      <span
+                        key={concept}
+                        className="rounded-[2px] border border-kali-border bg-kali-inset px-2.5 py-1 font-mono text-[11px] text-kali-text"
+                      >
+                        {concept}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Useful example */}
+                <div className="space-y-2">
+                  <h3 className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-kali-muted">
+                    {openDiscovery.example.label}
+                  </h3>
+                  <pre className="overflow-x-auto rounded-[2px] border border-kali-border bg-kali-inset p-3.5 font-mono text-xs leading-relaxed text-kali-text">
+                    <code>{openDiscovery.example.code}</code>
+                  </pre>
+                  <p className="text-xs text-kali-muted leading-relaxed">
+                    {openDiscovery.example.explanation}
+                  </p>
+                </div>
+
+                {/* Real-world impact */}
+                <div className="space-y-1.5">
+                  <h3 className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-kali-muted">
+                    Real-World Security Impact
+                  </h3>
+                  <p className="text-sm text-kali-text/90 leading-relaxed">
+                    {openDiscovery.realWorldImpact}
+                  </p>
+                </div>
+
+                {/* Defensive takeaway */}
+                <div className="rounded-[2px] border border-kali-accent/35 bg-kali-accent/[0.06] p-4 space-y-1">
+                  <div className="flex items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-kali-accent">
+                    <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                    Defensive Takeaway
+                  </div>
+                  <p className="text-xs text-kali-text leading-relaxed">
+                    {openDiscovery.defenseTakeaway}
+                  </p>
+                </div>
+              </div>
+
+              {/* Sticky footer */}
+              <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-kali-border px-5 py-3.5 sm:px-6 bg-kali-surface shrink-0">
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    data-testid="discovery-modal-back-btn"
+                    onClick={() => setOpenDiscovery(null)}
+                    className="inline-flex items-center gap-1 rounded-[2px] border border-kali-border bg-kali-elevated px-3 py-2 font-mono text-[11px] font-medium uppercase tracking-[0.04em] text-kali-text hover:border-kali-border-strong transition-colors cursor-pointer"
+                  >
+                    Back to Dashboard
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="discovery-modal-prev-btn"
+                    onClick={() => {
+                      const nextIdx =
+                        (discoveryIdx - 1 + CYBER_DISCOVERIES.length) % CYBER_DISCOVERIES.length;
+                      setDiscoveryIdx(nextIdx);
+                      setOpenDiscovery(getCyberDiscoveryByIndex(nextIdx));
+                    }}
+                    aria-label="Previous technical brief"
+                    className="inline-flex items-center gap-1 rounded-[2px] border border-kali-border px-2.5 py-2 font-mono text-[11px] font-medium text-kali-muted hover:text-kali-text hover:bg-kali-elevated transition-colors cursor-pointer"
+                  >
+                    <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span className="hidden sm:inline">Prev</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="discovery-modal-next-btn"
+                    onClick={() => {
+                      const nextIdx = (discoveryIdx + 1) % CYBER_DISCOVERIES.length;
+                      setDiscoveryIdx(nextIdx);
+                      setOpenDiscovery(getCyberDiscoveryByIndex(nextIdx));
+                    }}
+                    aria-label="Next technical brief"
+                    className="inline-flex items-center gap-1 rounded-[2px] border border-kali-border px-2.5 py-2 font-mono text-[11px] font-medium text-kali-muted hover:text-kali-text hover:bg-kali-elevated transition-colors cursor-pointer"
+                  >
+                    <span className="hidden sm:inline">Next</span>
+                    <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  data-testid="discovery-modal-cta-btn"
+                  onClick={() => {
+                    const target = openDiscovery.relatedSection;
+                    setOpenDiscovery(null);
+                    onNavigate(target);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-[2px] bg-kali-accent px-4 py-2 font-mono text-[11px] font-semibold uppercase tracking-[0.06em] text-kali-accent-ink hover:bg-kali-accent-hover transition-colors cursor-pointer"
+                >
+                  {openDiscovery.relatedActionLabel}
+                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </div>
             </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body,
+        )}
     </section>
   );
 };

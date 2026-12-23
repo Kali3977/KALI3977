@@ -40,6 +40,27 @@ interface EcosystemOverviewRow {
   solveCount: number;
 }
 
+interface SecurityAuditResponse {
+  summary: {
+    totalAudited: number;
+    standardCount: number;
+    cyberWarCount: number;
+    cleanCount: number;
+    criticalCount: number;
+    highCount: number;
+    mediumCount: number;
+    safeToPublishCount: number;
+  };
+  flagged: Array<{
+    id: number;
+    slug: string;
+    title: string;
+    scope: 'standard' | 'cyber_war';
+    severity: 'critical' | 'high' | 'medium' | 'clean';
+    findings: Array<{ field: string; kind: string; severity: string; detail: string }>;
+  }>;
+}
+
 interface BenchmarkDetail {
   challengeId: number;
   title: string;
@@ -100,6 +121,7 @@ export const CtfEcosystemAdminPanel: React.FC = () => {
   const [guideMetrics, setGuideMetrics] = useState<Record<string, number>>({});
   const [overview, setOverview] = useState<EcosystemOverviewRow[]>([]);
   const [summary, setSummary] = useState<Record<string, number>>({});
+  const [secAudit, setSecAudit] = useState<SecurityAuditResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [savingConfig, setSavingConfig] = useState(false);
 
@@ -126,16 +148,18 @@ export const CtfEcosystemAdminPanel: React.FC = () => {
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [cfgRes, metRes, ovRes] = await Promise.all([
+      const [cfgRes, metRes, ovRes, auditRes] = await Promise.all([
         apiFetch<{ config: GuideConfig; aiConfigured: boolean }>('/api/admin/ctf-guide/config'),
         apiFetch<{ metrics: Record<string, number> }>('/api/admin/ctf-guide/metrics'),
         apiFetch<{ summary: Record<string, number>; challenges: EcosystemOverviewRow[] }>('/api/admin/ctf-ecosystem/overview'),
+        apiFetch<SecurityAuditResponse>('/api/admin/ctf-ecosystem/security-audit'),
       ]);
       setGuideConfig(cfgRes.config);
       setGuideAiReady(cfgRes.aiConfigured);
       setGuideMetrics(metRes.metrics || {});
       setSummary(ovRes.summary || {});
       setOverview(ovRes.challenges || []);
+      setSecAudit(auditRes);
     } catch (err) {
       notify({
         title: 'Failed to load CTF ecosystem admin',
@@ -321,6 +345,55 @@ export const CtfEcosystemAdminPanel: React.FC = () => {
           </div>
         ))}
       </div>
+
+      {/* Platform-Wide Pre-Publish Flag Exposure Audit (Admin-only) */}
+      {secAudit ? (
+        <div
+          className={`rounded-xl border p-4 text-xs space-y-2 ${
+            secAudit.flagged.length === 0
+              ? 'border-emerald-500/40 bg-emerald-500/5'
+              : 'border-rose-500/40 bg-rose-500/5'
+          }`}
+          data-testid="ctf-security-audit-card"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 font-bold text-slate-900 dark:text-kali-text">
+              {secAudit.flagged.length === 0 ? (
+                <ShieldCheck className="h-4 w-4 text-emerald-700 dark:text-kali-accent" />
+              ) : (
+                <ShieldAlert className="h-4 w-4 text-rose-600 dark:text-rose-400" />
+              )}
+              Automated Flag-Exposure Security Audit
+            </div>
+            <div className="font-mono text-[11px] text-slate-700 dark:text-slate-200 tabular-nums">
+              {secAudit.summary.cleanCount}/{secAudit.summary.totalAudited} Clean ·{' '}
+              {secAudit.summary.standardCount} Standard · {secAudit.summary.cyberWarCount} Cyber War ·{' '}
+              {secAudit.summary.criticalCount} Critical · {secAudit.summary.highCount} High · {secAudit.summary.mediumCount} Medium
+            </div>
+          </div>
+          {secAudit.flagged.length === 0 ? (
+            <p className="text-[11px] text-emerald-800 dark:text-kali-accent">
+              Zero plaintext or reversible encoded flags (Base64, Hex, XOR, ROT, JWT, binary ASCII, or legacy secret fields) detected across descriptions, hints, or public artifacts.
+            </p>
+          ) : (
+            <div className="space-y-1 max-h-40 overflow-y-auto pt-1">
+              {secAudit.flagged.map((item) => (
+                <div
+                  key={item.slug}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-500/20 bg-white/70 dark:bg-kali-surface px-2.5 py-1.5"
+                >
+                  <span className="font-medium text-slate-900 dark:text-kali-text">
+                    {item.title} <span className="text-[10px] text-slate-500">({item.scope})</span>
+                  </span>
+                  <span className="font-mono text-[10px] uppercase text-rose-700 dark:text-rose-300">
+                    {item.severity} · {item.findings.map((f) => f.kind).join(', ')}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      ) : null}
 
       {/* Independent CTF Guide Configuration */}
       {guideConfig ? (

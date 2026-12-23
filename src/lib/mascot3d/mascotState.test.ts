@@ -45,9 +45,18 @@ test('CYBER_DISCOVERIES catalog has rich verified entries and safe cyclic indexi
   assert.ok(CYBER_DISCOVERIES.length >= 10);
   for (const item of CYBER_DISCOVERIES) {
     assert.ok(item.title.length > 4);
+    assert.ok(item.beginnerExplanation.length > 40);
     assert.ok(item.explanation.length > 40);
+    assert.ok(item.practicalApplications.length >= 3);
+    assert.ok(item.keyConcepts.length >= 4);
+    assert.ok(item.example.label.length > 4);
+    assert.ok(item.example.code.length > 10);
+    assert.ok(item.example.explanation.length > 20);
     assert.ok(item.defenseTakeaway.length > 20);
   }
+  const wireshark = CYBER_DISCOVERIES.find((d) => d.id === 'wireshark-dpi');
+  assert.ok(wireshark);
+  assert.match(wireshark.example.code, /dns\.qry\.name/);
   assert.equal(getCyberDiscoveryByIndex(-1).id, CYBER_DISCOVERIES[CYBER_DISCOVERIES.length - 1].id);
   assert.equal(getCyberDiscoveryByIndex(CYBER_DISCOVERIES.length).id, CYBER_DISCOVERIES[0].id);
 });

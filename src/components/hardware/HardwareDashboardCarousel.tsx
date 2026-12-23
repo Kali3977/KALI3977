@@ -20,14 +20,14 @@ interface HardwareDashboardCarouselProps {
   onExploreAll: () => void;
 }
 
-function getDifficultyClasses(difficulty: HardwareDeviceProfile['difficulty']): string {
+function getDifficultyTextClass(difficulty: HardwareDeviceProfile['difficulty']): string {
   switch (difficulty) {
     case 'Beginner':
-      return 'border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400';
+      return 'text-kali-accent';
     case 'Intermediate':
-      return 'border-sky-500/35 bg-sky-500/10 text-sky-700 dark:text-sky-400';
+      return 'text-kali-text';
     case 'Advanced':
-      return 'border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-400';
+      return 'text-kali-muted';
   }
 }
 
@@ -70,36 +70,36 @@ export function HardwareDashboardCarousel({
     <section
       aria-labelledby="dashboard-hardware-heading"
       data-testid="hardware-dashboard-carousel"
-      className="space-y-4"
+      className="space-y-5"
     >
-      {/* Compact section header */}
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
+      {/* Editorial section header */}
+      <div className="flex flex-wrap items-end justify-between gap-4 pb-4 border-b border-kali-border">
+        <div className="space-y-1">
           <div className="flex items-center gap-2">
-            <Cpu className="h-4 w-4 text-kali-accent" aria-hidden="true" />
-            <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-kali-accent">
-              Interactive 3D Hardware Lab · 20 Devices
+            <Cpu className="h-3.5 w-3.5 text-kali-accent" aria-hidden="true" />
+            <span className="font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-kali-accent">
+              03 · Interactive 3D Hardware Lab · 20 Devices
             </span>
           </div>
           <h2
             id="dashboard-hardware-heading"
-            className="mt-1 text-xl font-bold tracking-tight text-kali-text sm:text-2xl"
+            className="font-display text-2xl sm:text-3xl font-bold tracking-[-0.03em] text-kali-text leading-tight"
           >
             Cybersecurity Hardware
           </h2>
-          <p className="mt-0.5 text-sm text-kali-muted">
+          <p className="text-sm text-kali-muted">
             Inspect original 3D models of real RF, RFID, USB, bus-protocol, and embedded security hardware.
           </p>
         </div>
 
         <div className="flex items-center gap-2">
-          <div className="hidden items-center gap-1.5 sm:flex">
+          <div className="hidden items-center border border-kali-border sm:flex">
             <button
               type="button"
               onClick={() => scrollByStep(-1)}
               disabled={!canScrollLeft}
               aria-label="Scroll hardware devices left"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-kali-border bg-kali-surface text-kali-text transition-colors hover:border-kali-border-strong hover:bg-kali-elevated disabled:cursor-not-allowed disabled:opacity-40"
+              className="inline-flex h-9 w-9 items-center justify-center bg-kali-surface text-kali-text transition-colors hover:bg-kali-elevated disabled:cursor-not-allowed disabled:opacity-35 cursor-pointer"
             >
               <ChevronLeft className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -108,7 +108,7 @@ export function HardwareDashboardCarousel({
               onClick={() => scrollByStep(1)}
               disabled={!canScrollRight}
               aria-label="Scroll hardware devices right"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-kali-border bg-kali-surface text-kali-text transition-colors hover:border-kali-border-strong hover:bg-kali-elevated disabled:cursor-not-allowed disabled:opacity-40"
+              className="inline-flex h-9 w-9 items-center justify-center border-l border-kali-border bg-kali-surface text-kali-text transition-colors hover:bg-kali-elevated disabled:cursor-not-allowed disabled:opacity-35 cursor-pointer"
             >
               <ChevronRight className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -118,7 +118,7 @@ export function HardwareDashboardCarousel({
             type="button"
             onClick={onExploreAll}
             data-testid="hardware-explore-all-btn"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-kali-border bg-kali-surface px-3 py-1.5 text-xs font-semibold text-kali-text transition-colors hover:border-kali-accent/50 hover:text-kali-accent"
+            className="inline-flex items-center gap-1.5 rounded-[2px] border border-kali-border-strong bg-kali-surface px-3.5 py-2 font-mono text-[11px] font-semibold uppercase tracking-[0.06em] text-kali-text transition-colors hover:border-kali-accent hover:text-kali-accent min-h-[36px] cursor-pointer"
           >
             Explore All 20
             <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -135,14 +135,14 @@ export function HardwareDashboardCarousel({
           <article
             key={device.id}
             data-testid={`hardware-carousel-card-${device.id}`}
-            className="group flex w-[285px] shrink-0 snap-start flex-col overflow-hidden rounded-2xl border border-kali-border bg-kali-surface p-3.5 transition-colors hover:border-kali-border-strong sm:w-[300px]"
+            className="group flex w-[285px] shrink-0 snap-start flex-col overflow-hidden rounded-[2px] border border-kali-border bg-kali-surface p-4 transition-colors hover:border-kali-border-strong sm:w-[304px]"
           >
             {/* Interactive 3D Thumbnail Preview */}
             <button
               type="button"
               onClick={() => setExploreDevice(device)}
               aria-label={`Open interactive 3D inspector for ${device.name}`}
-              className="block w-full text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kali-accent rounded-xl"
+              className="block w-full text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kali-accent rounded-[2px] overflow-hidden cursor-pointer"
             >
               <Hardware3DPreview
                 modelId={device.id}
@@ -151,20 +151,16 @@ export function HardwareDashboardCarousel({
               />
             </button>
 
-            {/* Metadata row */}
-            <div className="mt-3 flex items-center justify-between gap-2">
-              <span className="truncate font-mono text-[10px] font-semibold uppercase tracking-wider text-kali-muted">
-                {device.category}
-              </span>
-              <span
-                className={`shrink-0 rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold ${getDifficultyClasses(device.difficulty)}`}
-              >
+            {/* Unboxed mono metadata line */}
+            <div className="mt-3.5 flex items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.1em]">
+              <span className="truncate text-kali-muted">{device.category}</span>
+              <span className={`shrink-0 font-semibold ${getDifficultyTextClass(device.difficulty)}`}>
                 {device.difficulty}
               </span>
             </div>
 
             {/* Name & Model */}
-            <h3 className="mt-1.5 text-base font-bold leading-snug text-kali-text">
+            <h3 className="mt-1.5 font-display text-base font-semibold tracking-[-0.015em] leading-snug text-kali-text">
               {device.name}
             </h3>
             <p className="font-mono text-[11px] text-kali-muted truncate">
@@ -176,25 +172,18 @@ export function HardwareDashboardCarousel({
               {device.shortDescription}
             </p>
 
-            {/* Key function highlights */}
-            <div className="mt-2.5 flex flex-wrap gap-1">
-              {device.carouselHighlights.slice(0, 3).map((item) => (
-                <span
-                  key={item}
-                  className="rounded border border-kali-border bg-kali-elevated/70 px-1.5 py-0.5 font-mono text-[10px] text-kali-text"
-                >
-                  {item}
-                </span>
-              ))}
-            </div>
+            {/* Unboxed inline highlights */}
+            <p className="mt-2.5 font-mono text-[10px] text-kali-muted truncate">
+              {device.carouselHighlights.slice(0, 3).join(' · ')}
+            </p>
 
             {/* Action buttons: Explore 3D + Read More */}
-            <div className="mt-auto grid grid-cols-2 gap-2 pt-3.5">
+            <div className="mt-auto grid grid-cols-2 gap-2 pt-4">
               <button
                 type="button"
                 data-testid={`carousel-explore3d-${device.id}`}
                 onClick={() => setExploreDevice(device)}
-                className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-kali-border bg-kali-elevated px-2.5 py-2 text-xs font-semibold text-kali-text transition-colors hover:border-kali-accent/50 hover:text-kali-accent"
+                className="inline-flex items-center justify-center gap-1.5 rounded-[2px] border border-kali-border-strong bg-kali-bg px-2.5 py-2 font-mono text-[10px] font-semibold uppercase tracking-[0.06em] text-kali-text transition-colors hover:border-kali-accent hover:text-kali-accent cursor-pointer"
               >
                 <Box className="h-3.5 w-3.5" aria-hidden="true" />
                 Explore 3D
@@ -203,7 +192,7 @@ export function HardwareDashboardCarousel({
                 type="button"
                 data-testid={`carousel-readmore-${device.id}`}
                 onClick={() => onOpenDevice(device.slug)}
-                className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-kali-accent px-2.5 py-2 text-xs font-semibold text-kali-accent-ink transition-colors hover:bg-kali-accent-hover"
+                className="inline-flex items-center justify-center gap-1.5 rounded-[2px] bg-kali-accent px-2.5 py-2 font-mono text-[10px] font-semibold uppercase tracking-[0.06em] text-kali-accent-ink transition-colors hover:bg-kali-accent-hover cursor-pointer"
               >
                 <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
                 Read More

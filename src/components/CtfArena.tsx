@@ -18,6 +18,8 @@ import { LoadErrorState, LoadingState } from './LoadingState';
 import { CtfChallengeModal } from './CtfChallengeModal';
 import { AnimatedProgressBar, SkeletonCardGrid } from './ui/MotionPrimitives';
 import { ScrollReveal } from './ui/CyberScrollMotion';
+import { DifficultyMeter } from './ui/DifficultyMeter';
+import { TermTooltip } from './ui/TermTooltip';
 import {
   CORE_CTF_CATEGORIES,
   CORE_CTF_DIFFICULTIES,
@@ -133,7 +135,18 @@ export const CtfArena: React.FC<CtfArenaProps> = ({
     if (!filename || downloadingArtifactId === challengeId) return;
     setDownloadingArtifactId(challengeId);
     try {
-      const content = await apiFetch<string>(`/api/ctf/${challengeId}/artifact`);
+      let content: string;
+      try {
+        await apiFetch(`/api/ctf/${challengeId}/instance`, { method: 'POST' });
+        content = await apiFetch<string>(`/api/ctf/${challengeId}/instance/artifact`);
+      } catch (instErr) {
+        const msg = instErr instanceof Error ? instErr.message : '';
+        if (msg.toLowerCase().includes('does not require a dynamic instance')) {
+          content = await apiFetch<string>(`/api/ctf/${challengeId}/artifact`);
+        } else {
+          throw instErr;
+        }
+      }
       const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
       const blobUrl = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -245,21 +258,36 @@ export const CtfArena: React.FC<CtfArenaProps> = ({
   return (
     <div data-testid="ctf-discovery-page" className="max-w-6xl mx-auto space-y-6">
       {/* Clean Header & View Tabs */}
-      <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-5 sm:p-6 space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="space-y-1">
-            <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+      <div className="space-y-5 pb-6 border-b border-kali-border">
+        <div className="flex flex-wrap items-end justify-between gap-5">
+          <div className="space-y-2 max-w-2xl">
+            <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-kali-accent font-medium">
+              Kali3977 · Capture The Flag Arena
+            </p>
+            <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-[-0.035em] text-kali-text leading-tight">
               CTF Challenges
             </h1>
-            <p className="text-sm text-slate-600 dark:text-slate-400">
-              Select any challenge to inspect objectives, download files, open the terminal, and submit your flag.
+            <p className="text-sm sm:text-[15px] text-kali-muted leading-relaxed">
+              Practice solving real security puzzles—pick a challenge to read instructions, inspect evidence, open the terminal, and submit your{' '}
+              <TermTooltip termId="flag">flag</TermTooltip>. New here? Try a{' '}
+              <button
+                type="button"
+                onClick={() => {
+                  setDifficulty('Beginner');
+                  setStatusFilter('unsolved');
+                }}
+                className="font-medium text-kali-accent underline underline-offset-2 hover:opacity-85 cursor-pointer"
+              >
+                Beginner challenge
+              </button>
+              {' '}or learn what a <TermTooltip termId="ctf">CTF</TermTooltip> is.
             </p>
           </div>
 
           <div
             role="tablist"
             aria-label="CTF Arena Views"
-            className="inline-flex flex-wrap rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-inset p-1 gap-1"
+            className="inline-flex flex-wrap border border-kali-border gap-px bg-kali-border"
           >
             {[
               { id: 'board' as const, label: `Challenges (${challenges.length})`, icon: Flag },
@@ -275,10 +303,10 @@ export const CtfArena: React.FC<CtfArenaProps> = ({
                   role="tab"
                   aria-selected={isActive}
                   onClick={() => setActiveTab(tab.id)}
-                  className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 font-mono text-[11px] uppercase tracking-[0.06em] transition-colors whitespace-nowrap cursor-pointer ${
                     isActive
-                      ? 'bg-emerald-600 dark:bg-kali-accent text-white dark:text-kali-accent-ink'
-                      : 'text-slate-600 dark:text-kali-muted hover:text-slate-900 dark:hover:text-kali-text'
+                      ? 'bg-kali-accent text-kali-accent-ink font-semibold'
+                      : 'bg-kali-surface text-kali-muted hover:text-kali-text hover:bg-kali-elevated'
                   }`}
                 >
                   <Icon className="h-3.5 w-3.5 shrink-0" />
@@ -290,19 +318,19 @@ export const CtfArena: React.FC<CtfArenaProps> = ({
         </div>
 
         {activeTab === 'board' ? (
-          <div className="space-y-1.5 pt-2 border-t border-slate-100 dark:border-kali-border">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="font-medium text-slate-700 dark:text-slate-300">
+          <div className="space-y-1.5 pt-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px]">
+              <span className="uppercase tracking-[0.08em] text-kali-muted">
                 Completion Progress
               </span>
-              <span className="font-mono font-semibold text-emerald-700 dark:text-kali-accent tabular-nums">
+              <span className="font-semibold text-kali-accent tabular-nums">
                 {solvedCount} / {challenges.length} solved ({solvedPct}%)
               </span>
             </div>
             <AnimatedProgressBar
               percent={solvedPct}
               label="CTF Challenges Completion Progress"
-              className="h-1.5"
+              className="h-1"
             />
           </div>
         ) : null}
@@ -319,10 +347,10 @@ export const CtfArena: React.FC<CtfArenaProps> = ({
       ) : (
         <>
           {/* Search, Difficulty, Solved/Unsolved & Sort Bar */}
-          <div className="space-y-3 rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-4">
+          <div className="space-y-3 border border-kali-border bg-kali-surface p-4">
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-12">
               <div className="lg:col-span-5 relative">
-                <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+                <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-kali-muted" />
                 <input
                   type="search"
                   data-testid="ctf-search-input"
@@ -330,7 +358,7 @@ export const CtfArena: React.FC<CtfArenaProps> = ({
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Search challenges by title, category, or keyword..."
                   aria-label="Search CTF challenges"
-                  className="w-full min-h-[42px] rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg pl-9 pr-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:border-emerald-500 focus:outline-none"
+                  className="w-full min-h-[40px] rounded-[2px] border border-kali-border bg-kali-bg pl-9 pr-3 py-2 text-xs text-kali-text placeholder:text-kali-muted focus:border-kali-accent focus:outline-none"
                 />
               </div>
 
@@ -340,7 +368,7 @@ export const CtfArena: React.FC<CtfArenaProps> = ({
                   data-testid="ctf-difficulty-filter"
                   value={difficulty}
                   onChange={(e) => setDifficulty(e.target.value)}
-                  className="w-full min-h-[42px] rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
+                  className="w-full min-h-[40px] rounded-[2px] border border-kali-border bg-kali-bg px-3 py-2 text-xs text-kali-text focus:border-kali-accent focus:outline-none"
                 >
                   <option value="All">Difficulty: All</option>
                   {CORE_CTF_DIFFICULTIES.map((d) => (
@@ -357,7 +385,7 @@ export const CtfArena: React.FC<CtfArenaProps> = ({
                   data-testid="ctf-status-filter"
                   value={statusFilter}
                   onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)}
-                  className="w-full min-h-[42px] rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
+                  className="w-full min-h-[40px] rounded-[2px] border border-kali-border bg-kali-bg px-3 py-2 text-xs text-kali-text focus:border-kali-accent focus:outline-none"
                 >
                   <option value="all">Status: All</option>
                   <option value="unsolved">Unsolved</option>
@@ -372,7 +400,7 @@ export const CtfArena: React.FC<CtfArenaProps> = ({
                   data-testid="ctf-sort-select"
                   value={sortBy}
                   onChange={(e) => setSortBy(e.target.value as CtfSortOption)}
-                  className="w-full min-h-[42px] rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
+                  className="w-full min-h-[40px] rounded-[2px] border border-kali-border bg-kali-bg px-3 py-2 text-xs text-kali-text focus:border-kali-accent focus:outline-none"
                 >
                   <option value="newest">Sort: Newest</option>
                   <option value="difficulty_asc">Sort: Difficulty (Easy–Expert)</option>
@@ -383,7 +411,7 @@ export const CtfArena: React.FC<CtfArenaProps> = ({
             </div>
 
             {/* Category Filter Strip */}
-            <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 dark:border-kali-border">
+            <div className="flex flex-wrap items-center gap-1.5 pt-3 border-t border-kali-border">
               {(['All', ...CORE_CTF_CATEGORIES] as const).map((cat) => {
                 const counts = cat === 'All' ? null : categoryCounts.get(cat);
                 const activeCat = category === cat;
@@ -392,15 +420,15 @@ export const CtfArena: React.FC<CtfArenaProps> = ({
                     key={cat}
                     type="button"
                     onClick={() => setCategory(cat)}
-                    className={`min-h-[36px] rounded-lg px-3 py-1.5 text-xs font-medium transition-colors inline-flex items-center gap-1.5 whitespace-nowrap ${
+                    className={`min-h-[34px] rounded-[2px] border px-3 py-1 font-mono text-[11px] uppercase tracking-[0.05em] transition-colors inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
                       activeCat
-                        ? 'bg-emerald-600 text-white dark:bg-kali-accent dark:text-kali-accent-ink font-semibold'
-                        : 'border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-bg text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-kali-elevated'
+                        ? 'border-kali-accent bg-kali-accent text-kali-accent-ink font-semibold'
+                        : 'border-kali-border bg-kali-bg text-kali-muted hover:text-kali-text hover:border-kali-border-strong'
                     }`}
                   >
                     <span>{cat}</span>
                     {counts ? (
-                      <span className="font-mono text-[11px] opacity-80 tabular-nums">
+                      <span className="text-[10px] opacity-80 tabular-nums">
                         {counts.solved}/{counts.total}
                       </span>
                     ) : null}
@@ -418,7 +446,7 @@ export const CtfArena: React.FC<CtfArenaProps> = ({
                     setStatusFilter('all');
                     setSortBy('newest');
                   }}
-                  className="ml-auto inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-kali-accent hover:underline whitespace-nowrap"
+                  className="ml-auto inline-flex items-center gap-1 font-mono text-[11px] uppercase tracking-[0.06em] font-semibold text-kali-accent hover:opacity-80 whitespace-nowrap cursor-pointer"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
                   Reset
@@ -441,16 +469,16 @@ export const CtfArena: React.FC<CtfArenaProps> = ({
               onRetry={() => void loadCtf()}
             />
           ) : filtered.length === 0 ? (
-            <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-10 text-center space-y-2">
-              <p className="text-sm font-semibold text-slate-900 dark:text-white">
+            <div className="border border-kali-border bg-kali-surface p-10 text-center space-y-2">
+              <p className="font-display text-base font-semibold text-kali-text">
                 No CTF challenges match your active filters
               </p>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              <p className="text-xs text-kali-muted">
                 Try clearing your search query or selecting a different category or difficulty.
               </p>
             </div>
           ) : (
-            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+            <div className="grid border border-kali-border gap-px bg-kali-border md:grid-cols-2 lg:grid-cols-3">
               {filtered.map((ch, idx) => {
                 const coreCategory = mapToCoreCtfCategory(ch.normalizedCategory || ch.category);
                 const tier = normalizeDifficultyTier(ch.difficulty);
@@ -466,33 +494,25 @@ export const CtfArena: React.FC<CtfArenaProps> = ({
                   >
                   <article
                     data-testid={`ctf-card-${ch.id}`}
-                    className={`kali-cyber-card flex h-full flex-col justify-between rounded-xl border bg-white dark:bg-kali-surface p-5 transition-colors ${
-                      ch.solved
-                        ? 'border-emerald-500/45 dark:border-kali-accent/50'
-                        : 'border-slate-200 dark:border-kali-border hover:border-emerald-500/50 dark:hover:border-kali-accent/50'
-                    }`}
+                    className={`flex h-full flex-col justify-between bg-kali-surface p-5 sm:p-6 transition-colors hover:bg-kali-elevated/65`}
                   >
-                    <div className="space-y-2.5">
-                      <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
-                        <span className="truncate">
-                          <span className="font-semibold text-slate-800 dark:text-slate-200">
-                            {coreCategory}
-                          </span>
-                          <span className="mx-1.5" aria-hidden="true">·</span>
-                          <span>{tier}</span>
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.1em] text-kali-muted">
+                        <span className="truncate font-medium text-kali-text">
+                          {coreCategory}
                         </span>
                         <div className="flex items-center gap-1.5 shrink-0">
-                          <span className="font-mono font-semibold text-emerald-700 dark:text-kali-accent tabular-nums">
+                          <span className="font-semibold text-kali-accent tabular-nums">
                             +{xpReward} XP
                           </span>
                           <button
                             type="button"
                             onClick={(e) => void handleToggleBookmark(e, ch)}
                             aria-label={`Bookmark ${ch.title}`}
-                            className={`rounded-md p-1 transition-colors ${
+                            className={`p-1 transition-colors cursor-pointer ${
                               isBookmarked
-                                ? 'text-amber-500'
-                                : 'text-slate-400 hover:text-amber-500'
+                                ? 'text-kali-accent'
+                                : 'text-kali-muted hover:text-kali-text'
                             }`}
                           >
                             <Bookmark className="h-3.5 w-3.5" />
@@ -500,39 +520,58 @@ export const CtfArena: React.FC<CtfArenaProps> = ({
                         </div>
                       </div>
 
-                      <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white leading-snug">
+                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                        <DifficultyMeter difficulty={tier} compact />
+                        {typeof ch.estimatedMinutes === 'number' && ch.estimatedMinutes > 0 && (
+                          <>
+                            <span className="text-kali-border-strong" aria-hidden="true">·</span>
+                            <span className="font-mono text-[11px] text-kali-muted tabular-nums">
+                              ~{ch.estimatedMinutes} min
+                            </span>
+                          </>
+                        )}
+                      </div>
+
+                      <h2 className="font-display text-base sm:text-[17px] font-semibold tracking-[-0.02em] text-kali-text leading-snug">
                         <button
                           type="button"
                           disabled={!ch.unlocked}
                           onClick={() => openChallengeWorkspace(ch.id)}
-                          className="text-left hover:text-emerald-700 dark:hover:text-kali-accent transition-colors disabled:opacity-60"
+                          className="text-left hover:text-kali-accent transition-colors disabled:opacity-60 cursor-pointer"
                         >
                           {ch.title}
                         </button>
                       </h2>
 
-                      <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed line-clamp-2">
+                      <p className="text-xs text-kali-muted leading-relaxed line-clamp-2">
                         {formatChallengePreview(ch.description)}
                       </p>
+
+                      {ch.learningObjectives && ch.learningObjectives.length > 0 && (
+                        <p className="text-[11px] text-kali-muted line-clamp-1 pt-0.5">
+                          <span className="font-medium text-kali-text">Learn:</span>{' '}
+                          {ch.learningObjectives[0]}
+                        </p>
+                      )}
                     </div>
 
-                    <div className="pt-4 mt-4 border-t border-slate-100 dark:border-kali-border flex items-center justify-between gap-3 text-xs">
-                      <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="pt-4 mt-4 border-t border-kali-border flex items-center justify-between gap-3 font-mono text-[11px]">
+                      <div className="flex items-center gap-2.5 min-w-0 uppercase tracking-[0.05em]">
                         {ch.solved ? (
-                          <span className="inline-flex items-center gap-1 font-semibold text-emerald-700 dark:text-kali-accent">
+                          <span className="inline-flex items-center gap-1 font-semibold text-kali-accent">
                             <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
                             Solved
                           </span>
                         ) : !ch.unlocked ? (
-                          <span className="inline-flex items-center gap-1 font-medium text-amber-700 dark:text-amber-400">
+                          <span className="inline-flex items-center gap-1 font-medium text-kali-muted">
                             <Lock className="h-3.5 w-3.5 shrink-0" />
                             Locked
                           </span>
                         ) : (
-                          <span className="text-slate-500 dark:text-slate-400">Unsolved</span>
+                          <span className="text-kali-muted">Unsolved</span>
                         )}
-                        <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">·</span>
-                        <span className="inline-flex items-center gap-1 font-mono text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                        <span className="text-kali-border-strong" aria-hidden="true">·</span>
+                        <span className="inline-flex items-center gap-1 text-kali-muted tabular-nums">
                           <Users className="h-3 w-3" />
                           {ch.solveCount}
                         </span>
@@ -542,7 +581,7 @@ export const CtfArena: React.FC<CtfArenaProps> = ({
                         type="button"
                         disabled={!ch.unlocked}
                         onClick={() => openChallengeWorkspace(ch.id)}
-                        className="inline-flex items-center gap-1 font-semibold text-emerald-700 dark:text-kali-accent hover:underline disabled:opacity-50 whitespace-nowrap shrink-0"
+                        className="inline-flex items-center gap-1 uppercase tracking-[0.06em] font-semibold text-kali-accent hover:opacity-80 disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
                       >
                         {ch.solved ? 'Review' : 'Open'}
                         <ArrowRight className="h-3.5 w-3.5" />
@@ -557,29 +596,29 @@ export const CtfArena: React.FC<CtfArenaProps> = ({
 
           {/* Recent Submissions */}
           {user && submissions.length > 0 && (
-            <section className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-5">
-              <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100 mb-3">
+            <section className="border border-kali-border bg-kali-surface p-5 sm:p-6">
+              <h2 className="font-display text-lg font-semibold tracking-[-0.02em] text-kali-text mb-4">
                 Your Recent Submissions
               </h2>
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
-                  <thead className="border-b border-slate-200 dark:border-kali-border text-slate-500 dark:text-slate-400">
+                  <thead className="border-b border-kali-border font-mono text-[10px] uppercase tracking-[0.1em] text-kali-muted">
                     <tr>
-                      <th className="py-2 pr-4 font-medium">Challenge</th>
-                      <th className="py-2 pr-4 font-medium">Masked Flag</th>
-                      <th className="py-2 pr-4 font-medium">Result</th>
-                      <th className="py-2 font-medium text-right">XP</th>
+                      <th className="py-2.5 pr-4 font-medium">Challenge</th>
+                      <th className="py-2.5 pr-4 font-medium">Masked Flag</th>
+                      <th className="py-2.5 pr-4 font-medium">Result</th>
+                      <th className="py-2.5 font-medium text-right">XP</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-200 dark:divide-kali-border font-mono tabular-nums">
+                  <tbody className="divide-y divide-kali-border font-mono tabular-nums">
                     {submissions.slice(0, 10).map((s) => (
                       <tr key={s.id} className="h-9">
-                        <td className="pr-4">#{s.challengeId}</td>
-                        <td className="pr-4">{s.submittedFlagMasked}</td>
-                        <td className={`pr-4 ${s.isCorrect ? 'text-emerald-600 dark:text-kali-accent' : 'text-rose-500'}`}>
+                        <td className="pr-4 text-kali-text">#{s.challengeId}</td>
+                        <td className="pr-4 text-kali-muted">{s.submittedFlagMasked}</td>
+                        <td className={`pr-4 ${s.isCorrect ? 'text-kali-accent' : 'text-rose-500'}`}>
                           {s.isCorrect ? 'Verified' : 'Incorrect'}
                         </td>
-                        <td className="text-right">+{s.pointsAwarded}</td>
+                        <td className="text-right text-kali-text">+{s.pointsAwarded}</td>
                       </tr>
                     ))}
                   </tbody>

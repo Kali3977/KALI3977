@@ -147,7 +147,25 @@ export function buildParticipantEvidenceVariant(params: {
   if (!params.randomizedPerParticipant) {
     return { artifactText: params.baseAttachmentContent, variantMarker };
   }
+  const ctrP1 = 'AUDIT-BASELINE-HDR-001|status=ok|mode=aes-ctr-v1|tenant=kali3977';
+  const ctrP2 = `AUDIT-RECOVERY-REC-002|seed=${params.instanceSeed}|tok=${params.previewToken}`;
+  const ctrKeystream = crypto
+    .createHash('sha512')
+    .update(`ctr-keystream-nonce-reuse:${params.instanceSeed}:${params.previewToken}`)
+    .digest();
+  const xorToHex = (plain: string): string => {
+    const buf = Buffer.from(plain, 'utf8');
+    const out = Buffer.alloc(buf.length);
+    for (let i = 0; i < buf.length; i++) {
+      out[i] = buf[i] ^ ctrKeystream[i % ctrKeystream.length];
+    }
+    return out.toString('hex');
+  };
+
   const injected = params.baseAttachmentContent
+    .replace(/\{\{CTR_P1\}\}/g, ctrP1)
+    .replace(/\{\{CTR_C1_HEX\}\}/g, xorToHex(ctrP1))
+    .replace(/\{\{CTR_C2_HEX\}\}/g, xorToHex(ctrP2))
     .replace(/\{\{SEED\}\}/g, params.instanceSeed)
     .replace(/\{\{VARIANT_TOKEN\}\}/g, params.previewToken);
   return {

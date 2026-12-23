@@ -207,12 +207,22 @@ export function computeMascotPose(
 // 2. CURATED CYBERSECURITY DISCOVERY CATALOG
 // ============================================================================
 
+export interface CyberDiscoveryExample {
+  label: string;
+  code: string;
+  explanation: string;
+}
+
 export interface CyberDiscoveryItem {
   id: string;
   title: string;
   category: 'Tool' | 'Technology' | 'Cryptography' | 'Defense' | 'Network';
   summary: string;
+  beginnerExplanation: string;
   explanation: string;
+  practicalApplications: readonly string[];
+  keyConcepts: readonly string[];
+  example: CyberDiscoveryExample;
   realWorldImpact: string;
   defenseTakeaway: string;
   relatedSection: NavSection;
@@ -225,12 +235,34 @@ export const CYBER_DISCOVERIES: readonly CyberDiscoveryItem[] = [
     title: 'Wireshark Packet Dissection',
     category: 'Tool',
     summary: 'Inspects live network frames across hundreds of protocols to isolate anomalies and leaks.',
+    beginnerExplanation:
+      'Think of network traffic like postal mail moving through a building. Wireshark opens an authorized copy of those digital envelopes (called packets) so you can read the sender, destination, protocol type, and any unencrypted message inside.',
     explanation:
-      'Wireshark captures raw frames via libpcap/Npcap and decodes every OSI layer from Ethernet headers up to TLS handshakes, DNS queries, and HTTP/2 streams.',
+      'Wireshark captures raw frames via libpcap/Npcap and decodes every OSI layer from Ethernet headers (Layer 2) and IPv4/IPv6 addresses (Layer 3) through TCP/UDP ports (Layer 4) up to DNS queries, TLS handshakes, and HTTP/2 streams (Layer 7). Capture files are saved in PCAP/PCAPNG format for offline forensic review.',
+    practicalApplications: [
+      'Investigating suspicious outbound connections or malware beaconing inside incident response.',
+      'Detecting plaintext credentials, API tokens, or sensitive data sent over unencrypted HTTP, FTP, or Telnet.',
+      'Troubleshooting slow TLS handshakes, dropped TCP packets, retransmissions, and DNS resolution failures.',
+      'Solving Forensics and Network CTF challenges by reconstructing files or sessions with Follow TCP Stream.',
+    ],
+    keyConcepts: [
+      'PCAP / PCAPNG captures',
+      'TCP 3-way handshake (SYN, SYN-ACK, ACK)',
+      'DNS query & response records',
+      'TLS ClientHello / SNI inspection',
+      'HTTP/1.1 & HTTP/2 streams',
+      'Display vs. capture filters',
+    ],
+    example: {
+      label: 'Starter Wireshark display filters',
+      code: 'dns.qry.name contains "example"\ntls.handshake.type == 1\ntcp.flags.syn == 1 && tcp.flags.ack == 0\nhttp.request.method == "POST"',
+      explanation:
+        'Paste any line into the Wireshark filter bar to isolate DNS lookups, TLS ClientHello handshakes, new TCP connection attempts, or HTTP POST form submissions.',
+    },
     realWorldImpact:
       'Incident responders rely on PCAP analysis to reconstruct lateral movement, identify plaintext credential exposure, and trace command-and-control beacons.',
     defenseTakeaway:
-      'Use display filters like dns.qry.name or tls.handshake.type == 1 to pinpoint suspicious outbound sessions quickly during forensics.',
+      'Encrypt internal traffic with TLS 1.3 and filter by dns.qry.name or tls.handshake.type == 1 to pinpoint suspicious outbound sessions quickly during forensics.',
     relatedSection: 'learn-kali',
     relatedActionLabel: 'Practice in Kali CLI',
   },
@@ -239,8 +271,27 @@ export const CYBER_DISCOVERIES: readonly CyberDiscoveryItem[] = [
     title: 'ML-KEM (NIST FIPS 203)',
     category: 'Cryptography',
     summary: 'Module-lattice key encapsulation standardized to protect key exchange against quantum decryption.',
+    beginnerExplanation:
+      'When two computers want a private conversation, they first need to agree on a shared secret lock key. ML-KEM is a newer math method designed so even future quantum computers cannot crack that key agreement.',
     explanation:
       'ML-KEM (formerly CRYSTALS-Kyber) relies on the hardness of Module Learning With Errors (MLWE), allowing two parties to establish a shared secret resistant to Shor’s algorithm.',
+    practicalApplications: [
+      'Protecting long-lived financial, healthcare, and government traffic against future decryption.',
+      'Running hybrid key exchanges alongside X25519 inside TLS 1.3, SSH, and VPN tunnels.',
+      'Auditing cryptographic inventories to prepare organizations for post-quantum migration.',
+    ],
+    keyConcepts: [
+      'Key Encapsulation Mechanism (KEM)',
+      'Module Learning With Errors (MLWE)',
+      'Hybrid TLS (X25519 + ML-KEM-768)',
+      'Harvest now, decrypt later risk',
+    ],
+    example: {
+      label: 'Inspect negotiated TLS group with OpenSSL',
+      code: 'openssl s_client -connect example.com:443 -groups X25519MLKEM768:X25519',
+      explanation:
+        'Requests a hybrid post-quantum key exchange group first and falls back cleanly to classic X25519 if the server does not yet support ML-KEM.',
+    },
     realWorldImpact:
       'Hybrid TLS deployments combine X25519 with ML-KEM-768 today to neutralize "harvest now, decrypt later" collection against long-lived secrets.',
     defenseTakeaway:
@@ -253,8 +304,27 @@ export const CYBER_DISCOVERIES: readonly CyberDiscoveryItem[] = [
     title: 'Nmap Service Fingerprinting',
     category: 'Tool',
     summary: 'Maps open ports, protocol banners, and OS TCP/IP stack quirks across authorized targets.',
+    beginnerExplanation:
+      'Imagine checking which doors and windows are unlocked on a building you have permission to inspect. Nmap knocks on numbered network doors (ports) and notes which software answers.',
     explanation:
       'Nmap sends crafted SYN, ACK, and application-layer probes to determine listening services, version metadata, and misconfigured firewall rules.',
+    practicalApplications: [
+      'Discovering forgotten admin panels or outdated SSH/web servers before attackers find them.',
+      'Verifying that firewall rules actually block internal database ports from external networks.',
+      'Building accurate asset inventories during authorized penetration tests and blue-team audits.',
+    ],
+    keyConcepts: [
+      'TCP/UDP ports & services',
+      'SYN stealth vs. connect scans',
+      'Banner grabbing & version detection',
+      'Authorized scope & rate limiting',
+    ],
+    example: {
+      label: 'Common authorized service scan',
+      code: 'nmap -sV -sC -Pn 127.0.0.1 -p 22,80,443',
+      explanation:
+        'Checks ports 22, 80, and 443 on a local target, detects service versions (-sV), and runs safe default inspection scripts (-sC).',
+    },
     realWorldImpact:
       'Red and blue teams alike run authorized perimeter scans to catch shadow services, outdated SSH daemons, and unintended admin panels before attackers do.',
     defenseTakeaway:
@@ -267,8 +337,27 @@ export const CYBER_DISCOVERIES: readonly CyberDiscoveryItem[] = [
     title: 'eBPF Kernel Observability',
     category: 'Technology',
     summary: 'Runs verified sandboxed bytecode inside the Linux kernel for low-overhead runtime monitoring.',
+    beginnerExplanation:
+      'The Linux kernel is the traffic cop controlling every program on a computer. eBPF lets defenders attach safe, lightweight cameras directly to that traffic cop to spot strange behavior instantly.',
     explanation:
       'Extended Berkeley Packet Filter (eBPF) hooks tracepoints, kprobes, and socket events safely inside the Linux kernel without loading unstable kernel modules.',
+    practicalApplications: [
+      'Detecting container escapes and unexpected shell launches in Kubernetes clusters.',
+      'Capturing high-speed packet drops and socket telemetry without slowing production workloads.',
+      'Tracing file reads and process executions during live incident triage.',
+    ],
+    keyConcepts: [
+      'Linux kernel space vs. user space',
+      'eBPF verifier safety checks',
+      'kprobes & tracepoints',
+      'Syscall monitoring (execve, connect)',
+    ],
+    example: {
+      label: 'Trace new processes with bpftrace',
+      code: "sudo bpftrace -e 'tracepoint:syscalls:sys_enter_execve { printf(\"%s -> %s\\n\", comm, str(args->filename)); }'",
+      explanation:
+        'Prints the parent process name and executable path every time Linux launches a new program—useful for spotting suspicious shell spawns.',
+    },
     realWorldImpact:
       'Modern cloud security tools use eBPF to detect container escapes, unexpected execve syscalls, and covert socket activity in real time.',
     defenseTakeaway:
@@ -281,8 +370,27 @@ export const CYBER_DISCOVERIES: readonly CyberDiscoveryItem[] = [
     title: 'Parameterized SQL Boundaries',
     category: 'Defense',
     summary: 'Separates compiled SQL syntax from untrusted user data so input can never alter query logic.',
+    beginnerExplanation:
+      'Think of a fill-in-the-blank form: the printed sentences are your SQL command, and the user input stays strictly inside the blank box—never allowed to rewrite the form instructions.',
     explanation:
       'Prepared statements transmit the query structure separately from bound parameter values, guaranteeing that quotes or SQL keywords stay inert literals.',
+    practicalApplications: [
+      'Preventing SQL injection login bypasses and unauthorized database reads.',
+      'Hardening search filters, reporting endpoints, and user profile lookups.',
+      'Passing OWASP Top 10 code reviews and automated security audits.',
+    ],
+    keyConcepts: [
+      'SQL Injection (SQLi)',
+      'Prepared statements & bound parameters',
+      'Data vs. control plane separation',
+      'Identifier allowlisting (ORDER BY)',
+    ],
+    example: {
+      label: 'Safe bound query vs. unsafe concatenation',
+      code: '// Safe: parameter is bound separately\ndb.query("SELECT id, name FROM users WHERE email = $1", [email]);\n\n// Unsafe: user text alters SQL syntax\ndb.query("SELECT id, name FROM users WHERE email = \'" + email + "\'");',
+      explanation:
+        'Using $1 placeholders ensures characters like single quotes are searched literally instead of terminating the SQL string.',
+    },
     realWorldImpact:
       'String-concatenated queries remain a leading cause of mass database exfiltration and authentication bypasses in legacy web services.',
     defenseTakeaway:
@@ -295,8 +403,27 @@ export const CYBER_DISCOVERIES: readonly CyberDiscoveryItem[] = [
     title: 'FIDO2 & WebAuthn Passkeys',
     category: 'Technology',
     summary: 'Origin-bound public-key credentials that defeat credential stuffing and real-time phishing proxies.',
+    beginnerExplanation:
+      'Instead of typing a reusable password a fake website can steal, your device signs a one-time math challenge—and refuses to sign if the website address does not match the real service.',
     explanation:
       'During login, the authenticator signs a server challenge bound strictly to the browser’s verified Relying Party origin—meaning lookalike domains never receive a valid signature.',
+    practicalApplications: [
+      'Stopping phishing proxies that trick users into handing over passwords and SMS codes.',
+      'Replacing weak or reused passwords across cloud dashboards and developer accounts.',
+      'Enforcing phishing-resistant MFA for high-privilege administrators.',
+    ],
+    keyConcepts: [
+      'Public-key cryptography',
+      'Origin binding (Relying Party ID)',
+      'Challenge-response authentication',
+      'Phishing-resistant MFA',
+    ],
+    example: {
+      label: 'What the browser checks during login',
+      code: 'rpId: "app.example.com"\norigin: "https://app.example.com"  // ✅ Match\norigin: "https://app-example.co"   // ❌ Rejected by hardware key',
+      explanation:
+        'Because the browser verifies the exact domain before asking your authenticator to sign, lookalike phishing sites cannot replay the response.',
+    },
     realWorldImpact:
       'Organizations adopting phishing-resistant MFA eliminate attacker-in-the-middle session hijacking campaigns that easily bypass SMS and TOTP codes.',
     defenseTakeaway:
@@ -309,8 +436,27 @@ export const CYBER_DISCOVERIES: readonly CyberDiscoveryItem[] = [
     title: 'Intercepting Web Proxies',
     category: 'Tool',
     summary: 'Inspects and replays HTTP/S requests to uncover broken access controls and logic flaws.',
+    beginnerExplanation:
+      'An intercepting proxy acts like a magnifying glass between your browser and a website, letting you pause, read, and safely test the exact web requests your clicks send.',
     explanation:
       'Tools like Burp Suite sit between browser and server, exposing API parameters, cookies, CORS headers, and authorization tokens for systematic security testing.',
+    practicalApplications: [
+      'Testing whether User A can access User B’s records (IDOR / broken object-level auth).',
+      'Inspecting session cookies for HttpOnly, Secure, and SameSite security flags.',
+      'Debugging complex OAuth, CSRF, and REST API request flows in authorized assessments.',
+    ],
+    keyConcepts: [
+      'HTTP request & response headers',
+      'Cookies, JWTs & session tokens',
+      'IDOR & broken access control',
+      'Repeater & request replay',
+    ],
+    example: {
+      label: 'Spot a missing authorization check',
+      code: 'GET /api/invoices/1042 HTTP/1.1\nAuthorization: Bearer <userA_token>\n// Test changing 1042 -> 1043 (must return 403 Forbidden)',
+      explanation:
+        'Replaying a request with another user’s object ID verifies whether the server enforces ownership instead of hiding links in the UI.',
+    },
     realWorldImpact:
       'IDOR and broken object-level authorization bugs rarely appear in automated scanners but surface immediately during structured request replay.',
     defenseTakeaway:
@@ -323,8 +469,27 @@ export const CYBER_DISCOVERIES: readonly CyberDiscoveryItem[] = [
     title: 'Zero Trust Micro-Segmentation',
     category: 'Defense',
     summary: 'Verifies workload identity and least-privilege policy on every hop instead of trusting a flat LAN.',
+    beginnerExplanation:
+      'Traditional office networks worked like a castle: once inside the wall, you could walk into any room. Zero Trust checks a badge at every single door so one mistake stays contained.',
     explanation:
       'Zero Trust eliminates implicit network trust by authenticating every user, device, and service via mutual TLS and short-lived scoped tokens.',
+    practicalApplications: [
+      'Containing ransomware so an infected laptop cannot directly reach production databases.',
+      'Protecting internal microservices with mutually authenticated TLS (mTLS).',
+      'Replacing long-lived shared passwords with short-lived, identity-scoped access tokens.',
+    ],
+    keyConcepts: [
+      'Least privilege access',
+      'Mutual TLS (mTLS)',
+      'East-west micro-segmentation',
+      'Short-lived identity tokens',
+    ],
+    example: {
+      label: 'Example least-privilege service policy',
+      code: 'allow:\n  from: service/checkout-api\n  to: service/payments-db\n  port: 5432\n  auth: mTLS (SPIFFE verified)\ndeny: all other lateral traffic',
+      explanation:
+        'Only the verified checkout service may talk to the payments database on port 5432—blocking compromised unrelated hosts.',
+    },
     realWorldImpact:
       'When a single phishing link compromises one endpoint, strict east-west segmentation prevents ransomware from traversing internal subnets.',
     defenseTakeaway:
@@ -337,8 +502,27 @@ export const CYBER_DISCOVERIES: readonly CyberDiscoveryItem[] = [
     title: 'BGP RPKI Route Validation',
     category: 'Network',
     summary: 'Uses cryptographic Route Origin Authorizations to prevent accidental or malicious IP hijacks.',
+    beginnerExplanation:
+      'The internet relies on networks sharing directions to each other. RPKI adds a signed permission slip confirming which network is genuinely allowed to claim a block of IP addresses.',
     explanation:
       'Resource Public Key Infrastructure (RPKI) allows network operators to sign which Autonomous Systems are authorized to announce specific IP prefixes.',
+    practicalApplications: [
+      'Preventing accidental routing typos that knock major websites offline worldwide.',
+      'Defending internet traffic against hostile BGP prefix hijacks and interception.',
+      'Auditing Autonomous System (AS) routing policies at ISPs and cloud providers.',
+    ],
+    keyConcepts: [
+      'Autonomous Systems (AS)',
+      'BGP route announcements',
+      'Route Origin Authorization (ROA)',
+      'Route Origin Validation (ROV)',
+    ],
+    example: {
+      label: 'Sample ROA policy meaning',
+      code: 'prefix: 198.51.100.0/24\nmaxLength: 24\noriginAS: AS64512',
+      explanation:
+        'Cryptographically states that only Autonomous System AS64512 may announce the exact /24 prefix—other announcers fail validation.',
+    },
     realWorldImpact:
       'Without Route Origin Validation, misconfigured or hostile BGP announcements can silently redirect global internet traffic through unauthorized networks.',
     defenseTakeaway:
@@ -351,8 +535,27 @@ export const CYBER_DISCOVERIES: readonly CyberDiscoveryItem[] = [
     title: 'TLS 1.3 Forward Secrecy',
     category: 'Cryptography',
     summary: 'Generates ephemeral per-session keys so compromising a server certificate cannot decrypt past traffic.',
+    beginnerExplanation:
+      'Instead of reusing the same master lock key every day, Forward Secrecy creates a fresh disposable key for every visit and throws it away afterward—so recorded traffic stays locked forever.',
     explanation:
       'TLS 1.3 removes legacy static RSA key transport and mandates ephemeral Diffie-Hellman (ECDHE) handshakes, shrinking latency to 1-RTT while hardening privacy.',
+    practicalApplications: [
+      'Hardening public websites and APIs to achieve faster, safer HTTPS connections.',
+      'Ensuring stolen server private keys cannot retroactively unlock archived packet captures.',
+      'Eliminating outdated weak ciphers and downgrade risks from legacy TLS 1.0/1.1.',
+    ],
+    keyConcepts: [
+      'Perfect Forward Secrecy (PFS)',
+      'Ephemeral Diffie-Hellman (ECDHE)',
+      '1-RTT handshake',
+      'AEAD ciphers (AES-GCM, ChaCha20)',
+    ],
+    example: {
+      label: 'Verify TLS 1.3 negotiation',
+      code: 'curl -Iv --tlsv1.3 https://example.com',
+      explanation:
+        'Checks whether a server successfully negotiates TLS 1.3 and inspects its response headers such as Strict-Transport-Security (HSTS).',
+    },
     realWorldImpact:
       'Even if an attacker later steals a web server’s private TLS key, previously recorded ciphertext remains unrecoverable without ephemeral session secrets.',
     defenseTakeaway:

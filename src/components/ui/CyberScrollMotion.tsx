@@ -105,10 +105,10 @@ interface ScrollProgressBarProps {
 }
 
 const TONE_FILL_CLASSES: Record<NonNullable<ScrollProgressBarProps['tone']>, string> = {
-  accent: 'bg-emerald-600 dark:bg-kali-accent',
-  emerald: 'bg-emerald-600 dark:bg-kali-accent',
-  amber: 'bg-amber-500 dark:bg-amber-400',
-  violet: 'bg-violet-500 dark:bg-violet-400',
+  accent: 'bg-kali-accent',
+  emerald: 'bg-kali-accent',
+  amber: 'bg-kali-text',
+  violet: 'bg-kali-accent',
 };
 
 /**
@@ -174,10 +174,10 @@ export const ScrollProgressBar: React.FC<ScrollProgressBarProps> = ({
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={Math.round(safePercent)}
-      className={`w-full overflow-hidden rounded-full bg-slate-200/80 dark:bg-slate-800/90 ${heightClass} ${className}`.trim()}
+      className={`w-full overflow-hidden rounded-none bg-kali-border ${heightClass} ${className}`.trim()}
     >
       <div
-        className={`h-full w-full origin-left rounded-full ${TONE_FILL_CLASSES[tone]} ${
+        className={`h-full w-full origin-left rounded-none ${TONE_FILL_CLASSES[tone]} ${
           animate ? 'transition-transform duration-700 ease-out will-change-transform' : ''
         }`}
         style={{ transform: `scaleX(${scale})` }}

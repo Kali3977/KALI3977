@@ -52,6 +52,7 @@ export interface CtfChallengeSummary {
   category: string;
   normalizedCategory?: string;
   difficulty: string;
+  estimatedMinutes?: number;
   description: string;
   currentPoints: number;
   netPotentialPoints?: number;

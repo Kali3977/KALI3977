@@ -10,17 +10,64 @@ import {
 
 let ensurePromise: Promise<void> | null = null;
 let tablesReady = false;
+let ddlPermissionWarningLogged = false;
 
 /**
- * Safely provisions strictly additive CTF ecosystem tables without modifying or
- * deleting any existing tables, user accounts, challenges, or AI Mentor tables.
+ * Identifies PostgreSQL errors where optional additive tables are absent (42P01)
+ * or the runtime role lacks DDL permission (42501).
+ */
+export function isOptionalTableMissingError(err: unknown, depth = 0): boolean {
+  if (!err || depth > 4 || typeof err !== 'object') return false;
+  const rec = err as { code?: unknown; message?: unknown; cause?: unknown };
+  if (rec.code === '42P01' || rec.code === '42501') {
+    return true;
+  }
+  if (
+    typeof rec.message === 'string' &&
+    /relation "ctf_(?:guide_|challenge_|ai_benchmark_)[^"]*" does not exist|permission denied for schema public/i.test(
+      rec.message,
+    )
+  ) {
+    return true;
+  }
+  if (rec.cause && isOptionalTableMissingError(rec.cause, depth + 1)) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Verifies that the strictly additive CTF ecosystem tables exist.
+ *
+ * Uses a fast read-only probe first so least-privilege runtime roles
+ * (e.g. ai_studio_app_user / kali3977_app without CREATE privilege on schema public)
+ * never trigger HTTP 500 `permission denied for schema public` errors.
  */
 export async function ensureCtfEcosystemTables(): Promise<void> {
   if (tablesReady) return;
   if (ensurePromise) return ensurePromise;
 
   ensurePromise = withDbRetry(async () => {
-    await db.execute(sql`
+    try {
+      await db.execute(sql`SELECT 1 FROM ctf_challenge_definitions LIMIT 0`);
+      await db.execute(sql`SELECT 1 FROM ctf_challenge_instances LIMIT 0`);
+      await db.execute(sql`SELECT 1 FROM ctf_challenge_stage_progress LIMIT 0`);
+      await db.execute(sql`SELECT 1 FROM ctf_challenge_evidence_submissions LIMIT 0`);
+      await db.execute(sql`SELECT 1 FROM ctf_challenge_mastery LIMIT 0`);
+      await db.execute(sql`SELECT 1 FROM ctf_guide_usage_logs LIMIT 0`);
+      await db.execute(sql`SELECT 1 FROM ctf_ai_benchmark_runs LIMIT 0`);
+      await db.execute(sql`SELECT 1 FROM ctf_ai_benchmark_assessments LIMIT 0`);
+      tablesReady = true;
+      return;
+    } catch (probeErr) {
+      if (!isOptionalTableMissingError(probeErr)) {
+        throw probeErr;
+      }
+      // Fall through and attempt additive DDL only if tables are missing and caller has privileges.
+    }
+
+    try {
+      await db.execute(sql`
       CREATE TABLE IF NOT EXISTS ctf_guide_usage_logs (
         id serial PRIMARY KEY,
         user_id integer NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -159,7 +206,19 @@ export async function ensureCtfEcosystemTables(): Promise<void> {
       );
     `);
 
-    tablesReady = true;
+      tablesReady = true;
+    } catch (ddlErr) {
+      if (isOptionalTableMissingError(ddlErr)) {
+        if (!ddlPermissionWarningLogged) {
+          ddlPermissionWarningLogged = true;
+          console.warn(
+            '[CTF Ecosystem] Additive tables unavailable or runtime role lacks CREATE privilege; run schema migration with admin role.',
+          );
+        }
+        return;
+      }
+      throw ddlErr;
+    }
   }, { label: 'ensure_ctf_ecosystem_tables' }).finally(() => {
     ensurePromise = null;
   });

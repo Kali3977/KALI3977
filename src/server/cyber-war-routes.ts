@@ -1677,7 +1677,8 @@ export function createCyberWarRouter(): Router {
 
     const now = new Date();
     const savedResult = await db.transaction(async (tx) => {
-      await tx.execute(sql`SELECT pg_advisory_xact_lock(${competitionId}, ${u.id * 10000 + challengeId})`);
+      const lockKey2 = ((Math.imul(u.id, 2654435761) ^ Math.imul(challengeId, 2246822519)) | 0);
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(${competitionId}, ${lockKey2})`);
       let [inst] = await tx
         .select()
         .from(participantChallengeInstances)
@@ -2286,8 +2287,9 @@ export function createCyberWarRouter(): Router {
     const suspicionScore = suspicious.isSuspicious ? 60 : rate.remaining <= 2 ? 25 : 0;
 
     const txResult = await db.transaction(async (tx) => {
-      // Serialize concurrent/reconnected submissions for the same (competition, user, challenge) to guarantee idempotency
-      await tx.execute(sql`SELECT pg_advisory_xact_lock(${competitionId}, ${u.id * 10000 + challengeId})`);
+      // Serialize concurrent/reconnected submissions for the same (competition, user, challenge) safely within int32 bounds
+      const lockKey2 = ((Math.imul(u.id, 2654435761) ^ Math.imul(challengeId, 2246822519)) | 0);
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(${competitionId}, ${lockKey2})`);
 
       let [inst] = await tx
         .select()

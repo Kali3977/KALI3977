@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion, useScroll, useSpring } from 'motion/react';
+import { motion, useScroll, useSpring } from 'motion/react';
 import {
   ArrowRight,
   Calendar,
@@ -117,11 +117,11 @@ const CyberStoryCanvas: React.FC<{
     const readThemeTokens = () => {
       isDark = document.documentElement.classList.contains('dark');
       const cs = getComputedStyle(document.documentElement);
-      accentColor = cs.getPropertyValue('--kali-accent').trim() || (isDark ? '#5cb88a' : '#059669');
-      secondaryColor = cs.getPropertyValue('--kali-secondary').trim() || (isDark ? '#38bdf8' : '#0891b2');
-      borderColor = cs.getPropertyValue('--kali-border-strong').trim() || (isDark ? '#31423a' : '#cbd5e1');
-      mutedColor = cs.getPropertyValue('--kali-muted').trim() || (isDark ? '#94a89e' : '#475569');
-      surfaceColor = cs.getPropertyValue('--kali-surface').trim() || (isDark ? '#141b18' : '#ffffff');
+      accentColor = cs.getPropertyValue('--kali-accent').trim() || (isDark ? '#4bc99a' : '#0c7c5f');
+      secondaryColor = cs.getPropertyValue('--kali-secondary').trim() || (isDark ? '#7aa2b8' : '#355f73');
+      borderColor = cs.getPropertyValue('--kali-border-strong').trim() || (isDark ? '#363a3e' : '#c8cac3');
+      mutedColor = cs.getPropertyValue('--kali-muted').trim() || (isDark ? '#98a09d' : '#555956');
+      surfaceColor = cs.getPropertyValue('--kali-surface').trim() || (isDark ? '#151718' : '#ffffff');
     };
     readThemeTokens();
 
@@ -290,7 +290,7 @@ const CyberStoryCanvas: React.FC<{
 
         // Clean technical label
         ctx.fillStyle = mutedColor;
-        ctx.font = '500 10px "JetBrains Mono", monospace';
+        ctx.font = '500 10px "IBM Plex Mono", monospace';
         ctx.textAlign = 'center';
         ctx.fillText(pt.label, pt.x, pt.y + outerR + 14);
         ctx.restore();
@@ -300,14 +300,14 @@ const CyberStoryCanvas: React.FC<{
       ctx.save();
       ctx.fillStyle = mutedColor;
       ctx.globalAlpha = 0.72;
-      ctx.font = '500 10px "JetBrains Mono", monospace';
+      ctx.font = '500 10px "IBM Plex Mono", monospace';
       ctx.textAlign = 'left';
       const phaseLabel =
         state.chapterIndex === 0
-          ? 'PHASE 01 · TOPOLOGY DISCOVERY'
+          ? 'Phase 01 · Topology discovery'
           : state.chapterIndex === 1
-            ? 'PHASE 02 · SURFACE INSPECTION'
-            : 'PHASE 03 · DEFENSIVE LOCK';
+            ? 'Phase 02 · Surface inspection'
+            : 'Phase 03 · Defensive lock';
       ctx.fillText(phaseLabel, 14, height - 14);
       ctx.textAlign = 'right';
       ctx.fillText(`${Math.round(state.progress * 100)}%`, width - 14, height - 14);
@@ -376,7 +376,7 @@ const CyberStoryCanvas: React.FC<{
     <div
       ref={hostRef}
       data-testid="cyber-story-canvas-host"
-      className="relative h-[260px] sm:h-[310px] lg:h-[360px] w-full overflow-hidden rounded-xl border border-slate-200 dark:border-kali-border bg-slate-50/90 dark:bg-kali-inset/85"
+      className="relative h-[260px] sm:h-[310px] lg:h-[360px] w-full overflow-hidden rounded-[2px] border border-kali-border bg-kali-inset"
     >
       <canvas ref={canvasRef} className="block h-full w-full" aria-hidden="true" />
     </div>
@@ -405,6 +405,7 @@ export const CyberScrollStory: React.FC<CyberScrollStoryProps> = ({
   const { isFeatureEnabled, reducedMotion } = useFeatureControls();
   const trackRef = useRef<HTMLDivElement | null>(null);
   const progressRef = useRef<number>(0.14);
+  const manualJumpUntilRef = useRef<number>(0);
   const [activeChapter, setActiveChapter] = useState<0 | 1 | 2>(0);
   const [isDesktop, setIsDesktop] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 1024 : true,
@@ -431,17 +432,22 @@ export const CyberScrollStory: React.FC<CyberScrollStoryProps> = ({
   useEffect(() => {
     if (!enableScrollPin) {
       progressRef.current = CHAPTER_META[activeChapter].targetProgress;
-      return;
     }
+  }, [enableScrollPin, activeChapter]);
+
+  useEffect(() => {
+    if (!enableScrollPin) return;
     const unsub = smoothProgress.on('change', (val) => {
+      if (Date.now() < manualJumpUntilRef.current) return;
       progressRef.current = val;
       const next = computeStoryStage(val).chapterIndex;
       setActiveChapter((prev) => (prev === next ? prev : next));
     });
     return () => unsub();
-  }, [enableScrollPin, smoothProgress, activeChapter]);
+  }, [enableScrollPin, smoothProgress]);
 
   const jumpToChapter = (idx: 0 | 1 | 2) => {
+    manualJumpUntilRef.current = Date.now() + 950;
     setActiveChapter(idx);
     progressRef.current = CHAPTER_META[idx].targetProgress;
     if (enableScrollPin && trackRef.current) {
@@ -464,17 +470,17 @@ export const CyberScrollStory: React.FC<CyberScrollStoryProps> = ({
       <div
         className={
           enableScrollPin
-            ? 'lg:sticky lg:top-20 rounded-2xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-6 sm:p-8 shadow-sm'
-            : 'rounded-2xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-6 sm:p-8 shadow-sm'
+            ? 'lg:sticky lg:top-20 border border-kali-border bg-kali-surface p-6 sm:p-8'
+            : 'border border-kali-border bg-kali-surface p-6 sm:p-8'
         }
       >
         {/* Top chapter rail with scroll-scrubbed progress hairline */}
-        <div className="relative flex flex-wrap items-center justify-between gap-4 pb-6 mb-6 border-b border-slate-200/80 dark:border-kali-border">
-          <div className="space-y-0.5">
-            <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-emerald-700 dark:text-kali-accent">
-              Scroll-Driven Operations
+        <div className="relative flex flex-wrap items-end justify-between gap-4 pb-5 mb-7 border-b border-kali-border">
+          <div className="space-y-1">
+            <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-kali-accent font-medium">
+              Interactive Workflow
             </p>
-            <h2 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+            <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-[-0.03em] text-kali-text leading-tight">
               From Recon to Mastery
             </h2>
           </div>
@@ -482,7 +488,7 @@ export const CyberScrollStory: React.FC<CyberScrollStoryProps> = ({
           <div
             role="tablist"
             aria-label="Cybersecurity workflow stages"
-            className="flex flex-wrap items-center gap-1.5"
+            className="flex flex-wrap items-center gap-1"
           >
             {CHAPTER_META.map((ch, idx) => {
               const isActive = activeChapter === idx;
@@ -494,13 +500,13 @@ export const CyberScrollStory: React.FC<CyberScrollStoryProps> = ({
                   aria-selected={isActive}
                   data-testid={`story-tab-${ch.id}`}
                   onClick={() => jumpToChapter(idx as 0 | 1 | 2)}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                  className={`inline-flex items-center gap-1.5 rounded-[2px] border px-3 py-1.5 font-mono text-[11px] uppercase tracking-[0.06em] transition-colors whitespace-nowrap cursor-pointer ${
                     isActive
-                      ? 'bg-emerald-600 text-white dark:bg-kali-accent dark:text-kali-accent-ink font-semibold'
-                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200/80 dark:bg-kali-elevated dark:text-slate-300 dark:hover:bg-kali-border'
+                      ? 'border-kali-accent bg-kali-accent text-kali-accent-ink font-semibold'
+                      : 'border-kali-border bg-kali-bg text-kali-muted hover:text-kali-text hover:border-kali-border-strong'
                   }`}
                 >
-                  <span className="font-mono text-[10px] opacity-80">{ch.num}</span>
+                  <span className="text-[10px] opacity-80">{ch.num}</span>
                   <span>{ch.label}</span>
                 </button>
               );
@@ -514,11 +520,11 @@ export const CyberScrollStory: React.FC<CyberScrollStoryProps> = ({
             {enableScrollPin ? (
               <motion.div
                 style={{ scaleX: smoothProgress }}
-                className="h-full w-full origin-left bg-emerald-600 dark:bg-kali-accent"
+                className="h-full w-full origin-left bg-kali-accent"
               />
             ) : (
               <div
-                className="h-full origin-left bg-emerald-600 dark:bg-kali-accent transition-all duration-300"
+                className="h-full origin-left bg-kali-accent transition-all duration-300"
                 style={{ width: `${((activeChapter + 1) / CHAPTER_META.length) * 100}%` }}
               />
             )}
@@ -537,15 +543,13 @@ export const CyberScrollStory: React.FC<CyberScrollStoryProps> = ({
 
           {/* Right 6 cols: Synchronized Real Platform Content */}
           <div className="lg:col-span-6 min-h-[290px] flex flex-col justify-center">
-            <AnimatePresence mode="wait">
               {activeChapter === 0 && (
                 <motion.div
                   key="chapter-recon"
                   data-testid="story-panel-recon"
-                  initial={reducedMotion ? false : { opacity: 0, y: 12 }}
+                  initial={reducedMotion ? false : { opacity: 0.92, y: 6 }}
                   animate={{ opacity: 1, y: 0 }}
-                  exit={reducedMotion ? undefined : { opacity: 0, y: -10 }}
-                  transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+                  transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
                   className="space-y-4"
                 >
                   {featuredActivity?.kind === 'competition' ? (() => {
@@ -556,8 +560,8 @@ export const CyberScrollStory: React.FC<CyberScrollStoryProps> = ({
                       : formatCompetitionCountdown(comp.startsAt, nowMs);
                     return (
                       <>
-                        <div className="flex flex-wrap items-center gap-2 font-mono text-xs text-slate-500 dark:text-slate-400">
-                          <span className="font-semibold text-emerald-700 dark:text-kali-accent uppercase tracking-wider">
+                        <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-kali-muted">
+                          <span className="font-semibold text-kali-accent uppercase tracking-[0.08em]">
                             {featuredActivity.badge}
                           </span>
                           <span aria-hidden="true">·</span>
@@ -565,49 +569,49 @@ export const CyberScrollStory: React.FC<CyberScrollStoryProps> = ({
                           <span aria-hidden="true">·</span>
                           <span>{comp.registrationStatus}</span>
                         </div>
-                        <h3 className="font-display text-2xl font-bold text-slate-900 dark:text-white leading-snug">
+                        <h3 className="font-display text-2xl sm:text-[1.75rem] font-bold tracking-[-0.025em] text-kali-text leading-tight">
                           {comp.name}
                         </h3>
                         {comp.description && (
-                          <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed line-clamp-3">
+                          <p className="text-sm text-kali-muted leading-relaxed line-clamp-3">
                             {comp.description}
                           </p>
                         )}
-                        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 font-mono text-xs text-slate-600 dark:text-slate-300 tabular-nums">
+                        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 font-mono text-xs text-kali-muted tabular-nums">
                           {countdown ? (
-                            <span className="inline-flex items-center gap-1.5 text-emerald-700 dark:text-kali-accent font-semibold">
+                            <span className="inline-flex items-center gap-1.5 text-kali-accent font-semibold">
                               <Clock className="h-3.5 w-3.5" />
                               {isLive ? `Ends in ${countdown}` : `Starts in ${countdown}`}
                             </span>
                           ) : (
                             <span className="inline-flex items-center gap-1.5">
-                              <Calendar className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
+                              <Calendar className="h-3.5 w-3.5" />
                               {formatShortDate(comp.startsAt)}
                             </span>
                           )}
                           {comp.capacityLabel && (
                             <span className="inline-flex items-center gap-1.5">
-                              <Users className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
+                              <Users className="h-3.5 w-3.5" />
                               {comp.capacityLabel}
                             </span>
                           )}
                         </div>
-                        <div className="flex flex-wrap items-center gap-3 pt-2">
+                        <div className="flex flex-wrap items-center gap-2.5 pt-2">
                           <MagneticButton
                             type="button"
                             onClick={() => onOpenCompetition(comp, comp.kind === 'solo' ? 'solo' : 'brackets')}
-                            className="inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-600 dark:bg-kali-accent px-4 py-2.5 text-sm font-semibold text-white dark:text-kali-accent-ink hover:bg-emerald-700 dark:hover:bg-kali-accent-hover whitespace-nowrap min-h-[42px]"
+                            className="inline-flex items-center justify-center gap-2 rounded-[2px] bg-kali-accent px-5 py-2.5 font-mono text-[11px] font-semibold uppercase tracking-[0.06em] text-kali-accent-ink hover:bg-kali-accent-hover whitespace-nowrap min-h-[42px] cursor-pointer"
                           >
-                            <Trophy className="h-4 w-4 shrink-0" />
+                            <Trophy className="h-3.5 w-3.5 shrink-0" />
                             {comp.isRegistered ? 'Enter Competition' : 'Join Competition'}
                           </MagneticButton>
                           <button
                             type="button"
                             onClick={() => onOpenCompetition(undefined, 'hub')}
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-elevated px-4 py-2.5 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-kali-border transition-colors whitespace-nowrap min-h-[42px]"
+                            className="inline-flex items-center gap-1.5 rounded-[2px] border border-kali-border-strong bg-kali-bg px-4 py-2.5 font-mono text-[11px] font-semibold uppercase tracking-[0.06em] text-kali-text hover:bg-kali-elevated transition-colors whitespace-nowrap min-h-[42px] cursor-pointer"
                           >
                             All Competitions
-                            <ArrowRight className="h-4 w-4" />
+                            <ArrowRight className="h-3.5 w-3.5" />
                           </button>
                         </div>
                       </>
@@ -619,8 +623,8 @@ export const CyberScrollStory: React.FC<CyberScrollStoryProps> = ({
                     const xpReward = ch.netPotentialPoints ?? ch.currentPoints;
                     return (
                       <>
-                        <div className="flex flex-wrap items-center gap-2 font-mono text-xs text-slate-500 dark:text-slate-400">
-                          <span className="font-semibold text-emerald-700 dark:text-kali-accent uppercase tracking-wider">
+                        <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-kali-muted">
+                          <span className="font-semibold text-kali-accent uppercase tracking-[0.08em]">
                             {featuredActivity.badge}
                           </span>
                           <span aria-hidden="true">·</span>
@@ -628,55 +632,55 @@ export const CyberScrollStory: React.FC<CyberScrollStoryProps> = ({
                           <span aria-hidden="true">·</span>
                           <span>{tier}</span>
                           <span aria-hidden="true">·</span>
-                          <span className="font-semibold text-emerald-700 dark:text-kali-accent tabular-nums">
+                          <span className="font-semibold text-kali-accent tabular-nums">
                             +{xpReward} XP
                           </span>
                         </div>
-                        <h3 className="font-display text-2xl font-bold text-slate-900 dark:text-white leading-snug">
+                        <h3 className="font-display text-2xl sm:text-[1.75rem] font-bold tracking-[-0.025em] text-kali-text leading-tight">
                           {ch.title}
                         </h3>
-                        <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed line-clamp-3">
+                        <p className="text-sm text-kali-muted leading-relaxed line-clamp-3">
                           {formatChallengePreview(ch.description)}
                         </p>
-                        <div className="flex flex-wrap items-center gap-3 pt-2">
+                        <div className="flex flex-wrap items-center gap-2.5 pt-2">
                           <MagneticButton
                             type="button"
                             onClick={() => onOpenChallenge(ch.id)}
-                            className="inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-600 dark:bg-kali-accent px-4 py-2.5 text-sm font-semibold text-white dark:text-kali-accent-ink hover:bg-emerald-700 dark:hover:bg-kali-accent-hover whitespace-nowrap min-h-[42px]"
+                            className="inline-flex items-center justify-center gap-2 rounded-[2px] bg-kali-accent px-5 py-2.5 font-mono text-[11px] font-semibold uppercase tracking-[0.06em] text-kali-accent-ink hover:bg-kali-accent-hover whitespace-nowrap min-h-[42px] cursor-pointer"
                           >
-                            <Play className="h-4 w-4 shrink-0" />
+                            <Play className="h-3.5 w-3.5 shrink-0" />
                             Solve Challenge
                           </MagneticButton>
                           <button
                             type="button"
                             onClick={() => onOpenCompetition(undefined, 'hub')}
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-elevated px-4 py-2.5 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-kali-border transition-colors whitespace-nowrap min-h-[42px]"
+                            className="inline-flex items-center gap-1.5 rounded-[2px] border border-kali-border-strong bg-kali-bg px-4 py-2.5 font-mono text-[11px] font-semibold uppercase tracking-[0.06em] text-kali-text hover:bg-kali-elevated transition-colors whitespace-nowrap min-h-[42px] cursor-pointer"
                           >
                             Competitions Hub
-                            <ArrowRight className="h-4 w-4" />
+                            <ArrowRight className="h-3.5 w-3.5" />
                           </button>
                         </div>
                       </>
                     );
                   })() : (
                     <>
-                      <p className="font-mono text-xs uppercase tracking-wider text-emerald-700 dark:text-kali-accent">
+                      <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-kali-accent">
                         Live Cyber Arena
                       </p>
-                      <h3 className="font-display text-2xl font-bold text-slate-900 dark:text-white">
+                      <h3 className="font-display text-2xl sm:text-[1.75rem] font-bold tracking-[-0.025em] text-kali-text">
                         Real Capture The Flag &amp; Tournaments
                       </h3>
-                      <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                      <p className="text-sm text-kali-muted leading-relaxed">
                         Test reconnaissance, packet inspection, and exploit development against real scored targets.
                       </p>
                       <div className="pt-2">
                         <MagneticButton
                           type="button"
                           onClick={() => onNavigate('ctf')}
-                          className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 dark:bg-kali-accent px-4 py-2.5 text-sm font-semibold text-white dark:text-kali-accent-ink hover:bg-emerald-700 dark:hover:bg-kali-accent-hover"
+                          className="inline-flex items-center gap-2 rounded-[2px] bg-kali-accent px-5 py-2.5 font-mono text-[11px] font-semibold uppercase tracking-[0.06em] text-kali-accent-ink hover:bg-kali-accent-hover cursor-pointer"
                         >
                           Open CTF Board
-                          <ArrowRight className="h-4 w-4" />
+                          <ArrowRight className="h-3.5 w-3.5" />
                         </MagneticButton>
                       </div>
                     </>
@@ -688,50 +692,49 @@ export const CyberScrollStory: React.FC<CyberScrollStoryProps> = ({
                 <motion.div
                   key="chapter-labs"
                   data-testid="story-panel-labs"
-                  initial={reducedMotion ? false : { opacity: 0, y: 12 }}
+                  initial={reducedMotion ? false : { opacity: 0.92, y: 6 }}
                   animate={{ opacity: 1, y: 0 }}
-                  exit={reducedMotion ? undefined : { opacity: 0, y: -10 }}
-                  transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+                  transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
                   className="space-y-4"
                 >
                   <div className="space-y-1">
-                    <p className="font-mono text-xs uppercase tracking-wider text-emerald-700 dark:text-kali-accent">
+                    <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-kali-accent">
                       Hands-on Environments
                     </p>
-                    <h3 className="font-display text-2xl font-bold text-slate-900 dark:text-white">
+                    <h3 className="font-display text-2xl sm:text-[1.75rem] font-bold tracking-[-0.025em] text-kali-text">
                       Interactive Labs &amp; Kali Terminal
                     </h3>
-                    <p className="text-sm text-slate-600 dark:text-slate-300">
+                    <p className="text-sm text-kali-muted">
                       Run guided security triage and Linux exercises directly inside your workspace.
                     </p>
                   </div>
 
                   {highlightedLabs.length > 0 && (
-                    <div className="divide-y divide-slate-200/80 dark:divide-kali-border rounded-xl border border-slate-200 dark:border-kali-border bg-slate-50/70 dark:bg-kali-inset/70">
+                    <div className="divide-y divide-kali-border border-y border-kali-border">
                       {highlightedLabs.slice(0, 2).map((lab) => (
                         <button
                           key={lab.id}
                           type="button"
                           onClick={() => onNavigate('labs')}
-                          className="group flex w-full items-center justify-between gap-3 p-3.5 text-left hover:bg-white dark:hover:bg-kali-elevated/60 transition-colors first:rounded-t-xl last:rounded-b-xl"
+                          className="group flex w-full items-center justify-between gap-3 py-3.5 text-left hover:text-kali-accent transition-colors cursor-pointer"
                         >
                           <div className="min-w-0 space-y-0.5">
-                            <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
-                              <span className="font-semibold text-slate-800 dark:text-slate-200">
+                            <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-kali-muted">
+                              <span className="font-medium text-kali-text">
                                 {lab.category}
                               </span>
                               <span aria-hidden="true">·</span>
                               <span>{lab.difficulty}</span>
                               <span aria-hidden="true">·</span>
-                              <span className="text-emerald-700 dark:text-kali-accent font-medium">
+                              <span className="text-kali-accent font-medium">
                                 {lab.envStatus.label}
                               </span>
                             </div>
-                            <div className="font-display text-sm font-semibold text-slate-900 dark:text-white truncate group-hover:text-emerald-700 dark:group-hover:text-kali-accent transition-colors">
+                            <div className="font-display text-sm font-semibold text-kali-text truncate group-hover:text-kali-accent transition-colors">
                               {lab.title}
                             </div>
                           </div>
-                          <span className="font-mono text-xs font-semibold text-emerald-700 dark:text-kali-accent shrink-0 tabular-nums">
+                          <span className="font-mono text-xs font-medium text-kali-accent shrink-0 tabular-nums">
                             +{lab.xpReward} XP
                           </span>
                         </button>
@@ -739,21 +742,21 @@ export const CyberScrollStory: React.FC<CyberScrollStoryProps> = ({
                     </div>
                   )}
 
-                  <div className="flex flex-wrap items-center gap-3 pt-1">
+                  <div className="flex flex-wrap items-center gap-2.5 pt-1">
                     <MagneticButton
                       type="button"
                       onClick={() => onNavigate('labs')}
-                      className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 dark:bg-kali-accent px-4 py-2.5 text-sm font-semibold text-white dark:text-kali-accent-ink hover:bg-emerald-700 dark:hover:bg-kali-accent-hover whitespace-nowrap min-h-[42px]"
+                      className="inline-flex items-center gap-2 rounded-[2px] bg-kali-accent px-5 py-2.5 font-mono text-[11px] font-semibold uppercase tracking-[0.06em] text-kali-accent-ink hover:bg-kali-accent-hover whitespace-nowrap min-h-[42px] cursor-pointer"
                     >
-                      <FlaskConical className="h-4 w-4 shrink-0" />
+                      <FlaskConical className="h-3.5 w-3.5 shrink-0" />
                       Browse Practice Labs
                     </MagneticButton>
                     <button
                       type="button"
                       onClick={onOpenTerminal}
-                      className="inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-elevated px-4 py-2.5 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-kali-border transition-colors whitespace-nowrap min-h-[42px]"
+                      className="inline-flex items-center gap-2 rounded-[2px] border border-kali-border-strong bg-kali-bg px-4 py-2.5 font-mono text-[11px] font-semibold uppercase tracking-[0.06em] text-kali-text hover:bg-kali-elevated transition-colors whitespace-nowrap min-h-[42px] cursor-pointer"
                     >
-                      <Terminal className="h-4 w-4 text-emerald-600 dark:text-kali-accent shrink-0" />
+                      <Terminal className="h-3.5 w-3.5 text-kali-accent shrink-0" />
                       Launch Terminal
                     </button>
                   </div>
@@ -764,65 +767,63 @@ export const CyberScrollStory: React.FC<CyberScrollStoryProps> = ({
                 <motion.div
                   key="chapter-mastery"
                   data-testid="story-panel-mastery"
-                  initial={reducedMotion ? false : { opacity: 0, y: 12 }}
+                  initial={reducedMotion ? false : { opacity: 0.92, y: 6 }}
                   animate={{ opacity: 1, y: 0 }}
-                  exit={reducedMotion ? undefined : { opacity: 0, y: -10 }}
-                  transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+                  transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
                   className="space-y-4"
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="space-y-1">
-                      <p className="font-mono text-xs uppercase tracking-wider text-violet-600 dark:text-violet-400">
+                      <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-kali-accent">
                         3D Progress &amp; Analytics · Tier {evolutionStageNumber} of {evolutionTotalStages}
                       </p>
-                      <h3 className="font-display text-2xl font-bold text-slate-900 dark:text-white">
+                      <h3 className="font-display text-2xl sm:text-[1.75rem] font-bold tracking-[-0.025em] text-kali-text">
                         {evolutionStageName}
                       </h3>
-                      <p className="text-sm text-slate-600 dark:text-slate-300">
+                      <p className="text-sm text-kali-muted">
                         Explore interactive 3D visualizations of your verified XP growth, 10-domain skill radar, lab completions, CTF accuracy, and study streaks.
                       </p>
                     </div>
-                    <Sparkles className="h-5 w-5 text-violet-500 dark:text-violet-400 shrink-0 mt-1" />
+                    <Sparkles className="h-5 w-5 text-kali-accent shrink-0 mt-1" />
                   </div>
 
-                  <div className="space-y-1.5 rounded-xl border border-slate-200 dark:border-kali-border bg-slate-50/70 dark:bg-kali-inset/70 p-4">
-                    <div className="flex items-center justify-between text-xs text-slate-600 dark:text-slate-300">
+                  <div className="space-y-2 border-y border-kali-border py-4">
+                    <div className="flex items-center justify-between font-mono text-[11px] text-kali-muted">
                       <span>
                         {evolutionNextStageName ? `Next tier: ${evolutionNextStageName}` : 'Maximum progression tier reached'}
                       </span>
-                      <span className="font-mono tabular-nums">
+                      <span className="tabular-nums text-kali-text font-medium">
                         {liveXp.toLocaleString()} XP
                       </span>
                     </div>
                     <ScrollProgressBar
                       percent={evolutionProgressPct}
                       label="Operator progression progress"
-                      tone="violet"
+                      tone="accent"
                     />
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-3 pt-1">
+                  <div className="flex flex-wrap items-center gap-2.5 pt-1">
                     <MagneticButton
                       type="button"
                       data-testid="home-open-3d-analytics"
                       onClick={onOpenAnalytics}
-                      className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 dark:bg-kali-accent px-4 py-2.5 text-sm font-semibold text-white dark:text-kali-accent-ink hover:bg-emerald-700 dark:hover:bg-kali-accent-hover whitespace-nowrap min-h-[42px]"
+                      className="inline-flex items-center gap-2 rounded-[2px] bg-kali-accent px-5 py-2.5 font-mono text-[11px] font-semibold uppercase tracking-[0.06em] text-kali-accent-ink hover:bg-kali-accent-hover whitespace-nowrap min-h-[42px] cursor-pointer"
                     >
                       Open 3D Analytics
-                      <ArrowRight className="h-4 w-4" />
+                      <ArrowRight className="h-3.5 w-3.5" />
                     </MagneticButton>
                     <button
                       type="button"
                       onClick={() => onNavigate('academy')}
-                      className="inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-elevated px-4 py-2.5 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-kali-border transition-colors whitespace-nowrap min-h-[42px]"
+                      className="inline-flex items-center gap-2 rounded-[2px] border border-kali-border-strong bg-kali-bg px-4 py-2.5 font-mono text-[11px] font-semibold uppercase tracking-[0.06em] text-kali-text hover:bg-kali-elevated transition-colors whitespace-nowrap min-h-[42px] cursor-pointer"
                     >
-                      <GraduationCap className="h-4 w-4 text-emerald-600 dark:text-kali-accent shrink-0" />
+                      <GraduationCap className="h-3.5 w-3.5 text-kali-accent shrink-0" />
                       Academy ({coursesCount}) &amp; Books ({booksCount})
                     </button>
                   </div>
                 </motion.div>
               )}
-            </AnimatePresence>
           </div>
         </div>
       </div>

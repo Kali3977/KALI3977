@@ -20,21 +20,19 @@ export const LiveOnlineCounter: React.FC<LiveOnlineCounterProps> = ({ onAdminCli
     : `${onlineCount} active ${onlineCount === 1 ? 'player' : 'players'} right now`;
 
   const sharedClasses =
-    'inline-flex items-center gap-1 sm:gap-1.5 rounded-lg border px-1.5 sm:px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0 tabular-nums min-h-[38px] transition-colors ' +
+    'inline-flex items-center gap-1 sm:gap-1.5 rounded-[2px] border px-1.5 sm:px-2.5 py-1 sm:py-1.5 font-mono text-[11px] font-medium whitespace-nowrap shrink-0 tabular-nums min-h-[34px] sm:min-h-[36px] transition-colors ' +
     (hiddenPublicly
-      ? 'border-amber-500/40 bg-amber-50 text-amber-900 dark:border-amber-400/35 dark:bg-amber-500/12 dark:text-amber-200'
-      : 'border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface text-slate-800 dark:text-slate-100');
+      ? 'border-kali-border-strong bg-kali-elevated text-kali-muted'
+      : 'border-kali-border bg-kali-surface text-kali-text');
 
   const iconClasses =
     'h-3.5 w-3.5 shrink-0 ' +
-    (hiddenPublicly
-      ? 'text-amber-600 dark:text-amber-400'
-      : 'text-emerald-600 dark:text-kali-accent');
+    (hiddenPublicly ? 'text-kali-muted' : 'text-kali-accent');
 
   const labelContent = (
     <>
-      <span>{onlineCount}</span>
-      <span className="hidden sm:inline">Active</span>
+      <span className="font-semibold">{onlineCount}</span>
+      <span className="hidden sm:inline uppercase tracking-[0.06em] text-[10px] text-kali-muted">Active</span>
     </>
   );
 
@@ -50,7 +48,7 @@ export const LiveOnlineCounter: React.FC<LiveOnlineCounterProps> = ({ onAdminCli
             ? 'Public active player counter is OFF (admins only) — click to open Live Online Players'
             : `${onlineCount} active ${onlineCount === 1 ? 'player' : 'players'} — click to open Live Online Players`
         }
-        className={`${sharedClasses} hover:border-emerald-500/50 hover:bg-slate-50 dark:hover:bg-kali-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500`}
+        className={`${sharedClasses} hover:border-kali-accent/60 hover:bg-kali-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kali-accent cursor-pointer`}
       >
         <Users className={iconClasses} aria-hidden="true" />
         {labelContent}

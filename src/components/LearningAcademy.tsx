@@ -419,14 +419,17 @@ export const LearningAcademy: React.FC<{
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-slate-100">
-            Learning Academy — Stages 1 to 8
+    <div className="space-y-8">
+      <div className="flex flex-wrap items-end justify-between gap-5 pb-6 border-b border-kali-border">
+        <div className="space-y-2 max-w-2xl">
+          <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-kali-accent font-medium">
+            Kali3977 · Structured Curriculum
+          </p>
+          <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-[-0.035em] text-kali-text leading-tight">
+            Learning Academy
           </h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400">
-            Adaptive progression from Absolute Beginner to Research & Specialist Level with skill diagnostics and prerequisite skipping.
+          <p className="text-sm sm:text-[15px] text-kali-muted leading-relaxed">
+            Progress step by step from Absolute Beginner (Stage 1) to Research &amp; Specialist Level (Stage 8). Take an optional diagnostic anytime to skip fundamentals you already know.
           </p>
         </div>
 
@@ -434,52 +437,54 @@ export const LearningAcademy: React.FC<{
           <button
             type="button"
             onClick={() => setShowDiagnostics((v) => !v)}
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+            className={`inline-flex items-center gap-1.5 rounded-[2px] border px-3.5 py-2 font-mono text-[11px] uppercase tracking-[0.06em] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               showDiagnostics
-                ? 'border-cyan-500 bg-cyan-500/15 text-cyan-500'
-                : 'border-cyan-500/40 bg-cyan-500/5 text-cyan-600 dark:text-cyan-400 hover:bg-cyan-500/15'
+                ? 'border-kali-accent bg-kali-accent/12 text-kali-accent'
+                : 'border-kali-border-strong bg-kali-surface text-kali-text hover:border-kali-accent hover:text-kali-accent'
             }`}
           >
-            <ClipboardCheck className="h-4 w-4" />
-            {showDiagnostics ? 'Hide Skill Diagnostics' : 'Diagnostic & Skip Assessment'}
+            <ClipboardCheck className="h-3.5 w-3.5" />
+            {showDiagnostics ? 'Hide Diagnostics' : 'Skill Diagnostic'}
           </button>
 
-          <div className="flex items-center gap-1 rounded-lg border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-1">
-            <Globe className="ml-2 h-4 w-4 text-cyan-500" />
+          <div className="flex items-center border border-kali-border bg-kali-surface gap-px">
+            <span className="inline-flex items-center px-2.5 text-kali-muted">
+              <Globe className="h-3.5 w-3.5" />
+            </span>
             <button
               type="button"
               onClick={() => setLang('en')}
-              className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+              className={`px-3 py-2 font-mono text-[11px] uppercase tracking-[0.05em] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 lang === 'en'
-                  ? 'bg-emerald-500 text-slate-950 font-semibold'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                  ? 'bg-kali-accent text-kali-accent-ink font-semibold'
+                  : 'text-kali-muted hover:text-kali-text'
               }`}
             >
-              English
+              EN
             </button>
             <button
               type="button"
               onClick={() => setLang('hi')}
-              className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+              className={`px-3 py-2 text-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 lang === 'hi'
-                  ? 'bg-emerald-500 text-slate-950 font-semibold'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                  ? 'bg-kali-accent text-kali-accent-ink font-semibold'
+                  : 'text-kali-muted hover:text-kali-text'
               }`}
             >
-              हिन्दी (Hindi)
+              हिन्दी
             </button>
           </div>
         </div>
       </div>
 
       {/* Structured Learning Paths Hub (Beginner · Intermediate · Advanced · Expert) */}
-      <section data-testid="academy-learning-paths" className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+      <section data-testid="academy-learning-paths" className="space-y-4">
+        <div className="flex flex-wrap items-end justify-between gap-2">
           <div>
-            <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
+            <h2 className="font-display text-xl sm:text-2xl font-bold tracking-[-0.025em] text-kali-text">
               Structured Learning Paths
             </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
+            <p className="text-xs text-kali-muted mt-0.5">
               Choose a guided track by experience level — progress and XP are tracked automatically across every module.
             </p>
           </div>
@@ -487,50 +492,50 @@ export const LearningAcademy: React.FC<{
             <button
               type="button"
               onClick={() => setSelectedTier('all')}
-              className="rounded-lg border border-slate-200 dark:border-kali-border px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-kali-elevated"
+              className="rounded-[2px] border border-kali-border-strong px-3 py-1.5 font-mono text-[11px] uppercase tracking-[0.06em] font-semibold text-kali-text hover:bg-kali-elevated cursor-pointer"
             >
               Show All 4 Paths
             </button>
           )}
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 border border-kali-border gap-px bg-kali-border">
           {pathSummaries.map((path, idx) => {
             const isSelected = selectedTier === path.spec.id;
             return (
               <ScrollReveal key={path.spec.id} variant="fade-up" delayMs={idx * 55} className="h-full">
               <div
                 data-testid={`learning-path-card-${path.spec.id}`}
-                className={`kali-cyber-card flex h-full flex-col justify-between rounded-2xl border p-4 transition-colors ${
+                className={`flex h-full flex-col justify-between p-5 transition-colors ${
                   isSelected
-                    ? 'border-emerald-500 bg-emerald-50/40 dark:bg-emerald-950/20'
-                    : 'border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface'
+                    ? 'bg-kali-accent/[0.08]'
+                    : 'bg-kali-surface hover:bg-kali-elevated/55'
                 }`}
               >
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2 text-[11px] font-mono">
-                    <span className="font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
-                      {path.spec.label}
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.1em]">
+                    <span className="font-semibold text-kali-accent">
+                      0{idx + 1} · {path.spec.label}
                     </span>
-                    <span className="text-slate-500 dark:text-slate-400 tabular-nums">
+                    <span className="text-kali-muted tabular-nums">
                       Stages {path.spec.stages[0]}–{path.spec.stages[path.spec.stages.length - 1]}
                     </span>
                   </div>
                   <div>
-                    <h3 className="font-display text-sm font-bold text-slate-900 dark:text-white">
+                    <h3 className="font-display text-base font-semibold tracking-[-0.015em] text-kali-text">
                       {path.spec.tagline}
                     </h3>
-                    <p className="mt-1 text-xs text-slate-600 dark:text-slate-400 leading-relaxed line-clamp-2">
+                    <p className="mt-1.5 text-xs text-kali-muted leading-relaxed line-clamp-2">
                       {path.spec.description}
                     </p>
                   </div>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                    <strong className="text-slate-700 dark:text-slate-300">Prerequisites:</strong> {path.spec.requiredKnowledge}
+                  <p className="font-mono text-[10px] text-kali-muted">
+                    Prereq: {path.spec.requiredKnowledge}
                   </p>
                 </div>
 
-                <div className="mt-4 pt-3 border-t border-slate-100 dark:border-kali-border space-y-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-[11px] text-slate-600 dark:text-slate-400 tabular-nums">
+                <div className="mt-5 pt-3.5 border-t border-kali-border space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 font-mono text-[10px] text-kali-muted tabular-nums">
                     <span>
                       {path.totalModules} modules · {path.totalLessons} lessons
                     </span>
@@ -538,29 +543,29 @@ export const LearningAcademy: React.FC<{
                       <Clock className="h-3 w-3" /> {formatEstimatedHours(path.estimatedMinutes)}
                     </span>
                   </div>
-                  <div className="space-y-1">
-                    <div className="flex items-center justify-between text-[11px] font-mono tabular-nums">
-                      <span className="text-slate-500 dark:text-slate-400">
-                        Progress: <strong className="text-slate-900 dark:text-white">{path.progressPct}%</strong>
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between font-mono text-[11px] tabular-nums">
+                      <span className="text-kali-muted">
+                        <strong className="text-kali-text">{path.progressPct}%</strong> complete
                       </span>
-                      <span className="inline-flex items-center gap-0.5 font-semibold text-emerald-700 dark:text-emerald-400">
+                      <span className="inline-flex items-center gap-0.5 font-semibold text-kali-accent">
                         <Zap className="h-3 w-3" /> +{path.totalXpReward} XP
                       </span>
                     </div>
                     <ScrollProgressBar
                       percent={path.progressPct}
                       label={`${path.spec.label} learning path progress`}
-                      tone="emerald"
+                      tone="accent"
                     />
                   </div>
                   <button
                     type="button"
                     data-testid={`start-path-btn-${path.spec.id}`}
                     onClick={() => handleOpenPath(path.spec.id, path.nextCourseId, path.nextLessonIdx)}
-                    className={`w-full inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition-colors ${
+                    className={`w-full inline-flex items-center justify-center gap-1.5 rounded-[2px] px-3 py-2 font-mono text-[11px] uppercase tracking-[0.06em] font-semibold transition-colors cursor-pointer ${
                       isSelected || path.hasStarted
-                        ? 'bg-emerald-600 text-white hover:bg-emerald-500'
-                        : 'border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-elevated text-slate-900 dark:text-slate-100 hover:border-emerald-500 hover:text-emerald-700 dark:hover:text-emerald-400'
+                        ? 'bg-kali-accent text-kali-accent-ink hover:bg-kali-accent-hover'
+                        : 'border border-kali-border-strong bg-kali-bg text-kali-text hover:border-kali-accent hover:text-kali-accent'
                     }`}
                   >
                     {path.isCompleted
@@ -579,15 +584,15 @@ export const LearningAcademy: React.FC<{
       </section>
 
       {learningExperience === 'beginner' && (
-        <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/8 px-4 py-3 text-xs text-slate-700 dark:text-slate-200 flex flex-wrap items-center justify-between gap-3">
+        <div className="border-y border-kali-border bg-kali-inset/60 px-4 py-3.5 text-xs text-kali-muted flex flex-wrap items-center justify-between gap-3">
           <span>
-            <strong>How Learning Rooms Work:</strong> Pick a path above or a module on the left, read the lesson, test commands in the Integrated Terminal, and pass the Knowledge Check for <strong>+50 XP</strong>.
+            <strong className="font-semibold text-kali-text">How Learning Rooms Work:</strong> Pick a path above or a module on the left, read the lesson, test commands in the Integrated Terminal, and pass the Knowledge Check for <strong className="font-semibold text-kali-text">+50 XP</strong>.
           </span>
           {onOpenTerminal && (
             <button
               type="button"
               onClick={onOpenTerminal}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-white dark:bg-kali-surface px-3 py-1.5 font-semibold text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/10 whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 rounded-[2px] border border-kali-border-strong bg-kali-surface px-3 py-1.5 font-mono text-[11px] uppercase tracking-[0.06em] font-semibold text-kali-accent hover:border-kali-accent whitespace-nowrap shrink-0 transition-colors cursor-pointer"
             >
               <Terminal className="h-3.5 w-3.5" />
               Open Workspace Terminal
@@ -598,17 +603,17 @@ export const LearningAcademy: React.FC<{
 
       {/* Verified Adaptive Skill Badges */}
       {userSkills.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/5 px-4 py-3 text-xs">
-          <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-600 dark:text-emerald-400">
+        <div className="flex flex-wrap items-center gap-2 border border-kali-accent/30 bg-kali-accent/[0.06] px-4 py-3 text-xs">
+          <span className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.06em] font-semibold text-kali-accent">
             <Sparkles className="h-3.5 w-3.5" />
             Verified Skill Placements:
           </span>
           {userSkills.map((sk) => (
             <span
               key={sk.id}
-              className="rounded-md border border-emerald-500/30 bg-white dark:bg-kali-surface px-2.5 py-1 font-mono"
+              className="rounded-[2px] border border-kali-border bg-kali-surface px-2.5 py-1 font-mono text-[11px]"
             >
-              {sk.subjectArea}: <strong className="text-emerald-500">{sk.verifiedLevel}</strong> ({sk.scorePct}%)
+              {sk.subjectArea}: <strong className="text-kali-accent">{sk.verifiedLevel}</strong> ({sk.scorePct}%)
             </span>
           ))}
         </div>
@@ -639,8 +644,8 @@ export const LearningAcademy: React.FC<{
                   }}
                   className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
                     activeDiag?.slug === d.slug
-                      ? 'bg-cyan-500 text-slate-950 font-semibold'
-                      : 'border border-slate-200 dark:border-kali-border text-slate-600 dark:text-slate-300'
+                      ? 'bg-kali-accent text-kali-accent-ink font-semibold'
+                      : 'border border-kali-border text-kali-muted hover:text-kali-text'
                   }`}
                 >
                   {d.title}
@@ -718,7 +723,7 @@ export const LearningAcademy: React.FC<{
               <button
                 type="submit"
                 disabled={diagSubmitting}
-                className="rounded-lg bg-cyan-500 px-5 py-2 text-xs font-semibold text-slate-950 hover:bg-cyan-400 disabled:opacity-50"
+                className="rounded-lg bg-kali-accent px-5 py-2 text-xs font-semibold text-kali-accent-ink hover:bg-kali-accent-hover disabled:opacity-50"
               >
                 {user
                   ? diagSubmitting
@@ -732,16 +737,16 @@ export const LearningAcademy: React.FC<{
       )}
 
       {/* Curriculum Progress + Search + Adaptive Level + Subject Filters */}
-      <div className="grid gap-3 rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-4 md:grid-cols-12 items-center">
+      <div className="grid gap-3 border border-kali-border bg-kali-surface p-3.5 md:grid-cols-12 items-center">
         <div className="md:col-span-3 relative">
-          <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+          <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-kali-muted" />
           <input
             type="search"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search courses or topics..."
             aria-label="Search curriculum courses"
-            className="w-full rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg pl-9 pr-3 py-1.5 text-xs"
+            className="w-full rounded-[2px] border border-kali-border bg-kali-bg pl-9 pr-3 py-2 font-mono text-xs text-kali-text placeholder:text-kali-muted/80 focus:border-kali-accent focus:outline-none"
           />
         </div>
         <div className="md:col-span-2">
@@ -749,7 +754,7 @@ export const LearningAcademy: React.FC<{
             aria-label="Filter courses by adaptive level"
             value={adaptiveFilter}
             onChange={(e) => setAdaptiveFilter(e.target.value)}
-            className="w-full rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-2.5 py-1.5 text-xs"
+            className="w-full rounded-[2px] border border-kali-border bg-kali-bg px-2.5 py-2 font-mono text-xs text-kali-text focus:border-kali-accent focus:outline-none"
           >
             {ADAPTIVE_LEVELS.map((lvl) => (
               <option key={lvl} value={lvl}>
@@ -763,7 +768,7 @@ export const LearningAcademy: React.FC<{
             aria-label="Filter courses by subject area"
             value={subjectFilter}
             onChange={(e) => setSubjectFilter(e.target.value)}
-            className="w-full rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-2.5 py-1.5 text-xs"
+            className="w-full rounded-[2px] border border-kali-border bg-kali-bg px-2.5 py-2 font-mono text-xs text-kali-text focus:border-kali-accent focus:outline-none"
           >
             {subjectAreas.map((s) => (
               <option key={s} value={s}>
@@ -777,7 +782,7 @@ export const LearningAcademy: React.FC<{
             aria-label="Filter courses by difficulty"
             value={difficultyFilter}
             onChange={(e) => setDifficultyFilter(e.target.value)}
-            className="w-full rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-bg px-2.5 py-1.5 text-xs"
+            className="w-full rounded-[2px] border border-kali-border bg-kali-bg px-2.5 py-2 font-mono text-xs text-kali-text focus:border-kali-accent focus:outline-none"
           >
             <option value="All">Tier: All</option>
             <option value="Beginner">Beginner</option>
@@ -785,16 +790,16 @@ export const LearningAcademy: React.FC<{
             <option value="Advanced">Advanced</option>
           </select>
         </div>
-        <div className="md:col-span-3 space-y-1">
-          <div className="flex items-center justify-between text-xs text-slate-600 dark:text-kali-muted">
-            <span>Curriculum Completion</span>
-            <span className="font-mono text-emerald-800 dark:text-emerald-400 tabular-nums">
+        <div className="md:col-span-3 space-y-1.5 md:pl-2">
+          <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.06em] text-kali-muted">
+            <span>Completion</span>
+            <span className="font-semibold text-kali-accent tabular-nums">
               {completedCount}/{courses.length} ({progressPct}%)
             </span>
           </div>
-          <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-kali-elevated overflow-hidden">
+          <div className="h-[3px] w-full rounded-none bg-kali-elevated overflow-hidden">
             <div
-              className="h-full rounded-full bg-emerald-500 transition-all"
+              className="h-full rounded-none bg-kali-accent transition-all"
               style={{ width: `${progressPct}%` }}
             />
           </div>
@@ -802,14 +807,14 @@ export const LearningAcademy: React.FC<{
       </div>
 
       {/* Stage Filter */}
-      <div className="flex flex-wrap gap-1.5 rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-1.5">
+      <div className="flex flex-wrap gap-px border border-kali-border bg-kali-border">
         <button
           type="button"
           onClick={() => setSelectedStage('all')}
-          className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+          className={`rounded-none px-3.5 py-2 font-mono text-[11px] uppercase tracking-[0.06em] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
             selectedStage === 'all'
-              ? 'bg-slate-900 text-white dark:bg-emerald-500 dark:text-slate-950'
-              : 'text-slate-700 dark:text-kali-muted hover:bg-slate-100 dark:hover:bg-kali-elevated'
+              ? 'bg-kali-accent text-kali-accent-ink font-semibold'
+              : 'bg-kali-surface text-kali-muted hover:bg-kali-elevated hover:text-kali-text'
           }`}
         >
           All 8 Stages
@@ -819,10 +824,10 @@ export const LearningAcademy: React.FC<{
             key={stageNum}
             type="button"
             onClick={() => setSelectedStage(stageNum)}
-            className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+            className={`rounded-none px-3 py-2 font-mono text-[11px] uppercase tracking-[0.06em] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               selectedStage === stageNum
-                ? 'bg-slate-900 text-white dark:bg-emerald-500 dark:text-slate-950'
-                : 'text-slate-700 dark:text-kali-muted hover:bg-slate-100 dark:hover:bg-kali-elevated'
+                ? 'bg-kali-accent text-kali-accent-ink font-semibold'
+                : 'bg-kali-surface text-kali-muted hover:bg-kali-elevated hover:text-kali-text'
             }`}
           >
             Stage {stageNum}
@@ -1100,8 +1105,8 @@ export const LearningAcademy: React.FC<{
                       onClick={() => setLessonTab(t.id as LessonTab)}
                       className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
                         lessonTab === t.id
-                          ? 'bg-slate-900 text-white dark:bg-cyan-500 dark:text-slate-950 font-semibold'
-                          : 'text-slate-600 dark:text-kali-muted hover:bg-slate-100 dark:hover:bg-kali-elevated'
+                          ? 'bg-kali-accent text-kali-accent-ink font-semibold'
+                          : 'text-kali-muted hover:bg-kali-elevated hover:text-kali-text'
                       }`}
                     >
                       {t.label}
@@ -1304,7 +1309,7 @@ export const LearningAcademy: React.FC<{
                     type="button"
                     disabled={saving || (Boolean(user) && selectedOption === null)}
                     onClick={() => handleSubmitQuiz(activeLesson)}
-                    className="rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
+                    className="rounded-lg bg-kali-accent px-4 py-2 text-sm font-semibold text-kali-accent-ink hover:bg-kali-accent-hover disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
                   >
                     {user ? 'Submit Assessment (+50 XP)' : 'Sign In to Save Progress'}
                   </button>

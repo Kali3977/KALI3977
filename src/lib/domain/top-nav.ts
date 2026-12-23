@@ -39,6 +39,7 @@ export interface TopNavRouteItem {
   kind: 'route';
   key: string;
   label: string;
+  description?: string;
   icon: TopNavIconId;
   section: NavSection;
   /** Optional granular module key (e.g. 'leaderboard', 'discussions', 'events') checked alongside `section` */
@@ -53,6 +54,7 @@ export interface TopNavActionItem {
   kind: 'action';
   key: string;
   label: string;
+  description?: string;
   icon: TopNavIconId;
   actionId: 'terminal';
   moduleKey?: PlatformModuleKey;
@@ -79,20 +81,76 @@ export const TOP_NAV_GROUPS: readonly TopNavGroup[] = [
     id: 'play',
     label: 'Play',
     items: [
-      { kind: 'route', key: 'play-ctf', label: 'CTF Challenges', icon: 'flag', section: 'ctf' },
-      { kind: 'route', key: 'play-labs', label: 'Practice Labs', icon: 'flask', section: 'labs' },
-      { kind: 'route', key: 'play-games', label: 'Games', icon: 'gamepad', section: 'games' },
-      { kind: 'route', key: 'play-arena', label: 'Arena', icon: 'swords', section: 'arena' },
+      {
+        kind: 'route',
+        key: 'play-ctf',
+        label: 'CTF Challenges',
+        description: 'Hands-on security puzzles with flags & XP',
+        icon: 'flag',
+        section: 'ctf',
+      },
+      {
+        kind: 'route',
+        key: 'play-labs',
+        label: 'Practice Labs',
+        description: 'Guided exercises in safe environments',
+        icon: 'flask',
+        section: 'labs',
+      },
+      {
+        kind: 'route',
+        key: 'play-games',
+        label: 'Games',
+        description: 'Fast skill drills and mini-games',
+        icon: 'gamepad',
+        section: 'games',
+      },
+      {
+        kind: 'route',
+        key: 'play-arena',
+        label: 'Arena',
+        description: 'Global rankings and live matches',
+        icon: 'swords',
+        section: 'arena',
+      },
     ],
   },
   {
     id: 'learn',
     label: 'Learn',
     items: [
-      { kind: 'route', key: 'learn-paths', label: 'Learning Paths', icon: 'book-open', section: 'academy' },
-      { kind: 'route', key: 'learn-academy', label: 'Academy', icon: 'graduation-cap', section: 'learn-kali' },
-      { kind: 'route', key: 'learn-books', label: 'Books', icon: 'library', section: 'books' },
-      { kind: 'route', key: 'learn-hardware', label: 'Hardware Lab', icon: 'cpu', section: 'hardware' },
+      {
+        kind: 'route',
+        key: 'learn-paths',
+        label: 'Learning Paths',
+        description: 'Step-by-step courses from zero to expert',
+        icon: 'book-open',
+        section: 'academy',
+      },
+      {
+        kind: 'route',
+        key: 'learn-academy',
+        label: 'Academy',
+        description: 'Interactive Linux & Kali tool training',
+        icon: 'graduation-cap',
+        section: 'learn-kali',
+      },
+      {
+        kind: 'route',
+        key: 'learn-books',
+        label: 'Books',
+        description: 'Structured security guides and manuals',
+        icon: 'library',
+        section: 'books',
+      },
+      {
+        kind: 'route',
+        key: 'learn-hardware',
+        label: 'Hardware Lab',
+        description: 'Explore 3D security devices & specs',
+        icon: 'cpu',
+        section: 'hardware',
+      },
     ],
   },
   {
@@ -103,6 +161,7 @@ export const TOP_NAV_GROUPS: readonly TopNavGroup[] = [
         kind: 'route',
         key: 'compete-live',
         label: 'Live Competitions',
+        description: 'Active solo and team events',
         icon: 'radio',
         section: 'tournaments',
         competitionMode: 'hub',
@@ -112,6 +171,7 @@ export const TOP_NAV_GROUPS: readonly TopNavGroup[] = [
         kind: 'route',
         key: 'compete-upcoming',
         label: 'Upcoming Competitions',
+        description: 'Scheduled tournaments to join',
         icon: 'calendar',
         section: 'tournaments',
         competitionMode: 'hub',
@@ -121,6 +181,7 @@ export const TOP_NAV_GROUPS: readonly TopNavGroup[] = [
         kind: 'route',
         key: 'compete-past',
         label: 'Past Competitions',
+        description: 'Archives and final standings',
         icon: 'history',
         section: 'tournaments',
         competitionMode: 'hub',
@@ -130,6 +191,7 @@ export const TOP_NAV_GROUPS: readonly TopNavGroup[] = [
         kind: 'route',
         key: 'compete-leaderboard',
         label: 'Leaderboard',
+        description: 'Top players by verified points',
         icon: 'bar-chart',
         section: 'tournaments',
         moduleKey: 'leaderboard',
@@ -146,6 +208,7 @@ export const TOP_NAV_GROUPS: readonly TopNavGroup[] = [
         kind: 'route',
         key: 'community-hub',
         label: 'Community Hub',
+        description: 'Squads, updates, and collaboration',
         icon: 'users',
         section: 'community',
         communityView: 'hub',
@@ -154,6 +217,7 @@ export const TOP_NAV_GROUPS: readonly TopNavGroup[] = [
         kind: 'route',
         key: 'community-discussions',
         label: 'Discussions',
+        description: 'Q&A, tips, and learning threads',
         icon: 'message-square',
         section: 'community',
         moduleKey: 'discussions',
@@ -164,6 +228,7 @@ export const TOP_NAV_GROUPS: readonly TopNavGroup[] = [
         kind: 'route',
         key: 'community-events',
         label: 'Events',
+        description: 'Workshops and community sessions',
         icon: 'calendar',
         section: 'community',
         moduleKey: 'events',
@@ -180,6 +245,7 @@ export const TOP_NAV_GROUPS: readonly TopNavGroup[] = [
         kind: 'action',
         key: 'tools-terminal',
         label: 'Kali Terminal',
+        description: 'Built-in safe Linux command drawer',
         icon: 'terminal',
         actionId: 'terminal',
         moduleKey: 'terminal',
@@ -188,6 +254,7 @@ export const TOP_NAV_GROUPS: readonly TopNavGroup[] = [
         kind: 'route',
         key: 'tools-mentor',
         label: 'AI Mentor',
+        description: 'Guided explanations without spoilers',
         icon: 'bot',
         section: 'mentor',
       },
@@ -201,6 +268,7 @@ export const TOP_NAV_GROUPS: readonly TopNavGroup[] = [
         kind: 'route',
         key: 'space-profile',
         label: 'My Profile',
+        description: 'Account details, badges, and bookmarks',
         icon: 'user',
         section: 'profile',
       },
@@ -208,6 +276,7 @@ export const TOP_NAV_GROUPS: readonly TopNavGroup[] = [
         kind: 'route',
         key: 'space-progress',
         label: 'My Progress',
+        description: 'XP history, streaks, and skill map',
         icon: 'trending-up',
         section: 'analytics',
       },
@@ -215,6 +284,7 @@ export const TOP_NAV_GROUPS: readonly TopNavGroup[] = [
         kind: 'route',
         key: 'space-achievements',
         label: 'Achievements',
+        description: 'Earned milestones and next rewards',
         icon: 'award',
         section: 'profile',
         focusAnchor: 'profile-achievements',
@@ -223,6 +293,7 @@ export const TOP_NAV_GROUPS: readonly TopNavGroup[] = [
         kind: 'route',
         key: 'space-career',
         label: 'Career',
+        description: 'Roles, certifications, and portfolios',
         icon: 'briefcase',
         section: 'career',
       },

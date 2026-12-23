@@ -55,6 +55,9 @@ import {
 } from '../db/schema.ts';
 import { ensureSeeded } from '../db/seed.ts';
 import { EXTERNAL_CTF_PLATFORMS } from '../db/seed-ctf-books.ts';
+import { validateChallengePublishSecurity } from '../lib/domain/ctf-flag-audit.ts';
+import { buildCategoryScenario, buildCategoryStages } from '../lib/domain/ctf-category-engine.ts';
+import { SECCOMP_CHALLENGE_SLUG, buildSeccompStages } from '../lib/domain/ctf-seccomp-engine.ts';
 import {
   AuthRequest,
   checkPrivilegedMfaEnforcement,
@@ -176,10 +179,12 @@ import {
 } from '../lib/domain/ctf-security-helpers.ts';
 import {
   buildDefaultMultiStages,
+  DIFFICULTY_TARGET_BANDS,
+  mapToCanonicalDifficulty,
   verifyHashConstantTime,
 } from '../lib/domain/ctf-dynamic-engine.ts';
 import { getFlagHmacSecret } from '../lib/domain/security.ts';
-import { ensureCtfEcosystemTables } from './ctf-ecosystem-store.ts';
+import { isOptionalTableMissingError } from './ctf-ecosystem-store.ts';
 import { createCtfGuideRouter } from './ctf-guide-routes.ts';
 import { createCtfEcosystemRouter } from './ctf-ecosystem-routes.ts';
 import {
@@ -3515,6 +3520,60 @@ export function createApiRouter(): Router {
       return res.status(400).json({ error: 'Invalid challenge ID.' });
     }
 
+    const [ch] = await db
+      .select({
+        id: ctfChallenges.id,
+        slug: ctfChallenges.slug,
+        attachmentName: ctfChallenges.attachmentName,
+        attachmentContent: ctfChallenges.attachmentContent,
+        licenseType: ctfChallenges.licenseType,
+        unlockAfterSlug: ctfChallenges.unlockAfterSlug,
+        randomizedPerParticipant: ctfChallenges.randomizedPerParticipant,
+      })
+      .from(ctfChallenges)
+      .where(and(eq(ctfChallenges.id, challengeId), eq(ctfChallenges.published, true), isNull(ctfChallenges.cyberWarDifficulty)))
+      .limit(1);
+    if (!ch) {
+      return res.status(404).json({ error: 'Challenge artifact not found.' });
+    }
+
+    // Security invariant: never serve cached or static DB attachment content for dynamic challenges.
+    let defDynamic = false;
+    try {
+      const [defRow] = await db
+        .select({
+          dynamicEnabled: ctfChallengeDefinitions.dynamicEnabled,
+          runtimeFlagMode: ctfChallengeDefinitions.runtimeFlagMode,
+        })
+        .from(ctfChallengeDefinitions)
+        .where(eq(ctfChallengeDefinitions.challengeId, challengeId))
+        .limit(1);
+      defDynamic = Boolean(defRow?.dynamicEnabled && defRow.runtimeFlagMode !== 'static');
+    } catch (lookupErr) {
+      if (!isOptionalTableMissingError(lookupErr)) {
+        throw lookupErr;
+      }
+    }
+    const isDynamicChallenge = Boolean(
+      ch.randomizedPerParticipant || defDynamic || ch.slug === SECCOMP_CHALLENGE_SLUG,
+    );
+    if (isDynamicChallenge) {
+      ctfArtifactCache.invalidatePrefix(`ctf:${challengeId}`);
+      res.setHeader('Cache-Control', 'no-store');
+      if (!req.dbUser) {
+        return res.status(401).json({
+          error: 'Sign in and start your personal dynamic instance to download investigation evidence.',
+          requiresInstance: true,
+          instanceArtifactUrl: `/api/ctf/${ch.id}/instance/artifact`,
+        });
+      }
+      return res.status(403).json({
+        error: 'Static artifact downloads are disabled for dynamic challenges. Download your unique evidence from your personal instance.',
+        requiresInstance: true,
+        instanceArtifactUrl: `/api/ctf/${ch.id}/instance/artifact`,
+      });
+    }
+
     const cacheKey = `ctf:${challengeId}`;
     const cachedPublic = ctfArtifactCache.get(cacheKey);
     if (cachedPublic) {
@@ -3529,18 +3588,7 @@ export function createApiRouter(): Router {
       return res.send(cachedPublic.content);
     }
 
-    const [ch] = await db
-      .select({
-        id: ctfChallenges.id,
-        attachmentName: ctfChallenges.attachmentName,
-        attachmentContent: ctfChallenges.attachmentContent,
-        licenseType: ctfChallenges.licenseType,
-        unlockAfterSlug: ctfChallenges.unlockAfterSlug,
-      })
-      .from(ctfChallenges)
-      .where(and(eq(ctfChallenges.id, challengeId), eq(ctfChallenges.published, true), isNull(ctfChallenges.cyberWarDifficulty)))
-      .limit(1);
-    if (!ch || !ch.attachmentName || !ch.attachmentContent) {
+    if (!ch.attachmentName || !ch.attachmentContent) {
       return res.status(404).json({ error: 'Challenge artifact not found.' });
     }
     if (ch.unlockAfterSlug) {
@@ -3673,36 +3721,91 @@ export function createApiRouter(): Router {
       }
     }
 
-    // Check if this challenge uses dynamic runtime-instance flags (multi-stage verified)
-    await ensureCtfEcosystemTables();
-    const [dynDef] = await db
-      .select({
-        dynamicEnabled: ctfChallengeDefinitions.dynamicEnabled,
-        runtimeFlagMode: ctfChallengeDefinitions.runtimeFlagMode,
-        stagesJson: ctfChallengeDefinitions.stagesJson,
-      })
-      .from(ctfChallengeDefinitions)
-      .where(eq(ctfChallengeDefinitions.challengeId, challengeId))
-      .limit(1);
+    // Check if this challenge uses dynamic runtime-instance flags (multi-stage verified).
+    // Never run DDL on the hot submission path: gracefully degrade if optional ecosystem
+    // tables are absent or the runtime DB role lacks CREATE privilege (42P01 / 42501).
+    let dynDef:
+      | {
+          dynamicEnabled: boolean;
+          runtimeFlagMode: string;
+          stagesJson: Array<Record<string, unknown>>;
+        }
+      | undefined;
+    try {
+      const [foundDef] = await db
+        .select({
+          dynamicEnabled: ctfChallengeDefinitions.dynamicEnabled,
+          runtimeFlagMode: ctfChallengeDefinitions.runtimeFlagMode,
+          stagesJson: ctfChallengeDefinitions.stagesJson,
+        })
+        .from(ctfChallengeDefinitions)
+        .where(eq(ctfChallengeDefinitions.challengeId, challengeId))
+        .limit(1);
+      dynDef = foundDef;
+    } catch (lookupErr) {
+      if (isOptionalTableMissingError(lookupErr)) {
+        logStructuredError('ctf.submit.optional_def_unavailable', lookupErr, { challengeId });
+        if (challengePre.randomizedPerParticipant) {
+          return res.status(503).json({
+            error: 'Dynamic instance verification is temporarily unavailable. Please try again shortly.',
+          });
+        }
+      } else {
+        throw lookupErr;
+      }
+    }
 
     let isCorrect = false;
-    if (dynDef?.dynamicEnabled && dynDef.runtimeFlagMode === 'runtime_instance') {
-      const [instRow] = await db
-        .select()
-        .from(ctfChallengeInstances)
-        .where(and(eq(ctfChallengeInstances.challengeId, challengeId), eq(ctfChallengeInstances.userId, u.id)))
-        .limit(1);
+    const requiresDynamicInstance = Boolean(
+      (dynDef?.dynamicEnabled && dynDef.runtimeFlagMode === 'runtime_instance') ||
+        (challengePre.randomizedPerParticipant && dynDef?.runtimeFlagMode !== 'static'),
+    );
+    if (requiresDynamicInstance) {
+      let instRow: typeof ctfChallengeInstances.$inferSelect | undefined;
+      try {
+        const [foundInst] = await db
+          .select()
+          .from(ctfChallengeInstances)
+          .where(and(eq(ctfChallengeInstances.challengeId, challengeId), eq(ctfChallengeInstances.userId, u.id)))
+          .limit(1);
+        instRow = foundInst;
+      } catch (instErr) {
+        if (isOptionalTableMissingError(instErr)) {
+          logStructuredError('ctf.submit.instance_table_unavailable', instErr, { challengeId });
+          return res.status(503).json({
+            error: 'Dynamic instance verification is temporarily unavailable. Please try again shortly.',
+          });
+        }
+        throw instErr;
+      }
       if (!instRow) {
         return res.status(400).json({ error: 'Start your dynamic challenge instance and complete all stages before submitting a runtime flag.' });
       }
-      const stages =
-        Array.isArray(dynDef.stagesJson) && dynDef.stagesJson.length > 0
-          ? dynDef.stagesJson
-          : buildDefaultMultiStages({
-              title: challengePre.title,
-              category: challengePre.category,
-              dynamicEnabled: true,
-            });
+      if (instRow.status !== 'active' || instRow.expiresAt.getTime() <= Date.now()) {
+        return res.status(409).json({
+          error: 'Your dynamic challenge instance has expired. Reset your instance and verify all stages before submitting the runtime flag.',
+        });
+      }
+      const isSeccomp = challengePre.slug === SECCOMP_CHALLENGE_SLUG;
+      const stages = isSeccomp
+        ? buildSeccompStages()
+        : requiresDynamicInstance
+          ? buildCategoryStages(
+              buildCategoryScenario({
+                seed: instRow.instanceSeed,
+                slug: challengePre.slug,
+                title: challengePre.title,
+                category: challengePre.category,
+                attachmentName: challengePre.attachmentName,
+              }),
+            )
+          : Array.isArray(dynDef?.stagesJson) && dynDef.stagesJson.length > 0
+            ? dynDef.stagesJson
+            : buildDefaultMultiStages({
+                title: challengePre.title,
+                category: challengePre.category,
+                dynamicEnabled: true,
+              });
       if (stages.length > 0) {
         const stageProg = await db
           .select({ stageId: ctfChallengeStageProgress.stageId, verified: ctfChallengeStageProgress.verified })
@@ -3784,7 +3887,7 @@ export function createApiRouter(): Router {
         submittedFlagMasked: maskFlag(rawFlag),
         isCorrect,
         pointsAwarded,
-        ipAddress: req.ip || '0.0.0.0',
+        ipAddress: getTrustedClientIp(req),
         suspicionScore,
       });
 
@@ -3856,16 +3959,26 @@ export function createApiRouter(): Router {
       });
     }
 
-    await grantAchievementIfMissing(u.id, 'FIRST_BLOOD_CTF');
+    // Non-fatal post-commit side effects: the solve & points are already durably committed,
+    // so an achievement notification or WebSocket hiccup must NEVER turn a valid solve into HTTP 500.
+    try {
+      await grantAchievementIfMissing(u.id, 'FIRST_BLOOD_CTF');
+    } catch (achErr) {
+      logStructuredError('ctf.submit.achievement_grant_failed', achErr, { userId: u.id, challengeId });
+    }
 
-    broadcastPublicEvent('leaderboard:updated', {
-      challengeId,
-      challengeTitle: txResult.challengeTitle,
-      category: normalizeCtfCategory(txResult.challengeCategory),
-      solver: u.username,
-      pointsAwarded: txResult.pointsAwarded,
-      isFirstBlood: txResult.isFirstBlood,
-    });
+    try {
+      broadcastPublicEvent('leaderboard:updated', {
+        challengeId,
+        challengeTitle: txResult.challengeTitle,
+        category: normalizeCtfCategory(txResult.challengeCategory),
+        solver: u.username,
+        pointsAwarded: txResult.pointsAwarded,
+        isFirstBlood: txResult.isFirstBlood,
+      });
+    } catch (broadcastErr) {
+      logStructuredError('ctf.submit.broadcast_failed', broadcastErr, { challengeId });
+    }
 
     res.json({
       correct: true,
@@ -7287,7 +7400,30 @@ export function createApiRouter(): Router {
         return res.status(400).json({ error: 'Title, description, and secret flag are required.' });
       }
 
+      const attachmentContent = req.body.attachmentContent ? String(req.body.attachmentContent).slice(0, 12000) : null;
+      const hintsJson = Array.isArray(req.body.hints)
+        ? req.body.hints.map((h: unknown) => sanitizeText(String(h || ''), 500)).filter(Boolean).slice(0, 8)
+        : Array.isArray(req.body.hintsJson)
+          ? req.body.hintsJson.map((h: unknown) => sanitizeText(String(h || ''), 500)).filter(Boolean).slice(0, 8)
+          : [];
       const slug = `${title.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 32)}-${crypto.randomBytes(2).toString('hex')}`;
+      const exposureAudit = validateChallengePublishSecurity({
+        slug,
+        title,
+        category,
+        description,
+        hintsJson,
+        attachmentContent,
+        knownFlag: flag,
+      });
+      if (!exposureAudit.safeToPublish) {
+        return res.status(400).json({
+          error: 'Flag exposure audit blocked publishing: remove plaintext or reversibly encoded flags from challenge text, hints, or attachments.',
+          findings: exposureAudit.findings,
+        });
+      }
+
+      const dynamicByDefault = req.body.dynamicEnabled !== false;
       const [created] = await db
         .insert(ctfChallenges)
         .values({
@@ -7298,13 +7434,54 @@ export function createApiRouter(): Router {
           description,
           basePoints,
           currentPoints: basePoints,
-          flagHash: hashFlag(flag),
+          hintsJson,
+          flagHash: dynamicByDefault
+            ? hashFlag(`disabled-static:${crypto.randomBytes(32).toString('hex')}`)
+            : hashFlag(flag),
+          randomizedPerParticipant: dynamicByDefault,
           explanationAfterSolve: sanitizeText(String(req.body.explanation || ''), 1000),
           attachmentName: req.body.attachmentName ? sanitizeText(String(req.body.attachmentName), 80) : null,
-          attachmentContent: req.body.attachmentContent ? String(req.body.attachmentContent).slice(0, 12000) : null,
+          attachmentContent,
           published: true,
         })
         .returning();
+
+      try {
+        const scenario = buildCategoryScenario({
+          seed: 'preview',
+          slug: created.slug,
+          title: created.title,
+          category: created.category,
+          attachmentName: created.attachmentName,
+        });
+        const defaultStages = created.slug === SECCOMP_CHALLENGE_SLUG
+          ? buildSeccompStages()
+          : buildCategoryStages(scenario);
+        const canonicalDifficulty = mapToCanonicalDifficulty(difficulty);
+        const band = DIFFICULTY_TARGET_BANDS[canonicalDifficulty];
+        await db
+          .insert(ctfChallengeDefinitions)
+          .values({
+            challengeId: created.id,
+            canonicalDifficulty,
+            targetSolveMinutesMin: band.minMinutes,
+            targetSolveMinutesMax: band.maxMinutes,
+            dynamicEnabled: dynamicByDefault,
+            runtimeFlagMode: dynamicByDefault ? 'runtime_instance' : 'static',
+            stagesJson: defaultStages as unknown as Array<Record<string, unknown>>,
+            evidenceSpecsJson: [],
+            hintLadderJson: {},
+            masteryCheckJson: [],
+            authoringMetaJson: {},
+            updatedById: actor.id,
+            updatedAt: new Date(),
+          })
+          .onConflictDoNothing();
+      } catch (defErr) {
+        if (!isOptionalTableMissingError(defErr)) {
+          logStructuredError('admin.ctf.create_def_failed', defErr, { challengeId: created.id });
+        }
+      }
 
       await recordAuditLog({
         actorId: actor.id,
@@ -7312,7 +7489,7 @@ export function createApiRouter(): Router {
         action: 'CTF_CHALLENGE_CREATED',
         resourceType: 'ctf_challenge',
         resourceId: String(created.id),
-        newStateJson: { title, category, difficulty, basePoints },
+        newStateJson: { title, category, difficulty, basePoints, dynamicEnabled: dynamicByDefault },
         ipAddress: req.ip,
       });
 
@@ -7324,6 +7501,7 @@ export function createApiRouter(): Router {
           category: created.category,
           difficulty: created.difficulty,
           basePoints: created.basePoints,
+          randomizedPerParticipant: created.randomizedPerParticipant,
         },
       });
     },
@@ -7342,9 +7520,68 @@ export function createApiRouter(): Router {
       if (typeof req.body.difficulty === 'string') patch.difficulty = sanitizeText(req.body.difficulty, 30);
       if (typeof req.body.basePoints === 'number') patch.basePoints = Math.max(50, Math.min(2000, req.body.basePoints));
       if (typeof req.body.contentVersion === 'string') patch.contentVersion = sanitizeText(req.body.contentVersion, 30);
-      if (typeof req.body.flag === 'string' && req.body.flag.trim()) {
-        patch.flagHash = hashFlag(sanitizeText(req.body.flag, 160));
+      if (typeof req.body.description === 'string') patch.description = sanitizeText(req.body.description, 2000);
+      if (Array.isArray(req.body.hintsJson)) {
+        patch.hintsJson = req.body.hintsJson
+          .map((h: unknown) => sanitizeText(String(h || ''), 500))
+          .filter(Boolean)
+          .slice(0, 8);
       }
+      if (req.body.attachmentContent === null) {
+        patch.attachmentContent = null;
+      } else if (typeof req.body.attachmentContent === 'string') {
+        patch.attachmentContent = req.body.attachmentContent.slice(0, 12000);
+      }
+      const nextFlagRaw = typeof req.body.flag === 'string' && req.body.flag.trim() ? sanitizeText(req.body.flag, 160) : null;
+      if (nextFlagRaw) {
+        patch.flagHash = hashFlag(nextFlagRaw);
+      }
+
+      const needsSecurityAudit = Boolean(
+        patch.published === true ||
+          nextFlagRaw ||
+          'description' in patch ||
+          'hintsJson' in patch ||
+          'attachmentContent' in patch,
+      );
+      if (needsSecurityAudit) {
+        const [existingCh] = await db
+          .select({
+            slug: ctfChallenges.slug,
+            title: ctfChallenges.title,
+            category: ctfChallenges.category,
+            description: ctfChallenges.description,
+            hintsJson: ctfChallenges.hintsJson,
+            attachmentContent: ctfChallenges.attachmentContent,
+          })
+          .from(ctfChallenges)
+          .where(eq(ctfChallenges.id, id))
+          .limit(1);
+        if (!existingCh) return res.status(404).json({ error: 'Challenge not found.' });
+        const exposureAudit = validateChallengePublishSecurity({
+          slug: existingCh.slug,
+          title: existingCh.title,
+          category: existingCh.category,
+          description: ('description' in patch ? String(patch.description || '') : existingCh.description),
+          hintsJson: Array.isArray(patch.hintsJson)
+            ? (patch.hintsJson as string[])
+            : Array.isArray(existingCh.hintsJson)
+              ? existingCh.hintsJson
+              : [],
+          attachmentContent:
+            'attachmentContent' in patch
+              ? (patch.attachmentContent as string | null)
+              : existingCh.attachmentContent,
+          knownFlag: nextFlagRaw,
+        });
+        if (!exposureAudit.safeToPublish) {
+          return res.status(400).json({
+            error: 'Flag exposure audit blocked update: remove plaintext or reversibly encoded flags from challenge fields before saving or publishing.',
+            findings: exposureAudit.findings,
+          });
+        }
+      }
+
       const [updated] = await db
         .update(ctfChallenges)
         .set(patch)

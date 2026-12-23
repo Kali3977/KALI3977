@@ -29,6 +29,8 @@ import { SafeRichText } from './SafeRichText';
 import { FirstBloodCelebration, SkeletonBlock } from './ui/MotionPrimitives';
 import { CtfGuidePanel } from './ctf/CtfGuidePanel';
 import { CtfEcosystemPanel } from './ctf/CtfEcosystemPanel';
+import { DifficultyMeter } from './ui/DifficultyMeter';
+import { TermTooltip } from './ui/TermTooltip';
 
 export interface ProgressiveHint {
   index: number;
@@ -284,17 +286,17 @@ export const CtfChallengeModal: React.FC<CtfChallengeModalProps> = ({
               </div>
             ) : detail ? (
               <>
-                <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600 dark:text-kali-muted">
-                  <span className="font-semibold text-emerald-800 dark:text-kali-accent">
+                <div className="flex flex-wrap items-center gap-2.5 text-xs text-kali-muted">
+                  <span className="font-semibold text-kali-accent">
                     {mapToCoreCtfCategory(detail.normalizedCategory || detail.category)}
                   </span>
-                  <span>·</span>
-                  <span>{normalizeDifficultyTier(detail.difficulty)}</span>
-                  <span>·</span>
+                  <span aria-hidden="true">·</span>
+                  <DifficultyMeter difficulty={normalizeDifficultyTier(detail.difficulty)} compact />
+                  <span aria-hidden="true">·</span>
                   <span className="inline-flex items-center gap-1 tabular-nums">
                     <Clock className="h-3 w-3" /> ~{detail.estimatedMinutes} min
                   </span>
-                  <span>·</span>
+                  <span aria-hidden="true">·</span>
                   <span className="inline-flex items-center gap-1 tabular-nums">
                     <Users className="h-3 w-3" /> {detail.solveCount} solves
                   </span>
@@ -422,10 +424,39 @@ export const CtfChallengeModal: React.FC<CtfChallengeModalProps> = ({
                 </div>
               )}
 
-              {/* Challenge Description & Objectives */}
-              <div className="space-y-3">
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-kali-muted">
-                  Mission Description &amp; Instructions
+              {/* At-a-glance orientation bar for beginners and fast scanning */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 rounded-xl border border-kali-border bg-kali-inset/60 p-3.5 text-xs">
+                <div>
+                  <div className="text-[11px] text-kali-muted">Difficulty</div>
+                  <div className="mt-1">
+                    <DifficultyMeter difficulty={normalizeDifficultyTier(detail.difficulty)} compact />
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[11px] text-kali-muted">Estimated time</div>
+                  <div className="mt-1 font-mono font-medium text-kali-text tabular-nums">
+                    ~{detail.estimatedMinutes} min
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[11px] text-kali-muted">Hints available</div>
+                  <div className="mt-1 font-mono font-medium text-kali-text tabular-nums">
+                    {detail.progressiveHints.filter((h) => h.unlocked).length}/{detail.progressiveHints.length} unlocked
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[11px] text-kali-muted">Status</div>
+                  <div className={`mt-1 font-semibold ${detail.solved ? 'text-kali-accent' : 'text-kali-text'}`}>
+                    {detail.solved ? 'Solved' : 'In progress'}
+                  </div>
+                </div>
+              </div>
+
+              {/* 01 — Challenge Description & Objectives */}
+              <div className="space-y-3 rounded-xl border border-kali-border bg-kali-surface p-4 sm:p-5">
+                <h3 className="flex items-center gap-2 font-display text-sm font-semibold text-kali-text">
+                  <span className="font-mono text-xs text-kali-accent">01</span>
+                  Instructions &amp; Goal
                 </h3>
                 <SafeRichText
                   content={detail.description}
@@ -446,14 +477,17 @@ export const CtfChallengeModal: React.FC<CtfChallengeModalProps> = ({
                 ) : null}
               </div>
 
-              {/* Environment / Target & Downloadable Attachment */}
+              {/* 02 — Environment / Target & Downloadable Attachment */}
               <div className="grid gap-4 md:grid-cols-2">
-                <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-inset p-4 space-y-2">
-                  <div className="flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-kali-text">
-                    <Server className="h-4 w-4 text-cyan-700 dark:text-kali-secondary" />
-                    <span>Target Environment &amp; Connection</span>
+                <div className="rounded-xl border border-kali-border bg-kali-inset/50 p-4 space-y-2">
+                  <div className="flex items-center gap-2 font-display text-xs font-semibold text-kali-text">
+                    <span className="font-mono text-kali-accent">02</span>
+                    <Server className="h-3.5 w-3.5 text-kali-secondary" />
+                    <span>
+                      Evidence &amp; <TermTooltip termId="dynamic-instance">Environment</TermTooltip>
+                    </span>
                   </div>
-                  <p className="text-xs text-slate-600 dark:text-kali-muted leading-relaxed">
+                  <p className="text-xs text-kali-muted leading-relaxed">
                     {detail.targetEnvironment.statusMessage}
                   </p>
                   {detail.attachmentName ? (
@@ -499,13 +533,14 @@ export const CtfChallengeModal: React.FC<CtfChallengeModalProps> = ({
               {/* Progressive Hint Unlock System */}
               {detail.progressiveHints.length > 0 ? (
                 <div className="space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-kali-muted">
-                      <HelpCircle className="h-3.5 w-3.5" />
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="flex items-center gap-2 font-display text-sm font-semibold text-kali-text">
+                      <span className="font-mono text-xs text-kali-accent">03</span>
+                      <HelpCircle className="h-3.5 w-3.5 text-kali-muted" />
                       Progressive Hints ({detail.progressiveHints.filter((h) => h.unlocked).length}/
                       {detail.progressiveHints.length})
                     </h3>
-                    <span className="text-[11px] text-slate-500 dark:text-kali-muted">
+                    <span className="text-[11px] text-kali-muted">
                       Unlocking hints reduces solve points (25% minimum floor)
                     </span>
                   </div>
@@ -571,12 +606,15 @@ export const CtfChallengeModal: React.FC<CtfChallengeModalProps> = ({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <label
                     htmlFor={`modal-flag-${detail.id}`}
-                    className="flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-kali-text"
+                    className="flex items-center gap-2 font-display text-sm font-semibold text-kali-text"
                   >
-                    <Flag className="h-3.5 w-3.5 text-emerald-700 dark:text-kali-accent" />
-                    Submit Flag
+                    <span className="font-mono text-xs text-kali-accent">04</span>
+                    <Flag className="h-3.5 w-3.5 text-kali-accent" />
+                    <span>
+                      Submit <TermTooltip termId="flag">Flag</TermTooltip>
+                    </span>
                   </label>
-                  <span className="font-mono text-[11px] text-slate-500 dark:text-kali-muted">
+                  <span className="font-mono text-[11px] text-kali-muted">
                     Format: {detail.flagFormat}
                   </span>
                 </div>

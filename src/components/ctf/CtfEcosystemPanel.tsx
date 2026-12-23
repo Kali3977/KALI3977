@@ -106,7 +106,16 @@ export const CtfEcosystemPanel: React.FC<CtfEcosystemPanelProps> = ({
   const [busyInstance, setBusyInstance] = useState(false);
 
   const [stageInputs, setStageInputs] = useState<Record<string, string>>({});
-  const [stageMsg, setStageMsg] = useState<Record<string, { ok: boolean; text: string }>>({});
+  const [stageMsg, setStageMsg] = useState<
+    Record<
+      string,
+      {
+        ok: boolean;
+        text: string;
+        policyChecks?: Array<{ id: string; label: string; passed: boolean; detail: string }>;
+      }
+    >
+  >({});
   const [submittingStage, setSubmittingStage] = useState<string | null>(null);
   const [unlockedRuntimeProof, setUnlockedRuntimeProof] = useState<string | null>(null);
 
@@ -165,10 +174,10 @@ export const CtfEcosystemPanel: React.FC<CtfEcosystemPanelProps> = ({
 
   const handleDownloadDynamicArtifact = async () => {
     try {
-      const res = await apiFetch<{ filename: string; content: string }>(
+      const res = await apiFetch<{ filename: string; content: string; contentType?: string }>(
         `/api/ctf/${challengeId}/instance/artifact?format=json`,
       );
-      const blob = new Blob([res.content], { type: 'text/plain;charset=utf-8' });
+      const blob = new Blob([res.content], { type: `${res.contentType || 'text/plain'};charset=utf-8` });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -197,11 +206,15 @@ export const CtfEcosystemPanel: React.FC<CtfEcosystemPanelProps> = ({
         feedback: string;
         stages: StageView[];
         unlockedRuntimeProof: string | null;
+        policyChecks?: Array<{ id: string; label: string; passed: boolean; detail: string }>;
       }>(`/api/ctf/${challengeId}/stages/${stageId}/submit`, {
         method: 'POST',
         body: JSON.stringify({ submission: value }),
       });
-      setStageMsg((prev) => ({ ...prev, [stageId]: { ok: res.accepted, text: res.feedback } }));
+      setStageMsg((prev) => ({
+        ...prev,
+        [stageId]: { ok: res.accepted, text: res.feedback, policyChecks: res.policyChecks },
+      }));
       if (res.unlockedRuntimeProof) {
         setUnlockedRuntimeProof(res.unlockedRuntimeProof);
       }
@@ -398,28 +411,66 @@ export const CtfEcosystemPanel: React.FC<CtfEcosystemPanelProps> = ({
                 </div>
                 <p className="text-xs text-slate-600 dark:text-kali-muted">{st.objective}</p>
                 {st.unlocked && !st.verified ? (
-                  <div className="flex flex-col sm:flex-row gap-2 pt-1">
-                    <input
-                      type="text"
-                      value={stageInputs[st.id] || ''}
-                      onChange={(e) => setStageInputs((p) => ({ ...p, [st.id]: e.target.value }))}
-                      placeholder={st.requiredAction}
-                      className="flex-1 rounded-lg border border-slate-300 dark:border-kali-border bg-slate-50 dark:bg-kali-surface px-3 py-1.5 font-mono text-xs text-slate-900 dark:text-kali-text"
-                    />
-                    <button
-                      type="button"
-                      disabled={submittingStage === st.id}
-                      onClick={() => void handleStageSubmit(st.id)}
-                      className="rounded-lg bg-slate-900 dark:bg-kali-accent px-3.5 py-1.5 text-xs font-semibold text-white dark:text-kali-accent-ink disabled:opacity-50 whitespace-nowrap"
-                    >
-                      {submittingStage === st.id ? 'Checking...' : 'Verify Stage'}
-                    </button>
-                  </div>
+                  st.id === 'seccomp_policy_patch' ? (
+                    <div className="space-y-2 pt-1">
+                      <textarea
+                        rows={7}
+                        value={stageInputs[st.id] || ''}
+                        onChange={(e) => setStageInputs((p) => ({ ...p, [st.id]: e.target.value }))}
+                        placeholder={st.requiredAction}
+                        className="w-full rounded-lg border border-slate-300 dark:border-kali-border bg-slate-50 dark:bg-kali-surface px-3 py-2 font-mono text-[11px] text-slate-900 dark:text-kali-text"
+                      />
+                      <div className="flex justify-end">
+                        <button
+                          type="button"
+                          disabled={submittingStage === st.id}
+                          onClick={() => void handleStageSubmit(st.id)}
+                          className="rounded-lg bg-slate-900 dark:bg-kali-accent px-3.5 py-1.5 text-xs font-semibold text-white dark:text-kali-accent-ink disabled:opacity-50 whitespace-nowrap"
+                        >
+                          {submittingStage === st.id ? 'Evaluating Policy...' : 'Verify Hardened Policy'}
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex flex-col sm:flex-row gap-2 pt-1">
+                      <input
+                        type="text"
+                        value={stageInputs[st.id] || ''}
+                        onChange={(e) => setStageInputs((p) => ({ ...p, [st.id]: e.target.value }))}
+                        placeholder={st.requiredAction}
+                        className="flex-1 rounded-lg border border-slate-300 dark:border-kali-border bg-slate-50 dark:bg-kali-surface px-3 py-1.5 font-mono text-xs text-slate-900 dark:text-kali-text"
+                      />
+                      <button
+                        type="button"
+                        disabled={submittingStage === st.id}
+                        onClick={() => void handleStageSubmit(st.id)}
+                        className="rounded-lg bg-slate-900 dark:bg-kali-accent px-3.5 py-1.5 text-xs font-semibold text-white dark:text-kali-accent-ink disabled:opacity-50 whitespace-nowrap"
+                      >
+                        {submittingStage === st.id ? 'Checking...' : 'Verify Stage'}
+                      </button>
+                    </div>
+                  )
                 ) : null}
                 {stageMsg[st.id] ? (
-                  <p className={`text-xs font-medium ${stageMsg[st.id].ok ? 'text-emerald-700 dark:text-kali-accent' : 'text-rose-600 dark:text-rose-400'}`}>
-                    {stageMsg[st.id].text}
-                  </p>
+                  <div className="space-y-1.5">
+                    <p className={`text-xs font-medium ${stageMsg[st.id].ok ? 'text-emerald-700 dark:text-kali-accent' : 'text-rose-600 dark:text-rose-400'}`}>
+                      {stageMsg[st.id].text}
+                    </p>
+                    {Array.isArray(stageMsg[st.id].policyChecks) && stageMsg[st.id].policyChecks!.length > 0 ? (
+                      <ul className="space-y-1 rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50/70 dark:bg-kali-surface/50 p-2.5 text-[11px]">
+                        {stageMsg[st.id].policyChecks!.map((chk) => (
+                          <li key={chk.id} className="flex items-start gap-2">
+                            <span className={chk.passed ? 'text-emerald-600 dark:text-kali-accent font-bold' : 'text-rose-600 dark:text-rose-400 font-bold'}>
+                              {chk.passed ? 'PASS' : 'FAIL'}
+                            </span>
+                            <span className="text-slate-700 dark:text-slate-300">
+                              <strong className="font-semibold">{chk.label}:</strong> {chk.detail}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
+                  </div>
                 ) : null}
               </div>
             ))}

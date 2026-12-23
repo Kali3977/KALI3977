@@ -234,6 +234,16 @@ export function hashInstanceFlag(flag: string, secret: string): string {
 }
 
 export function verifyHashConstantTime(candidate: string, expectedHash: string, secret: string): boolean {
+  if (
+    typeof candidate !== 'string' ||
+    !candidate.trim() ||
+    typeof expectedHash !== 'string' ||
+    !/^[a-f0-9]{64}$/i.test(expectedHash) ||
+    typeof secret !== 'string' ||
+    !secret
+  ) {
+    return false;
+  }
   const candHash = hashInstanceFlag(candidate, secret);
   const a = Buffer.from(candHash, 'hex');
   const b = Buffer.from(expectedHash, 'hex');

@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { db, isTransientDbError, withDbRetry } from './index.ts';
 import {
@@ -9,6 +10,7 @@ import {
   chatChannels,
   competitions,
   courses,
+  ctfChallengeDefinitions,
   ctfChallenges,
   diagnosticAssessments,
   labs,
@@ -21,6 +23,23 @@ import {
   users,
 } from './schema.ts';
 import { hashFlag } from '../lib/domain/security.ts';
+import {
+  buildDefaultEvidenceSpecs,
+  DIFFICULTY_TARGET_BANDS,
+  mapToCanonicalDifficulty,
+} from '../lib/domain/ctf-dynamic-engine.ts';
+import {
+  buildCategoryLearningBreakdown,
+  buildCategoryMasteryQuestions,
+  buildCategoryScenario,
+  buildCategoryStages,
+} from '../lib/domain/ctf-category-engine.ts';
+import {
+  SECCOMP_CHALLENGE_SLUG,
+  SECCOMP_LEARNING_BREAKDOWN,
+  buildSeccompMasteryQuestions,
+  buildSeccompStages,
+} from '../lib/domain/ctf-seccomp-engine.ts';
 import { DEFAULT_AI_MENTOR_CONFIG } from '../lib/ai/mentor-limits.ts';
 import { CURRICULUM_COURSES, DIAGNOSTIC_ASSESSMENTS } from './seed-curriculum.ts';
 import { SEEDED_BOOKS, SEEDED_CTF_CHALLENGES } from './seed-ctf-books.ts';
@@ -391,38 +410,85 @@ async function syncBooksLibrary(): Promise<void> {
   }
 }
 
+export function buildSeededDynamicDefinition(ch: (typeof SEEDED_CTF_CHALLENGES)[number], challengeId: number) {
+  const isSeccomp = ch.slug === SECCOMP_CHALLENGE_SLUG;
+  const canonicalDifficulty = mapToCanonicalDifficulty(ch.difficulty);
+  const band = DIFFICULTY_TARGET_BANDS[canonicalDifficulty];
+  const scenario = isSeccomp
+    ? null
+    : buildCategoryScenario({
+        seed: 'preview',
+        slug: ch.slug,
+        title: ch.title,
+        category: ch.category,
+        attachmentName: ch.attachmentName,
+      });
+  const stages = isSeccomp ? buildSeccompStages() : buildCategoryStages(scenario!);
+  const evidenceSpecs = buildDefaultEvidenceSpecs({ dynamicEnabled: true });
+  const masteryQuestions = isSeccomp
+    ? buildSeccompMasteryQuestions()
+    : buildCategoryMasteryQuestions(ch.category, ch.title);
+  const learningBreakdown = isSeccomp
+    ? SECCOMP_LEARNING_BREAKDOWN
+    : buildCategoryLearningBreakdown(ch.category, ch.title, ch.explanationAfterSolve || ch.description);
+
+  return {
+    challengeId,
+    canonicalDifficulty,
+    targetSolveMinutesMin: band.minMinutes,
+    targetSolveMinutesMax: band.maxMinutes,
+    dynamicEnabled: true,
+    runtimeFlagMode: 'runtime_instance' as const,
+    stagesJson: stages as unknown as Array<Record<string, unknown>>,
+    evidenceSpecsJson: evidenceSpecs as unknown as Array<Record<string, unknown>>,
+    masteryCheckJson: masteryQuestions as unknown as Array<Record<string, unknown>>,
+    learningBreakdownJson: learningBreakdown as unknown as Record<string, unknown>,
+    updatedAt: new Date(),
+  };
+}
+
 async function syncCtfChallenges(mainCompId: number | null): Promise<void> {
   for (const ch of SEEDED_CTF_CHALLENGES) {
+    // Store an unguessable CSPRNG HMAC sentinel on ctf_challenges.flag_hash so static source
+    // flags can NEVER authenticate a solve even if a fallback path were ever reached.
+    const disabledStaticFlagHash = hashFlag(`disabled-static:${crypto.randomBytes(32).toString('hex')}`);
     const [existing] = await db
       .select()
       .from(ctfChallenges)
       .where(eq(ctfChallenges.slug, ch.slug))
       .limit(1);
+    let challengeId: number;
     if (!existing) {
-      await db.insert(ctfChallenges).values({
-        competitionId: mainCompId,
-        slug: ch.slug,
-        title: ch.title,
-        category: ch.category,
-        difficulty: ch.difficulty,
-        description: ch.description,
-        basePoints: ch.basePoints,
-        currentPoints: ch.basePoints,
-        scoringMode: 'dynamic',
-        flagHash: hashFlag(ch.flag),
-        hintsJson: ch.hintsJson,
-        learningObjectivesJson: ch.learningObjectivesJson,
-        relatedCourseSlug: ch.relatedCourseSlug,
-        relatedBookTitle: ch.relatedBookTitle,
-        referenceUrl: ch.referenceUrl,
-        flagFormat: 'KALI3977{...}',
-        unlockAfterSlug: ch.unlockAfterSlug ?? null,
-        explanationAfterSolve: ch.explanationAfterSolve,
-        attachmentName: ch.attachmentName,
-        attachmentContent: ch.attachmentContent,
-        published: true,
-      });
+      const [inserted] = await db
+        .insert(ctfChallenges)
+        .values({
+          competitionId: mainCompId,
+          slug: ch.slug,
+          title: ch.title,
+          category: ch.category,
+          difficulty: ch.difficulty,
+          description: ch.description,
+          basePoints: ch.basePoints,
+          currentPoints: ch.basePoints,
+          scoringMode: 'dynamic',
+          flagHash: disabledStaticFlagHash,
+          hintsJson: ch.hintsJson,
+          learningObjectivesJson: ch.learningObjectivesJson,
+          relatedCourseSlug: ch.relatedCourseSlug,
+          relatedBookTitle: ch.relatedBookTitle,
+          referenceUrl: ch.referenceUrl,
+          flagFormat: 'KALI3977{...}',
+          unlockAfterSlug: ch.unlockAfterSlug ?? null,
+          explanationAfterSolve: ch.explanationAfterSolve,
+          attachmentName: ch.attachmentName,
+          attachmentContent: ch.attachmentContent,
+          randomizedPerParticipant: true,
+          published: true,
+        })
+        .returning({ id: ctfChallenges.id });
+      challengeId = inserted.id;
     } else {
+      challengeId = existing.id;
       await db
         .update(ctfChallenges)
         .set({
@@ -430,7 +496,7 @@ async function syncCtfChallenges(mainCompId: number | null): Promise<void> {
           category: ch.category,
           difficulty: ch.difficulty,
           description: ch.description,
-          flagHash: hashFlag(ch.flag),
+          flagHash: disabledStaticFlagHash,
           hintsJson: ch.hintsJson,
           learningObjectivesJson: ch.learningObjectivesJson,
           relatedCourseSlug: ch.relatedCourseSlug,
@@ -439,9 +505,34 @@ async function syncCtfChallenges(mainCompId: number | null): Promise<void> {
           attachmentName: ch.attachmentName,
           attachmentContent: ch.attachmentContent,
           explanationAfterSolve: ch.explanationAfterSolve,
+          randomizedPerParticipant: true,
         })
         .where(eq(ctfChallenges.id, existing.id));
     }
+
+    const defValues = buildSeededDynamicDefinition(ch, challengeId);
+    await db
+      .insert(ctfChallengeDefinitions)
+      .values({
+        ...defValues,
+        hintLadderJson: {},
+        authoringMetaJson: {},
+      })
+      .onConflictDoUpdate({
+        target: ctfChallengeDefinitions.challengeId,
+        set: {
+          canonicalDifficulty: defValues.canonicalDifficulty,
+          targetSolveMinutesMin: defValues.targetSolveMinutesMin,
+          targetSolveMinutesMax: defValues.targetSolveMinutesMax,
+          dynamicEnabled: true,
+          runtimeFlagMode: 'runtime_instance',
+          stagesJson: defValues.stagesJson,
+          evidenceSpecsJson: defValues.evidenceSpecsJson,
+          masteryCheckJson: defValues.masteryCheckJson,
+          learningBreakdownJson: defValues.learningBreakdownJson,
+          updatedAt: defValues.updatedAt,
+        },
+      });
   }
 }
 
@@ -589,7 +680,7 @@ async function repairSeededData(): Promise<void> {
     .where(sql`${competitions.rulesText} = ''`);
 }
 
-const SEED_SCHEMA_VERSION = '2026-11-22-v1';
+const SEED_SCHEMA_VERSION = '2026-12-22-ctf-hardening-v2';
 
 async function isAlreadySeededAtCurrentVersion(): Promise<boolean> {
   const [versionRow, compCount, courseCount, ctfCount] = await Promise.all([

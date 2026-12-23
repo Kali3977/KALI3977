@@ -79,6 +79,8 @@ import {
 import { HardwareDashboardCarousel } from './hardware/HardwareDashboardCarousel';
 import type { HardwareModelId } from '../lib/domain/hardware-devices';
 import { HackerMascotDashboard } from './home/HackerMascotDashboard';
+import { BeginnerGlossaryBar } from './ui/BeginnerGlossaryBar';
+import { DifficultyMeter } from './ui/DifficultyMeter';
 
 const GUEST_DRAGON_LOADOUT_KEY = 'kali3977_guest_dragon_loadout_v1';
 
@@ -156,84 +158,87 @@ const LearningPathsRail: React.FC<{
       aria-labelledby="home-learning-heading"
       className="space-y-6"
     >
-      <div className="flex flex-wrap items-end justify-between gap-4">
+      <div className="flex flex-wrap items-end justify-between gap-4 pb-4 border-b border-kali-border">
         <div className="space-y-1">
-          <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-emerald-700 dark:text-kali-accent">
-            Structured Curriculum
+          <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-kali-accent font-medium">
+            05 · Structured Curriculum
           </p>
           <KineticMaskHeading
             as="h2"
             id="home-learning-heading"
-            className="font-display text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white"
+            className="font-display text-2xl sm:text-3xl font-bold tracking-[-0.03em] text-kali-text leading-tight"
           >
             Learning Paths
           </KineticMaskHeading>
         </div>
 
-        <div className="flex items-center gap-4">
+        <div className="flex items-center gap-5">
           <button
             type="button"
             onClick={() => onNavigate('books')}
-            className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 dark:text-slate-300 hover:text-emerald-700 dark:hover:text-kali-accent transition-colors whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.06em] font-medium text-kali-muted hover:text-kali-text transition-colors whitespace-nowrap cursor-pointer"
           >
-            <BookOpen className="h-4 w-4" />
+            <BookOpen className="h-3.5 w-3.5" />
             Security Manuals
           </button>
           <button
             type="button"
             onClick={() => onNavigate('academy')}
-            className="inline-flex items-center gap-1.5 text-sm font-medium text-emerald-700 dark:text-kali-accent hover:underline whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.06em] font-semibold text-kali-accent hover:opacity-80 whitespace-nowrap cursor-pointer"
           >
             Open Academy
-            <ArrowRight className="h-4 w-4" />
+            <ArrowRight className="h-3.5 w-3.5" />
           </button>
         </div>
       </div>
 
       {/* Continuous scroll-scrubbed connector line */}
-      <div className="relative hidden lg:block h-px w-full bg-slate-200 dark:bg-kali-border overflow-hidden">
+      <div className="relative hidden lg:block h-px w-full bg-kali-border overflow-hidden">
         {enableScrollLine ? (
           <motion.div
             style={{ scaleX: lineScale }}
-            className="h-full w-full origin-left bg-emerald-600 dark:bg-kali-accent"
+            className="h-full w-full origin-left bg-kali-accent"
           />
         ) : (
-          <div className="h-full w-full bg-emerald-600/60 dark:bg-kali-accent/60" />
+          <div className="h-full w-full bg-kali-accent/70" />
         )}
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 border border-kali-border gap-px bg-kali-border">
         {paths.map((path, idx) => (
           <button
             key={path.spec.id}
             type="button"
             onClick={() => onOpenTier(path.spec.id)}
-            className="group flex flex-col justify-between rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-5 text-left hover:border-emerald-500/60 dark:hover:border-kali-accent/60 transition-colors space-y-4"
+            className="group flex flex-col justify-between bg-kali-surface p-5 sm:p-6 text-left hover:bg-kali-elevated/65 transition-colors space-y-5 cursor-pointer"
           >
-            <div className="space-y-2">
-              <div className="flex items-center justify-between text-xs font-mono text-slate-500 dark:text-slate-400">
-                <span className="text-emerald-700 dark:text-kali-accent font-semibold">
-                  0{idx + 1}
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between font-mono text-[11px] text-kali-muted">
+                <span className="text-kali-accent font-semibold">
+                  0{idx + 1}.
                 </span>
                 <span className="tabular-nums">
                   {path.completedLessons}/{path.totalLessons} lessons
                 </span>
               </div>
-              <h3 className="font-display text-base font-semibold text-slate-900 dark:text-white group-hover:text-emerald-700 dark:group-hover:text-kali-accent transition-colors">
+              <h3 className="font-display text-lg font-semibold tracking-[-0.02em] text-kali-text group-hover:text-kali-accent transition-colors">
                 {path.spec.label}
               </h3>
-              <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed line-clamp-2">
+              <p className="text-xs text-kali-muted leading-relaxed line-clamp-2">
                 {path.spec.tagline}
+              </p>
+              <p className="font-mono text-[10px] text-kali-muted leading-snug">
+                {idx === 0 ? 'Start here · No prerequisites' : `Prereq: ${path.spec.requiredKnowledge}`}
               </p>
             </div>
 
-            <div className="space-y-2.5 w-full">
+            <div className="space-y-3 w-full">
               <ScrollProgressBar
                 percent={path.progressPct}
                 label={`${path.spec.label} learning path progress`}
-                tone="emerald"
+                tone="accent"
               />
-              <span className="inline-flex items-center gap-1 text-xs font-semibold text-slate-700 dark:text-slate-200 group-hover:text-emerald-700 dark:group-hover:text-kali-accent">
+              <span className="inline-flex items-center gap-1 font-mono text-[11px] uppercase tracking-[0.06em] font-medium text-kali-text group-hover:text-kali-accent">
                 {path.hasStarted ? 'Continue Path' : 'Start Path'}
                 <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
               </span>
@@ -928,6 +933,14 @@ export const HomeDashboard: React.FC<{
       />
 
       {/* =====================================================================
+          OPTIONAL BEGINNER STARTING POINT, 6-STEP ROADMAP & GLOSSARY
+      ====================================================================== */}
+      <BeginnerGlossaryBar
+        onNavigate={onNavigate}
+        onOpenLearningPath={openLearningTier}
+      />
+
+      {/* =====================================================================
           BAND 2 — SCROLL-DRIVEN STORYTELLING (RECON -> LABS -> EVOLUTION)
       ====================================================================== */}
       <CyberScrollStory
@@ -975,31 +988,31 @@ export const HomeDashboard: React.FC<{
         aria-labelledby="home-ctf-heading"
         className="space-y-5 scroll-mt-24"
       >
-        <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="flex flex-wrap items-end justify-between gap-4 pb-4 border-b border-kali-border">
           <div className="space-y-1">
-            <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-emerald-700 dark:text-kali-accent">
-              Capture The Flag
+            <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-kali-accent font-medium">
+              04 · Capture The Flag
             </p>
             <KineticMaskHeading
               as="h2"
               id="home-ctf-heading"
-              className="font-display text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white"
+              className="font-display text-2xl sm:text-3xl font-bold tracking-[-0.03em] text-kali-text leading-tight"
             >
               Featured Challenges
             </KineticMaskHeading>
           </div>
-          <div className="flex items-center gap-4">
-            <span className="font-mono text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+          <div className="flex items-center gap-5">
+            <span className="font-mono text-[11px] text-kali-muted tabular-nums">
               {solvedChallengesCount}/{challenges.length} solved
             </span>
             <button
               type="button"
               data-testid="home-view-all-ctf"
               onClick={() => onNavigate('ctf')}
-              className="inline-flex items-center gap-1.5 text-sm font-medium text-emerald-700 dark:text-kali-accent hover:underline whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.06em] font-semibold text-kali-accent hover:opacity-80 whitespace-nowrap shrink-0 cursor-pointer"
             >
               Explore All Challenges
-              <ArrowRight className="h-4 w-4" />
+              <ArrowRight className="h-3.5 w-3.5" />
             </button>
           </div>
         </div>
@@ -1019,10 +1032,10 @@ export const HomeDashboard: React.FC<{
                   role="tab"
                   aria-selected={active}
                   onClick={() => setSelectedCtfCategory(cat)}
-                  className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                  className={`rounded-[2px] border px-3 py-1.5 font-mono text-[11px] uppercase tracking-[0.06em] transition-colors whitespace-nowrap cursor-pointer ${
                     active
-                      ? 'bg-emerald-600 text-white dark:bg-kali-accent dark:text-kali-accent-ink font-semibold'
-                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200/80 dark:bg-kali-surface dark:text-slate-300 dark:hover:bg-kali-elevated'
+                      ? 'border-kali-accent bg-kali-accent text-kali-accent-ink font-semibold'
+                      : 'border-kali-border bg-kali-surface text-kali-muted hover:text-kali-text hover:border-kali-border-strong'
                   }`}
                 >
                   {cat}
@@ -1033,7 +1046,7 @@ export const HomeDashboard: React.FC<{
         )}
 
         {featuredCtfChallenges.length > 0 ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 border border-kali-border gap-px bg-kali-border">
             {featuredCtfChallenges.map((ch) => {
               const coreCat = mapToCoreCtfCategory(ch.normalizedCategory || ch.category);
               const tier = normalizeDifficultyTier(ch.difficulty);
@@ -1043,41 +1056,49 @@ export const HomeDashboard: React.FC<{
                   key={ch.id}
                   testId={`home-ctf-card-${ch.id}`}
                   onClick={() => openChallenge(ch.id)}
-                  className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-5 hover:border-emerald-500/60 dark:hover:border-kali-accent/60 h-full w-full"
+                  className="bg-kali-surface p-5 sm:p-6 hover:bg-kali-elevated/65 h-full w-full rounded-none border-0"
                 >
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
-                      <span className="truncate">
-                        <span className="font-semibold text-slate-800 dark:text-slate-200">
-                          {coreCat}
-                        </span>
-                        <span className="mx-1.5" aria-hidden="true">·</span>
-                        <span>{tier}</span>
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.1em] text-kali-muted">
+                      <span className="truncate font-medium text-kali-text">
+                        {coreCat}
                       </span>
-                      <span className="font-mono font-semibold text-emerald-700 dark:text-kali-accent tabular-nums shrink-0">
+                      <span className="font-semibold text-kali-accent tabular-nums shrink-0">
                         +{xpReward} XP
                       </span>
                     </div>
 
-                    <h3 className="font-display text-base font-semibold text-slate-900 dark:text-white group-hover:text-emerald-700 dark:group-hover:text-kali-accent transition-colors line-clamp-1">
+                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                      <DifficultyMeter difficulty={tier} compact />
+                      {typeof ch.estimatedMinutes === 'number' && ch.estimatedMinutes > 0 && (
+                        <>
+                          <span className="text-kali-border-strong" aria-hidden="true">·</span>
+                          <span className="font-mono text-[11px] text-kali-muted tabular-nums">
+                            ~{ch.estimatedMinutes} min
+                          </span>
+                        </>
+                      )}
+                    </div>
+
+                    <h3 className="font-display text-base sm:text-[17px] font-semibold tracking-[-0.02em] text-kali-text group-hover:text-kali-accent transition-colors line-clamp-1">
                       {ch.title}
                     </h3>
 
-                    <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed line-clamp-2">
+                    <p className="text-xs text-kali-muted leading-relaxed line-clamp-2">
                       {formatChallengePreview(ch.description)}
                     </p>
                   </div>
 
-                  <div className="pt-4 mt-4 border-t border-slate-100 dark:border-kali-border flex items-center justify-between gap-2 text-xs">
+                  <div className="pt-4 mt-4 border-t border-kali-border flex items-center justify-between gap-2 font-mono text-[11px] uppercase tracking-[0.06em]">
                     {ch.solved ? (
-                      <span className="inline-flex items-center gap-1 font-semibold text-emerald-700 dark:text-emerald-400">
+                      <span className="inline-flex items-center gap-1 font-semibold text-kali-accent">
                         <CheckCircle2 className="h-3.5 w-3.5" />
                         Solved
                       </span>
                     ) : (
-                      <span className="text-slate-500 dark:text-slate-400">Unsolved</span>
+                      <span className="text-kali-muted">Unsolved</span>
                     )}
-                    <span className="font-medium text-slate-700 dark:text-slate-300 group-hover:text-emerald-700 dark:group-hover:text-kali-accent inline-flex items-center gap-1">
+                    <span className="font-medium text-kali-text group-hover:text-kali-accent inline-flex items-center gap-1">
                       Open
                       <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
                     </span>
@@ -1087,8 +1108,8 @@ export const HomeDashboard: React.FC<{
             })}
           </div>
         ) : (
-          <div className="rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-6 flex flex-wrap items-center justify-between gap-4">
-            <p className="text-sm text-slate-600 dark:text-slate-400">
+          <div className="border border-kali-border bg-kali-surface p-6 flex flex-wrap items-center justify-between gap-4">
+            <p className="text-sm text-kali-muted">
               No published CTF challenges match this filter.
             </p>
             <button
@@ -1097,7 +1118,7 @@ export const HomeDashboard: React.FC<{
                 setSelectedCtfCategory('All');
                 onNavigate('ctf');
               }}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-kali-border px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-kali-elevated"
+              className="inline-flex items-center gap-1.5 rounded-[2px] border border-kali-border-strong px-4 py-2 font-mono text-[11px] uppercase tracking-[0.06em] font-semibold text-kali-text hover:bg-kali-elevated cursor-pointer"
             >
               Open CTF Board
             </button>

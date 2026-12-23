@@ -158,6 +158,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
   const triggerRefs = useRef<Partial<Record<TopNavGroupId, HTMLButtonElement | null>>>({});
   const panelRefs = useRef<Partial<Record<TopNavGroupId, HTMLDivElement | null>>>({});
   const closeTimerRef = useRef<number | null>(null);
+  const hoverOpenedRef = useRef<{ groupId: TopNavGroupId; at: number } | null>(null);
   const pendingFocusRef = useRef<{ groupId: TopNavGroupId; index: number } | null>(null);
 
   const visibleGroups = useMemo(
@@ -289,7 +290,10 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
     clearCloseTimer();
     setThemeMenuOpen(false);
     setAccountMenuOpen(false);
-    setOpenGroupId(groupId);
+    if (openGroupId !== groupId) {
+      hoverOpenedRef.current = { groupId, at: Date.now() };
+      setOpenGroupId(groupId);
+    }
   };
 
   const handleGroupPointerLeave = (groupId: TopNavGroupId, e: React.PointerEvent) => {
@@ -402,11 +406,11 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
     <>
       <header
         data-testid="smart-topbar"
-        className="kali-topbar shrink-0 sticky top-0 z-40 h-14 lg:h-16 border-b border-slate-200 dark:border-kali-border bg-white/95 dark:bg-kali-bg/95 backdrop-blur-md max-w-full"
+        className="kali-topbar shrink-0 sticky top-0 z-40 h-14 lg:h-16 border-b border-kali-border bg-kali-surface/95 backdrop-blur-md max-w-full"
       >
-        <div className="mx-auto flex h-full max-w-[1440px] items-center justify-between gap-1.5 sm:gap-2 lg:gap-3 px-2 sm:px-4 lg:px-6">
+        <div className="mx-auto flex h-full max-w-[1440px] items-center justify-between gap-1 sm:gap-2 lg:gap-3 px-2 sm:px-4 lg:px-6">
           {/* Left: Mobile Drawer Trigger (when !showDesktopNav) + BrandMark */}
-          <div className="flex items-center gap-1 sm:gap-2.5 shrink-0">
+          <div className="flex items-center gap-0.5 sm:gap-2.5 shrink-0 min-w-0">
             {!showDesktopNav && (
               <button
                 type="button"
@@ -415,12 +419,12 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
                 aria-label="Open navigation menu"
                 aria-expanded={mobileMenuOpen}
                 aria-controls="mobile-nav-drawer"
-                className="relative inline-flex items-center justify-center rounded-lg p-2 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-kali-elevated min-h-[38px] min-w-[38px] sm:min-h-[44px] sm:min-w-[44px] shrink-0"
+                className="relative inline-flex items-center justify-center rounded-[2px] p-1.5 sm:p-2 text-kali-text hover:bg-kali-elevated min-h-[34px] min-w-[34px] sm:min-h-[40px] sm:min-w-[40px] shrink-0 cursor-pointer"
               >
                 <Menu className="h-5 w-5" aria-hidden="true" />
                 {user && unreadNotifications > 0 && (
                   <span
-                    className="sm:hidden absolute top-2.5 right-2.5 h-2 w-2 rounded-full bg-rose-500"
+                    className="sm:hidden absolute top-2 right-2 h-2 w-2 rounded-full bg-rose-500"
                     aria-hidden="true"
                   />
                 )}
@@ -435,9 +439,9 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
                 onNavigateDirect('home', e);
               }}
               aria-label="KALI3977 Home"
-              className="inline-flex items-center rounded-lg py-1 pr-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 shrink-0"
+              className="inline-flex items-center rounded-[2px] py-1 pr-0.5 sm:pr-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kali-accent shrink-0 [&_span]:text-[15px] sm:[&_span]:text-base"
             >
-              <BrandMark size={24} />
+              <BrandMark size={22} />
             </a>
           </div>
 
@@ -464,17 +468,17 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
                         onNavigateDirect(group.directSection!, e);
                       }}
                       aria-current={isGroupActive ? 'page' : undefined}
-                      className={`relative inline-flex items-center gap-1.5 rounded-lg px-2.5 xl:px-3 py-2 text-xs xl:text-[13px] font-medium whitespace-nowrap shrink-0 transition-colors ${
+                      className={`relative inline-flex items-center gap-1.5 px-2.5 xl:px-3 py-2 text-xs xl:text-[13px] font-medium whitespace-nowrap shrink-0 transition-colors ${
                         isGroupActive
-                          ? 'text-emerald-700 dark:text-kali-accent font-semibold bg-emerald-500/[0.07] dark:bg-kali-accent/10'
-                          : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-kali-elevated hover:text-slate-950 dark:hover:text-white'
+                          ? 'text-kali-text font-semibold'
+                          : 'text-kali-muted hover:text-kali-text'
                       }`}
                     >
                       <span>{group.label}</span>
                       {isGroupActive && (
                         <span
                           aria-hidden="true"
-                          className="absolute inset-x-2.5 -bottom-[13px] h-[2px] rounded-full bg-emerald-600 dark:bg-kali-accent"
+                          className="absolute inset-x-2.5 -bottom-[13px] h-[2px] bg-kali-accent"
                         />
                       )}
                     </a>
@@ -511,28 +515,39 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
                         clearCloseTimer();
                         setThemeMenuOpen(false);
                         setAccountMenuOpen(false);
+                        const hoverMeta = hoverOpenedRef.current;
+                        const justOpenedByHover =
+                          hoverMeta !== null &&
+                          hoverMeta.groupId === group.id &&
+                          Date.now() - hoverMeta.at < 350;
+                        if (justOpenedByHover) {
+                          hoverOpenedRef.current = null;
+                          setOpenGroupId(group.id);
+                          return;
+                        }
+                        hoverOpenedRef.current = null;
                         setOpenGroupId((cur) => (cur === group.id ? null : group.id));
                       }}
                       onKeyDown={(e) => handleTriggerKeyDown(group, e)}
-                      className={`relative inline-flex items-center gap-1 rounded-lg px-2.5 xl:px-3 py-2 text-xs xl:text-[13px] font-medium whitespace-nowrap shrink-0 transition-colors ${
+                      className={`relative inline-flex items-center gap-1 px-2.5 xl:px-3 py-2 text-xs xl:text-[13px] font-medium whitespace-nowrap shrink-0 transition-colors ${
                         isGroupActive
-                          ? 'text-emerald-700 dark:text-kali-accent font-semibold bg-emerald-500/[0.07] dark:bg-kali-accent/10'
+                          ? 'text-kali-text font-semibold'
                           : isOpen
-                            ? 'bg-slate-100 dark:bg-kali-elevated text-slate-950 dark:text-white'
-                            : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-kali-elevated hover:text-slate-950 dark:hover:text-white'
+                            ? 'text-kali-text'
+                            : 'text-kali-muted hover:text-kali-text'
                       }`}
                     >
                       <span>{group.label}</span>
                       <ChevronDown
-                        className={`h-3.5 w-3.5 shrink-0 opacity-70 transition-transform duration-150 ${
-                          isOpen ? 'rotate-180 opacity-100' : ''
+                        className={`h-3 w-3 shrink-0 opacity-65 transition-transform duration-150 ${
+                          isOpen ? 'rotate-180 opacity-100 text-kali-accent' : ''
                         }`}
                         aria-hidden="true"
                       />
                       {isGroupActive && (
                         <span
                           aria-hidden="true"
-                          className="absolute inset-x-2.5 -bottom-[13px] h-[2px] rounded-full bg-emerald-600 dark:bg-kali-accent"
+                          className="absolute inset-x-2.5 -bottom-[13px] h-[2px] bg-kali-accent"
                         />
                       )}
                     </button>
@@ -558,7 +573,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
                             ? { transform: `translateX(${dropdownShiftX}px)` }
                             : undefined
                         }
-                        className={`kali-topnav-dropdown min-w-[216px] w-max max-w-[256px] rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-1.5 shadow-xl shadow-slate-950/10 dark:shadow-black/40 ${
+                        className={`kali-topnav-dropdown min-w-[252px] w-max max-w-[300px] rounded-[2px] border border-kali-border-strong bg-kali-surface p-1 shadow-xl shadow-black/15 dark:shadow-black/55 ${
                           isOpen
                             ? 'opacity-100 translate-y-0 visible'
                             : 'opacity-0 -translate-y-1 invisible'
@@ -572,10 +587,10 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
                                 ? terminalOpen
                                 : activeState.activeItemKey === item.key;
 
-                            const itemClasses = `flex w-full items-center justify-between gap-2.5 rounded-lg px-2.5 py-2 text-[13px] whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
+                            const itemClasses = `flex w-full items-start justify-between gap-2.5 rounded-[2px] px-2.5 py-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kali-accent ${
                               isItemActive
-                                ? 'bg-emerald-500/12 dark:bg-kali-accent/15 text-emerald-700 dark:text-kali-accent font-semibold'
-                                : 'font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-kali-elevated hover:text-slate-950 dark:hover:text-white'
+                                ? 'bg-kali-accent/10 text-kali-accent'
+                                : 'text-kali-text hover:bg-kali-elevated'
                             }`;
 
                             if (item.kind === 'action') {
@@ -588,19 +603,28 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
                                   onClick={() => handleSubItemClick(item)}
                                   className={itemClasses}
                                 >
-                                  <span className="inline-flex items-center gap-2.5">
+                                  <span className="flex items-start gap-2.5 text-left min-w-0">
                                     <Icon
-                                      className={`h-4 w-4 shrink-0 ${
+                                      className={`mt-0.5 h-4 w-4 shrink-0 ${
                                         isItemActive
-                                          ? 'text-emerald-600 dark:text-kali-accent'
-                                          : 'text-slate-500 dark:text-slate-400'
+                                          ? 'text-kali-accent'
+                                          : 'text-kali-muted'
                                       }`}
                                       aria-hidden="true"
                                     />
-                                    <span>{item.label}</span>
+                                    <span className="min-w-0">
+                                      <span className={`block text-[13px] leading-tight whitespace-nowrap ${isItemActive ? 'font-semibold' : 'font-medium'}`}>
+                                        {item.label}
+                                      </span>
+                                      {item.description && (
+                                        <span className="mt-0.5 block text-[11px] leading-snug text-kali-muted">
+                                          {item.description}
+                                        </span>
+                                      )}
+                                    </span>
                                   </span>
                                   {item.actionId === 'terminal' && terminalOpen && (
-                                    <span className="text-[10px] font-mono uppercase tracking-wide text-emerald-600 dark:text-kali-accent">
+                                    <span className="mt-0.5 text-[10px] font-mono font-medium text-kali-accent shrink-0">
                                       Open
                                     </span>
                                   )}
@@ -618,21 +642,30 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
                                 onClick={(e) => handleSubItemClick(item, e)}
                                 className={itemClasses}
                               >
-                                <span className="inline-flex items-center gap-2.5">
+                                <span className="flex items-start gap-2.5 text-left min-w-0">
                                   <Icon
-                                    className={`h-4 w-4 shrink-0 ${
+                                    className={`mt-0.5 h-4 w-4 shrink-0 ${
                                       isItemActive
-                                        ? 'text-emerald-600 dark:text-kali-accent'
-                                        : 'text-slate-500 dark:text-slate-400'
+                                        ? 'text-kali-accent'
+                                        : 'text-kali-muted'
                                     }`}
                                     aria-hidden="true"
                                   />
-                                  <span>{item.label}</span>
+                                  <span className="min-w-0">
+                                    <span className={`block text-[13px] leading-tight whitespace-nowrap ${isItemActive ? 'font-semibold' : 'font-medium'}`}>
+                                      {item.label}
+                                    </span>
+                                    {item.description && (
+                                      <span className="mt-0.5 block text-[11px] leading-snug text-kali-muted">
+                                        {item.description}
+                                      </span>
+                                    )}
+                                  </span>
                                 </span>
                                 {isItemActive && (
                                   <span
                                     aria-hidden="true"
-                                    className="h-1.5 w-1.5 rounded-full bg-emerald-600 dark:bg-kali-accent shrink-0"
+                                    className="mt-1.5 h-1.5 w-1.5 rounded-full bg-kali-accent shrink-0"
                                   />
                                 )}
                               </a>
@@ -655,14 +688,20 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
                     onNavigateDirect('admin', e);
                   }}
                   aria-current={activeState.activeGroupId === 'admin' ? 'page' : undefined}
-                  className={`relative inline-flex items-center gap-1.5 rounded-lg px-2.5 py-2 text-xs xl:text-[13px] font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                  className={`relative inline-flex items-center gap-1.5 px-2.5 py-2 text-xs xl:text-[13px] font-medium whitespace-nowrap shrink-0 transition-colors ${
                     activeState.activeGroupId === 'admin'
-                      ? 'bg-violet-500/15 text-violet-700 dark:text-violet-300'
-                      : 'text-violet-700 dark:text-violet-400 hover:bg-violet-500/10'
+                      ? 'text-kali-text font-semibold'
+                      : 'text-kali-muted hover:text-kali-text'
                   }`}
                 >
-                  <Shield className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <Shield className="h-3.5 w-3.5 shrink-0 text-kali-accent" aria-hidden="true" />
                   <span>Admin</span>
+                  {activeState.activeGroupId === 'admin' && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute inset-x-2.5 -bottom-[13px] h-[2px] bg-kali-accent"
+                    />
+                  )}
                 </a>
               )}
             </nav>
@@ -684,12 +723,12 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
               aria-label="Search challenges and platform content"
               aria-keyshortcuts="Control+K Meta+K"
               title="Search (Ctrl+K)"
-              className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 dark:border-kali-border bg-slate-50 dark:bg-kali-surface/80 p-2 2xl:px-2.5 text-xs text-slate-700 dark:text-slate-200 hover:border-emerald-500/40 hover:bg-slate-100 dark:hover:bg-kali-elevated whitespace-nowrap shrink-0 min-h-[38px] min-w-[38px] transition-colors"
+              className="inline-flex items-center justify-center gap-1.5 rounded-[2px] border border-kali-border bg-kali-surface p-1.5 sm:p-2 2xl:px-2.5 text-xs text-kali-text hover:border-kali-border-strong hover:bg-kali-elevated whitespace-nowrap shrink-0 min-h-[34px] min-w-[34px] sm:min-h-[36px] sm:min-w-[36px] transition-colors cursor-pointer"
             >
-              <Search className="h-4 w-4 text-emerald-700 dark:text-kali-accent shrink-0" aria-hidden="true" />
+              <Search className="h-3.5 w-3.5 text-kali-muted shrink-0" aria-hidden="true" />
               <kbd
                 aria-hidden="true"
-                className="hidden 2xl:inline rounded border border-slate-300 dark:border-kali-border bg-white dark:bg-kali-elevated px-1.5 py-0.5 font-mono text-[10px] text-slate-600 dark:text-kali-muted"
+                className="hidden 2xl:inline rounded-[2px] border border-kali-border bg-kali-inset px-1.5 py-0.5 font-mono text-[10px] text-kali-muted"
               >
                 Ctrl+K
               </kbd>
@@ -711,10 +750,10 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
                 }
                 aria-current={activeSection === 'notifications' ? 'page' : undefined}
                 title="Notifications"
-                className={`relative hidden sm:inline-flex items-center justify-center rounded-lg border p-2 shrink-0 min-h-[38px] min-w-[38px] transition-colors ${
+                className={`relative hidden sm:inline-flex items-center justify-center rounded-[2px] border p-2 shrink-0 min-h-[36px] min-w-[36px] transition-colors ${
                   activeSection === 'notifications'
-                    ? 'border-emerald-500/60 bg-emerald-500/12 text-emerald-700 dark:text-kali-accent'
-                    : 'border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-kali-elevated'
+                    ? 'border-kali-accent bg-kali-accent/10 text-kali-accent'
+                    : 'border-kali-border bg-kali-surface text-kali-muted hover:text-kali-text hover:border-kali-border-strong hover:bg-kali-elevated'
                 }`}
               >
                 <Bell className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -743,18 +782,18 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
                 aria-expanded={themeMenuOpen}
                 aria-haspopup="menu"
                 title={`Theme: ${themeLabel}`}
-                className="inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-2 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-kali-elevated shrink-0 min-h-[38px] min-w-[38px] transition-colors"
+                className="inline-flex items-center justify-center rounded-[2px] border border-kali-border bg-kali-surface p-1.5 sm:p-2 text-kali-muted hover:text-kali-text hover:border-kali-border-strong hover:bg-kali-elevated shrink-0 min-h-[34px] min-w-[34px] sm:min-h-[36px] sm:min-w-[36px] transition-colors cursor-pointer"
               >
-                <ActiveThemeIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <ActiveThemeIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               </button>
 
               {themeMenuOpen && (
                 <div
                   role="menu"
                   aria-label="Appearance Theme Options"
-                  className="kali-expand-enter absolute right-0 top-11 w-40 rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-1.5 shadow-xl shadow-slate-950/10 dark:shadow-black/40 z-50 space-y-0.5"
+                  className="kali-expand-enter absolute right-0 top-11 w-40 rounded-[2px] border border-kali-border-strong bg-kali-surface p-1 shadow-xl shadow-black/15 dark:shadow-black/55 z-50 space-y-0.5"
                 >
-                  <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  <div className="px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.12em] text-kali-muted">
                     Appearance
                   </div>
                   {(
@@ -776,17 +815,17 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
                           onSetTheme(id);
                           setThemeMenuOpen(false);
                         }}
-                        className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-xs font-medium transition-colors ${
+                        className={`flex w-full items-center justify-between gap-2 rounded-[2px] px-2.5 py-2 text-xs font-medium transition-colors cursor-pointer ${
                           activeMode
-                            ? 'bg-emerald-500/15 text-emerald-700 dark:text-kali-accent font-semibold'
-                            : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-kali-elevated'
+                            ? 'bg-kali-accent/12 text-kali-accent font-semibold'
+                            : 'text-kali-text hover:bg-kali-elevated'
                         }`}
                       >
                         <span className="inline-flex items-center gap-2">
                           <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                           <span>{label}</span>
                         </span>
-                        {activeMode && <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-kali-accent" />}
+                        {activeMode && <Check className="h-3.5 w-3.5 text-kali-accent" />}
                       </button>
                     );
                   })}
@@ -808,19 +847,19 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
                   aria-expanded={accountMenuOpen}
                   aria-haspopup="menu"
                   aria-label={`Player account: ${user.username || user.displayName}`}
-                  className="rounded-lg border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface px-2.5 py-2 text-xs font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-kali-elevated whitespace-nowrap shrink-0 min-h-[38px] inline-flex items-center gap-1.5 transition-colors"
+                  className="rounded-[2px] border border-kali-border bg-kali-surface px-2.5 py-2 text-xs font-medium text-kali-text hover:border-kali-border-strong hover:bg-kali-elevated whitespace-nowrap shrink-0 min-h-[36px] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                 >
                   <span className="font-semibold hidden xl:inline max-w-[110px] truncate">
                     {user.username || user.displayName}
                   </span>
-                  <span className="hidden xl:inline text-slate-300 dark:text-slate-600" aria-hidden="true">
+                  <span className="hidden xl:inline text-kali-border-strong" aria-hidden="true">
                     ·
                   </span>
-                  <span className="text-slate-600 dark:text-slate-300 tabular-nums">L{user.level}</span>
-                  <span className="text-slate-300 dark:text-slate-600" aria-hidden="true">
+                  <span className="font-mono text-kali-muted tabular-nums">L{user.level}</span>
+                  <span className="text-kali-border-strong" aria-hidden="true">
                     ·
                   </span>
-                  <span className="font-mono font-semibold text-emerald-700 dark:text-kali-accent tabular-nums">
+                  <span className="font-mono font-semibold text-kali-accent tabular-nums">
                     {user.xp.toLocaleString()} XP
                   </span>
                   <ChevronDown
@@ -835,13 +874,13 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
                   <div
                     role="menu"
                     aria-label="Player Account Menu"
-                    className="kali-expand-enter absolute right-0 top-11 w-52 rounded-xl border border-slate-200 dark:border-kali-border bg-white dark:bg-kali-surface p-1.5 shadow-xl shadow-slate-950/10 dark:shadow-black/40 z-50 space-y-0.5"
+                    className="kali-expand-enter absolute right-0 top-11 w-52 rounded-[2px] border border-kali-border-strong bg-kali-surface p-1 shadow-xl shadow-black/15 dark:shadow-black/55 z-50 space-y-0.5"
                   >
-                    <div className="px-2.5 py-1.5 border-b border-slate-100 dark:border-kali-border mb-1">
-                      <p className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                    <div className="px-2.5 py-1.5 border-b border-kali-border mb-1">
+                      <p className="text-xs font-semibold text-kali-text truncate">
                         {user.displayName || user.username}
                       </p>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                      <p className="font-mono text-[11px] text-kali-muted truncate">
                         @{user.username} · Level {user.level}
                       </p>
                     </div>
@@ -852,9 +891,9 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
                         setAccountMenuOpen(false);
                         onNavigateDirect('profile', e);
                       }}
-                      className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-kali-elevated"
+                      className="flex w-full items-center gap-2.5 rounded-[2px] px-2.5 py-2 text-xs font-medium text-kali-text hover:bg-kali-elevated"
                     >
-                      <User className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" aria-hidden="true" />
+                      <User className="h-3.5 w-3.5 text-kali-muted" aria-hidden="true" />
                       <span>My Profile</span>
                     </a>
                     <a
@@ -864,12 +903,12 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
                         setAccountMenuOpen(false);
                         onNavigateDirect('settings', e);
                       }}
-                      className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-kali-elevated"
+                      className="flex w-full items-center gap-2.5 rounded-[2px] px-2.5 py-2 text-xs font-medium text-kali-text hover:bg-kali-elevated"
                     >
-                      <Settings className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" aria-hidden="true" />
+                      <Settings className="h-3.5 w-3.5 text-kali-muted" aria-hidden="true" />
                       <span>Settings</span>
                     </a>
-                    <div className="my-1 border-t border-slate-100 dark:border-kali-border" />
+                    <div className="my-1 border-t border-kali-border" />
                     <button
                       type="button"
                       role="menuitem"
@@ -877,7 +916,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
                         setAccountMenuOpen(false);
                         onRequestLogout();
                       }}
-                      className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-500/10"
+                      className="flex w-full items-center gap-2.5 rounded-[2px] px-2.5 py-2 text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-500/10"
                     >
                       <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>Log Out</span>
@@ -892,7 +931,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
                   data-testid="topbar-signin-button"
                   disabled={authPending}
                   onClick={onLogin}
-                  className="rounded-lg bg-emerald-600 dark:bg-kali-accent px-3 sm:px-3.5 py-2 text-xs font-semibold text-white dark:text-kali-accent-ink hover:bg-emerald-700 dark:hover:bg-kali-accent-hover disabled:opacity-60 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0 min-h-[38px] flex items-center"
+                  className="rounded-[2px] bg-kali-text px-2.5 sm:px-3.5 py-1.5 sm:py-2 font-mono text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.04em] sm:tracking-[0.06em] text-kali-bg hover:bg-kali-accent hover:text-kali-accent-ink disabled:opacity-60 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0 min-h-[34px] sm:min-h-[36px] flex items-center cursor-pointer"
                 >
                   {authPending ? 'Signing in...' : 'Sign In'}
                 </button>
@@ -900,7 +939,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
                   <button
                     type="button"
                     onClick={onCancelPendingSignIn}
-                    className="rounded-lg border border-slate-300 dark:border-slate-700 px-2.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-kali-elevated whitespace-nowrap shrink-0 min-h-[38px]"
+                    className="rounded-[2px] border border-kali-border-strong px-2.5 py-2 font-mono text-[11px] font-medium text-kali-text hover:bg-kali-elevated whitespace-nowrap shrink-0 min-h-[36px] cursor-pointer"
                   >
                     Cancel
                   </button>
@@ -1006,10 +1045,10 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
                               ? terminalOpen
                               : activeState.activeItemKey === item.key;
 
-                          const cls = `flex w-full min-h-[44px] items-center justify-between gap-3 rounded-lg px-3 py-2 text-sm transition-colors ${
+                          const cls = `flex w-full min-h-[46px] items-start justify-between gap-3 rounded-lg px-3 py-2 text-sm transition-colors ${
                             isItemActive
-                              ? 'bg-emerald-500/12 dark:bg-kali-accent/15 text-emerald-700 dark:text-kali-accent font-semibold'
-                              : 'font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-kali-elevated'
+                              ? 'bg-kali-accent/10 text-kali-accent font-semibold'
+                              : 'font-medium text-kali-text hover:bg-kali-elevated'
                           }`;
 
                           if (item.kind === 'action') {
@@ -1021,9 +1060,16 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
                                 onClick={() => handleSubItemClick(item)}
                                 className={cls}
                               >
-                                <span className="inline-flex items-center gap-3">
-                                  <Icon className="h-4 w-4 shrink-0 opacity-85" aria-hidden="true" />
-                                  <span>{item.label}</span>
+                                <span className="flex items-start gap-3 text-left min-w-0">
+                                  <Icon className="mt-0.5 h-4 w-4 shrink-0 opacity-85" aria-hidden="true" />
+                                  <span className="min-w-0">
+                                    <span className="block leading-tight">{item.label}</span>
+                                    {item.description && (
+                                      <span className="mt-0.5 block text-[11px] font-normal leading-snug text-kali-muted">
+                                        {item.description}
+                                      </span>
+                                    )}
+                                  </span>
                                 </span>
                               </button>
                             );
@@ -1038,14 +1084,21 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
                               onClick={(e) => handleSubItemClick(item, e)}
                               className={cls}
                             >
-                              <span className="inline-flex items-center gap-3">
-                                <Icon className="h-4 w-4 shrink-0 opacity-85" aria-hidden="true" />
-                                <span>{item.label}</span>
+                              <span className="flex items-start gap-3 text-left min-w-0">
+                                <Icon className="mt-0.5 h-4 w-4 shrink-0 opacity-85" aria-hidden="true" />
+                                <span className="min-w-0">
+                                  <span className="block leading-tight">{item.label}</span>
+                                  {item.description && (
+                                    <span className="mt-0.5 block text-[11px] font-normal leading-snug text-kali-muted">
+                                      {item.description}
+                                    </span>
+                                  )}
+                                </span>
                               </span>
                               {isItemActive && (
                                 <span
                                   aria-hidden="true"
-                                  className="h-1.5 w-1.5 rounded-full bg-emerald-600 dark:bg-kali-accent shrink-0"
+                                  className="mt-1.5 h-1.5 w-1.5 rounded-full bg-kali-accent shrink-0"
                                 />
                               )}
                             </a>
